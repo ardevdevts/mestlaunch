@@ -6,6 +6,7 @@ use gpui_kit::{px, rgba, Hsla, Pixels};
 use crate::core::{Entry, EntryKind, Icon};
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
+static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 
 pub const ICON_SIZE: f32 = 24.0;
 pub const INLINE_ICON_SIZE: f32 = 16.0;
@@ -24,6 +25,19 @@ pub fn ui_scale() -> f32 {
 
 pub fn sp(value: f32) -> Pixels {
     px(value * ui_scale())
+}
+
+pub fn set_background_opacity(opacity: f32) {
+    BACKGROUND_OPACITY_BITS.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn background_opacity() -> f32 {
+    f32::from_bits(BACKGROUND_OPACITY_BITS.load(Ordering::Relaxed))
+}
+
+fn rgba_with_opacity(rgb: u32, opacity: f32) -> Hsla {
+    let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+    rgba((rgb << 8) | alpha).into()
 }
 
 pub fn icon_name(icon: Icon) -> IconName {
@@ -94,8 +108,9 @@ pub struct PaletteTheme {
 
 impl PaletteTheme {
     pub fn dark() -> Self {
+        let opacity = background_opacity();
         Self {
-            window_bg: rgba(0x18181AB3).into(),
+            window_bg: rgba_with_opacity(0x18181A, opacity),
             window_border: rgba(0xFFFFFF1A).into(),
             foreground: rgba(0xF4F5F7FF).into(),
             muted: rgba(0x9BA1AEFF).into(),
@@ -116,8 +131,8 @@ impl PaletteTheme {
             warning: rgba(0xF6C453FF).into(),
             success: rgba(0x5BD68AFF).into(),
             overlay: rgba(0x00000080).into(),
-            panel_bg: rgba(0x1C1C1EC8).into(),
-            fade: rgba(0x18181A00).into(),
+            panel_bg: rgba_with_opacity(0x1C1C1E, (opacity + 0.12).min(1.0)),
+            fade: rgba_with_opacity(0x18181A, 0.0),
         }
     }
 }

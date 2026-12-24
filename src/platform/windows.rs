@@ -8,9 +8,9 @@ use async_channel::Sender;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{GlobalFree, HWND, LPARAM, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW,
-    DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMSBT_NONE,
+    DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP,
@@ -315,7 +315,9 @@ pub fn init_process() {
     }
 }
 
-pub fn apply_window_effects(hwnd: isize) {
+pub fn apply_window_effects(hwnd: isize, material: crate::core::settings::BackgroundMaterial) {
+    use crate::core::settings::BackgroundMaterial;
+
     let hwnd = hwnd as HWND;
     unsafe {
         let dark: i32 = 1;
@@ -339,18 +341,32 @@ pub fn apply_window_effects(hwnd: isize) {
             &border as *const _ as *const _,
             std::mem::size_of_val(&border) as u32,
         );
-        let backdrop = DWMSBT_TRANSIENTWINDOW;
+        let backdrop = match material {
+            BackgroundMaterial::Acrylic => DWMSBT_TRANSIENTWINDOW,
+            BackgroundMaterial::Mica => DWMSBT_MAINWINDOW,
+            BackgroundMaterial::MicaAlt => DWMSBT_TABBEDWINDOW,
+            BackgroundMaterial::None => DWMSBT_NONE,
+        };
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE as u32,
             &backdrop as *const _ as *const _,
             std::mem::size_of_val(&backdrop) as u32,
         );
-        let margins = MARGINS {
-            cxLeftWidth: -1,
-            cxRightWidth: -1,
-            cyTopHeight: -1,
-            cyBottomHeight: -1,
+        let margins = if material == BackgroundMaterial::None {
+            MARGINS {
+                cxLeftWidth: 0,
+                cxRightWidth: 0,
+                cyTopHeight: 0,
+                cyBottomHeight: 0,
+            }
+        } else {
+            MARGINS {
+                cxLeftWidth: -1,
+                cxRightWidth: -1,
+                cyTopHeight: -1,
+                cyBottomHeight: -1,
+            }
         };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
     }

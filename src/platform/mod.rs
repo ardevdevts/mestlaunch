@@ -14,7 +14,11 @@ mod fallback {
 
     pub fn init_process() {}
 
-    pub fn apply_window_effects(_hwnd: isize) {}
+    pub fn apply_window_effects(
+        _hwnd: isize,
+        _material: crate::core::settings::BackgroundMaterial,
+    ) {
+    }
 
     pub fn extract_icon_png(_path: &Path) -> Option<Vec<u8>> {
         None

@@ -16,14 +16,15 @@ use crate::app::{now_secs, AppCore, Effect};
 use crate::core::fuzzy::match_query;
 use crate::core::hotkey::{is_modifier_key, Hotkey, HotkeyModifiers, HotkeyTarget};
 use crate::core::ranking::{RankedEntry, Section};
+use crate::core::settings::BackgroundMaterial;
 use crate::core::{
     ActionCommand, ActionSpec, CommandView, Entry, EntryKind, EntryPayload, Icon as CoreIcon,
     SettingsTab,
 };
 use crate::platform::{self, GlobalHotkey};
 use crate::ui::{
-    icon_name, icon_tint, set_ui_scale, sp, PaletteTheme, ICON_SIZE, INLINE_ICON_SIZE, RADIUS_LG,
-    RADIUS_MD, RADIUS_SM, ROW_HEIGHT,
+    icon_name, icon_tint, set_background_opacity as set_global_background_opacity, set_ui_scale,
+    sp, PaletteTheme, ICON_SIZE, INLINE_ICON_SIZE, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_HEIGHT,
 };
 
 #[derive(Clone)]
@@ -164,9 +165,20 @@ impl PaletteView {
         let focus_handle = cx.focus_handle();
         let (hotkey_tx, hotkey_rx) = async_channel::unbounded::<u32>();
         let hwnd = platform::window_hwnd(window);
-        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        let material = core.settings.background_material;
+        let opacity = if material == BackgroundMaterial::None {
+            1.0
+        } else {
+            core.settings.background_opacity
+        };
+        set_global_background_opacity(opacity);
+        window.set_background_appearance(if material == BackgroundMaterial::None {
+            WindowBackgroundAppearance::Opaque
+        } else {
+            WindowBackgroundAppearance::MicaBackdrop
+        });
         if let Some(hwnd) = hwnd {
-            platform::apply_window_effects(hwnd);
+            platform::apply_window_effects(hwnd, material);
         }
 
         let mut subscriptions = Vec::new();
@@ -956,10 +968,47 @@ impl PaletteView {
         self.apply_appearance(window, cx);
     }
 
+    fn set_background_material(
+        &mut self,
+        material: BackgroundMaterial,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.settings.background_material = material;
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
+    fn set_background_opacity(
+        &mut self,
+        opacity: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.settings.background_opacity = opacity.clamp(0.3, 1.0);
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &self.core.settings;
         set_ui_scale(settings.ui_scale);
+        let opacity = if settings.background_material == BackgroundMaterial::None {
+            1.0
+        } else {
+            settings.background_opacity
+        };
+        set_global_background_opacity(opacity);
         window.set_rem_size(px(settings.font_size * settings.ui_scale));
+        window.set_background_appearance(if settings.background_material == BackgroundMaterial::None
+        {
+            WindowBackgroundAppearance::Opaque
+        } else {
+            WindowBackgroundAppearance::MicaBackdrop
+        });
+        if let Some(hwnd) = self.hwnd {
+            platform::apply_window_effects(hwnd, settings.background_material);
+        }
         window.resize(size(sp(860.0), sp(600.0)));
         cx.notify();
     }
@@ -1875,6 +1924,32 @@ impl PaletteView {
                 }),
             ));
         }
+        let mut material_chips = h_flex().gap_1p5().flex_wrap();
+        for (index, material) in BackgroundMaterial::ALL.into_iter().enumerate() {
+            let selected = self.core.settings.background_material == material;
+            material_chips = material_chips.child(option_chip(
+                ("background-material-chip", index),
+                material.label(),
+                selected,
+                &theme,
+                cx.listener(move |this, _, window, cx| {
+                    this.set_background_material(material, window, cx);
+                }),
+            ));
+        }
+        let mut opacity_chips = h_flex().gap_1p5().flex_wrap();
+        for (index, opacity) in [0.4f32, 0.55, 0.7, 0.85, 1.0].into_iter().enumerate() {
+            let selected = (self.core.settings.background_opacity - opacity).abs() < 0.01;
+            opacity_chips = opacity_chips.child(option_chip(
+                ("background-opacity-chip", index),
+                format!("{}%", (opacity * 100.0).round() as i32),
+                selected,
+                &theme,
+                cx.listener(move |this, _, window, cx| {
+                    this.set_background_opacity(opacity, window, cx);
+                }),
+            ));
+        }
         content = content.child(
             v_flex()
                 .gap_2()
@@ -1979,6 +2054,36 @@ impl PaletteView {
                                         ),
                                 )
                                 .child(family_chips),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    Label::new("Background material")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
+                                .child(
+                                    Label::new("Window backdrop material")
+                                        .text_xs()
+                                        .text_color(theme.muted),
+                                )
+                                .child(material_chips),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    Label::new("Background opacity")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
+                                .child(
+                                    Label::new("Transparency for Mica and Acrylic materials")
+                                        .text_xs()
+                                        .text_color(theme.muted),
+                                )
+                                .child(opacity_chips),
                         ),
                 ),
         );
@@ -3047,6 +3152,12 @@ pub fn open_palette(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
     let settings = crate::storage::load_settings();
     set_ui_scale(settings.ui_scale);
+    let opacity = if settings.background_material == BackgroundMaterial::None {
+        1.0
+    } else {
+        settings.background_opacity
+    };
+    set_global_background_opacity(opacity);
     let width = sp(860.0);
     let height = sp(600.0);
     let (x, y) = cx
@@ -3068,7 +3179,11 @@ pub fn open_palette(cx: &mut App) {
             appears_transparent: true,
             traffic_light_position: None,
         }),
-        window_background: WindowBackgroundAppearance::MicaBackdrop,
+        window_background: if settings.background_material == BackgroundMaterial::None {
+            WindowBackgroundAppearance::Opaque
+        } else {
+            WindowBackgroundAppearance::MicaBackdrop
+        },
         is_resizable: false,
         is_minimizable: false,
         focus: true,

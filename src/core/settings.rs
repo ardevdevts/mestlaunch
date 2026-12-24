@@ -6,6 +6,34 @@ use crate::core::frecency::FrecencyStore;
 use crate::core::hotkey::{Hotkey, HotkeyBinding, HotkeyTarget};
 use crate::core::{Entry, EntryKind};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundMaterial {
+    #[default]
+    Acrylic,
+    Mica,
+    MicaAlt,
+    None,
+}
+
+impl BackgroundMaterial {
+    pub const ALL: [BackgroundMaterial; 4] = [
+        BackgroundMaterial::Acrylic,
+        BackgroundMaterial::Mica,
+        BackgroundMaterial::MicaAlt,
+        BackgroundMaterial::None,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BackgroundMaterial::Acrylic => "Acrylic",
+            BackgroundMaterial::Mica => "Mica",
+            BackgroundMaterial::MicaAlt => "Mica Alt",
+            BackgroundMaterial::None => "None",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "default_launcher_hotkey")]
@@ -30,6 +58,10 @@ pub struct Settings {
     pub font_weight: u16,
     #[serde(default = "default_font_family")]
     pub font_family: String,
+    #[serde(default)]
+    pub background_material: BackgroundMaterial,
+    #[serde(default = "default_background_opacity")]
+    pub background_opacity: f32,
 }
 
 fn default_launcher_hotkey() -> Hotkey {
@@ -52,6 +84,10 @@ fn default_font_family() -> String {
     "Segoe UI".to_string()
 }
 
+fn default_background_opacity() -> f32 {
+    0.7
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -66,6 +102,8 @@ impl Default for Settings {
             font_size: default_font_size(),
             font_weight: default_font_weight(),
             font_family: default_font_family(),
+            background_material: BackgroundMaterial::default(),
+            background_opacity: default_background_opacity(),
         }
     }
 }
@@ -78,6 +116,7 @@ impl Settings {
         if self.font_family.trim().is_empty() {
             self.font_family = default_font_family();
         }
+        self.background_opacity = self.background_opacity.clamp(0.3, 1.0);
     }
 
     pub fn is_entry_disabled(&self, entry: &Entry) -> bool {
