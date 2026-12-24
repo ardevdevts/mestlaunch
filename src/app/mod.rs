@@ -1,9 +1,14 @@
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::core::clipboard::{
+    classify_text, fingerprint_files, fingerprint_text, ClipboardItem, ClipboardKind,
+    ClipboardPayload, ClipboardStore,
+};
 use crate::core::fuzzy::normalize_alias;
-use crate::core::hotkey::{find_conflict, Hotkey, HotkeyTarget};
+use crate::core::hotkey::{find_conflict, Hotkey, HotkeyBinding, HotkeyTarget};
 use crate::core::ranking::{group_sections, rank_entries, Section};
-use crate::core::settings::Settings;
+use crate::core::settings::{ClipboardPrimaryAction, Settings};
 use crate::core::{
     ActionCommand, ActionSpec, Command, CommandView, Entry, EntryKind, EntryPayload, Feature,
     FeatureContext, Icon, SystemActionKind,
@@ -28,18 +33,508 @@ pub enum Effect {
     Toast(String),
     RefreshHotkeys,
     RefreshEntries,
+    RefreshClipboard,
+    PasteIntoPrevious,
 }
 
 pub struct AppCore {
     pub settings: Settings,
     pub features: Vec<Box<dyn Feature>>,
+    pub clipboard: ClipboardStore,
 }
 
 impl AppCore {
     pub fn new() -> Self {
-        Self {
-            settings: storage::load_settings(),
+        let settings = storage::load_settings();
+        let mut clipboard = storage::load_clipboard();
+        let removed = clipboard.prune(
+            settings.clipboard_max_items,
+            settings.clipboard_retention_days,
+            now_secs(),
+        );
+        for item in &removed {
+            cleanup_clipboard_files(item);
+        }
+        let missing: Vec<ClipboardItem> = clipboard
+            .items
+            .iter()
+            .filter(|item| {
+                item.kind == ClipboardKind::Image
+                    && item
+                        .image_file
+                        .as_deref()
+                        .map(|file| !storage::clipboard_images_dir().join(file).exists())
+                        .unwrap_or(true)
+            })
+            .cloned()
+            .collect();
+        for item in &missing {
+            cleanup_clipboard_files(item);
+            clipboard.remove(&item.id);
+        }
+        let core = Self {
+            settings,
             features: features::builtin_features(),
+            clipboard,
+        };
+        if !removed.is_empty() || !missing.is_empty() {
+            core.save_clipboard();
+        }
+        core
+    }
+
+    pub fn bindings(&self) -> Vec<HotkeyBinding> {
+        let mut bindings = self.settings.bindings();
+        for command in self.all_commands() {
+            let key = format!("cmd:{}", command.id);
+            if self.settings.entry_hotkeys.contains_key(&key)
+                || self.settings.cleared_hotkeys.contains(&key)
+            {
+                continue;
+            }
+            if let Some(hotkey) = command.default_hotkey.clone() {
+                bindings.push(HotkeyBinding {
+                    hotkey,
+                    target: HotkeyTarget::RunCommand(command.id.clone()),
+                });
+            }
+        }
+        bindings
+    }
+
+    pub fn save_clipboard(&self) {
+        if let Err(error) = storage::save_clipboard(&self.clipboard) {
+            eprintln!("mestlauch: failed to save clipboard history: {error}");
+        }
+    }
+
+    pub fn capture_clipboard(
+        &mut self,
+        payload: ClipboardPayload,
+        source_app: Option<String>,
+        now: f64,
+    ) -> bool {
+        if !self.settings.clipboard_enabled {
+            return false;
+        }
+        let source_app = source_app.filter(|app| !app.eq_ignore_ascii_case("mestlauch"));
+        if let Some(app) = &source_app {
+            if self.settings.is_app_ignored(app) {
+                return false;
+            }
+        }
+        let (kind, text, html, rtf, files, fingerprint, image) = match payload {
+            ClipboardPayload::Text { text, html, rtf } => {
+                let kind = classify_text(&text);
+                let fingerprint = fingerprint_text(&text);
+                (kind, Some(text), html, rtf, Vec::new(), fingerprint, None)
+            }
+            ClipboardPayload::Image {
+                png,
+                width,
+                height,
+                fingerprint,
+            } => {
+                if !self.settings.clipboard_capture_images {
+                    return false;
+                }
+                (
+                    ClipboardKind::Image,
+                    None,
+                    None,
+                    None,
+                    Vec::new(),
+                    fingerprint,
+                    Some((png, width, height)),
+                )
+            }
+            ClipboardPayload::Files(files) => {
+                if files.is_empty() {
+                    return false;
+                }
+                let fingerprint = fingerprint_files(&files);
+                (
+                    ClipboardKind::Files,
+                    None,
+                    None,
+                    None,
+                    files,
+                    fingerprint,
+                    None,
+                )
+            }
+        };
+
+        if let Some(existing) = self.clipboard.find_by_fingerprint(&fingerprint) {
+            let existing_id = existing.id.clone();
+            let Some(mut item) = self.clipboard.remove(&existing_id) else {
+                return false;
+            };
+            item.captured_at = now;
+            if item.first_copied_at <= 0.0 {
+                item.first_copied_at = now;
+            }
+            item.copy_count = item.copy_count.saturating_add(1);
+            if source_app.is_some() {
+                item.source_app = source_app;
+            }
+            item.html = html;
+            item.rtf = rtf;
+            if let Some(text) = text {
+                item.text = Some(text);
+            }
+            self.clipboard.items.push(item);
+            self.prune_clipboard(now);
+            self.save_clipboard();
+            return true;
+        }
+
+        let id = self.next_clipboard_id(now, &fingerprint);
+        let mut item = ClipboardItem {
+            id: id.clone(),
+            kind,
+            text,
+            html,
+            rtf,
+            image_file: None,
+            thumb_file: None,
+            image_width: 0,
+            image_height: 0,
+            image_bytes: 0,
+            files,
+            source_app,
+            captured_at: now,
+            first_copied_at: now,
+            copy_count: 1,
+            pinned: false,
+            custom_name: None,
+            fingerprint,
+        };
+        if let Some((png, width, height)) = image {
+            match storage::save_clipboard_image(&id, &png) {
+                Ok((image_file, thumb_file, bytes)) => {
+                    item.image_file = Some(image_file);
+                    item.thumb_file = Some(thumb_file);
+                    item.image_width = width;
+                    item.image_height = height;
+                    item.image_bytes = bytes;
+                }
+                Err(error) => {
+                    eprintln!("mestlauch: failed to store clipboard image: {error}");
+                    return false;
+                }
+            }
+        }
+        self.clipboard.items.push(item);
+        self.prune_clipboard(now);
+        self.save_clipboard();
+        true
+    }
+
+    pub fn clear_clipboard(&mut self) -> usize {
+        let removed = self.clipboard.clear();
+        for item in &removed {
+            cleanup_clipboard_files(item);
+        }
+        self.save_clipboard();
+        removed.len()
+    }
+
+    pub fn prune_clipboard_now(&mut self, now: f64) -> usize {
+        let removed = self.prune_clipboard(now);
+        if !removed.is_empty() {
+            self.save_clipboard();
+        }
+        removed.len()
+    }
+
+    pub fn bump_clipboard_item(&mut self, id: &str, now: f64, count_copy: bool) {
+        if let Some(item) = self.clipboard.get_mut(id) {
+            item.captured_at = now;
+            if item.first_copied_at <= 0.0 {
+                item.first_copied_at = now;
+            }
+            if count_copy {
+                item.copy_count = item.copy_count.saturating_add(1);
+            }
+            self.save_clipboard();
+        }
+    }
+
+    pub fn clipboard_actions_for(&self, item: &ClipboardItem) -> Vec<ActionSpec> {
+        let id = item.id.clone();
+        let primary_is_copy =
+            self.settings.clipboard_primary_action == ClipboardPrimaryAction::Copy;
+        let mut actions = Vec::new();
+        if primary_is_copy {
+            actions.push(
+                ActionSpec::new(
+                    "clipboard.copy",
+                    "Copy to Clipboard",
+                    "Actions",
+                    ActionCommand::ClipboardCopy(id.clone()),
+                )
+                .shortcut("Enter")
+                .icon(Icon::Copy)
+                .primary(),
+            );
+            actions.push(
+                ActionSpec::new(
+                    "clipboard.paste",
+                    "Paste to Active App",
+                    "Actions",
+                    ActionCommand::ClipboardPaste(id.clone()),
+                )
+                .shortcut("Ctrl+Enter")
+                .icon(Icon::ClipboardPaste),
+            );
+        } else {
+            actions.push(
+                ActionSpec::new(
+                    "clipboard.paste",
+                    "Paste to Active App",
+                    "Actions",
+                    ActionCommand::ClipboardPaste(id.clone()),
+                )
+                .shortcut("Enter")
+                .icon(Icon::ClipboardPaste)
+                .primary(),
+            );
+            actions.push(
+                ActionSpec::new(
+                    "clipboard.copy",
+                    "Copy to Clipboard",
+                    "Actions",
+                    ActionCommand::ClipboardCopy(id.clone()),
+                )
+                .shortcut("Ctrl+Enter")
+                .icon(Icon::Copy),
+            );
+        }
+        if item.kind.is_textual() {
+            actions.push(
+                ActionSpec::new(
+                    "clipboard.paste-plain",
+                    "Paste as Plain Text",
+                    "Actions",
+                    ActionCommand::ClipboardPastePlain(id.clone()),
+                )
+                .icon(Icon::Type),
+            );
+        }
+        if item.kind == ClipboardKind::Link {
+            if let Some(url) = &item.text {
+                actions.push(
+                    ActionSpec::new(
+                        "clipboard.open-link",
+                        "Open Link",
+                        "Actions",
+                        ActionCommand::ClipboardOpenLink(url.clone()),
+                    )
+                    .icon(Icon::ExternalLink),
+                );
+            }
+        }
+        if item.kind == ClipboardKind::Email {
+            if let Some(email) = &item.text {
+                actions.push(
+                    ActionSpec::new(
+                        "clipboard.compose-email",
+                        "Compose Email",
+                        "Actions",
+                        ActionCommand::ClipboardOpenLink(format!("mailto:{email}")),
+                    )
+                    .icon(Icon::Mail),
+                );
+            }
+        }
+        if item.kind == ClipboardKind::Files {
+            if let Some(first) = item.files.first() {
+                actions.push(
+                    ActionSpec::new(
+                        "clipboard.reveal",
+                        "Show in File Explorer",
+                        "Actions",
+                        ActionCommand::ClipboardRevealFile(first.clone()),
+                    )
+                    .icon(Icon::FolderOpen),
+                );
+            }
+        }
+        actions.push(
+            ActionSpec::new(
+                "clipboard.save",
+                "Save to File",
+                "Actions",
+                ActionCommand::ClipboardSaveToFile(id.clone()),
+            )
+            .icon(Icon::Save),
+        );
+        actions.push(
+            ActionSpec::new(
+                "clipboard.rename",
+                "Rename Entry",
+                "Manage",
+                ActionCommand::ClipboardRename {
+                    id: id.clone(),
+                    name: String::new(),
+                },
+            )
+            .shortcut("Ctrl+E")
+            .icon(Icon::Pencil),
+        );
+        actions.push(
+            ActionSpec::new(
+                "clipboard.pin",
+                if item.pinned {
+                    "Unpin Entry"
+                } else {
+                    "Pin Entry"
+                },
+                "Manage",
+                ActionCommand::ClipboardTogglePin(id.clone()),
+            )
+            .shortcut("Ctrl+.")
+            .icon(if item.pinned { Icon::PinOff } else { Icon::Pin }),
+        );
+        actions.push(
+            ActionSpec::new(
+                "clipboard.delete",
+                "Delete Entry",
+                "Manage",
+                ActionCommand::ClipboardDelete(id.clone()),
+            )
+            .shortcut("Ctrl+X")
+            .icon(Icon::Trash)
+            .dangerous(),
+        );
+        let mut delete_children = Vec::new();
+        for (label, minutes) in [
+            ("Last 5 Minutes", 5u32),
+            ("Last 15 Minutes", 15),
+            ("Last 30 Minutes", 30),
+            ("Last Hour", 60),
+            ("Last 24 Hours", 1440),
+        ] {
+            delete_children.push(
+                ActionSpec::new(
+                    format!("clipboard.delete-{minutes}"),
+                    label,
+                    "Manage",
+                    ActionCommand::ClipboardDeleteOlder { minutes },
+                )
+                .icon(Icon::Trash)
+                .dangerous(),
+            );
+        }
+        actions.push(
+            ActionSpec::new(
+                "clipboard.delete-older",
+                "Delete Entries…",
+                "Manage",
+                ActionCommand::PopToRoot,
+            )
+            .icon(Icon::Eraser)
+            .dangerous()
+            .children(delete_children),
+        );
+        actions.push(
+            ActionSpec::new(
+                "clipboard.clear-all",
+                "Delete All Entries",
+                "Manage",
+                ActionCommand::ClipboardClearAll,
+            )
+            .shortcut("Ctrl+Shift+X")
+            .icon(Icon::Eraser)
+            .dangerous(),
+        );
+        actions
+    }
+
+    fn next_clipboard_id(&self, now: f64, fingerprint: &str) -> String {
+        let millis = (now * 1000.0) as u64;
+        let hash: String = fingerprint
+            .rsplit(':')
+            .next()
+            .unwrap_or("0")
+            .chars()
+            .take(8)
+            .collect();
+        let base = format!("clip-{millis}-{hash}");
+        if self.clipboard.get(&base).is_none() {
+            return base;
+        }
+        let mut counter = 1u32;
+        loop {
+            let candidate = format!("{base}-{counter}");
+            if self.clipboard.get(&candidate).is_none() {
+                return candidate;
+            }
+            counter += 1;
+        }
+    }
+
+    fn prune_clipboard(&mut self, now: f64) -> Vec<ClipboardItem> {
+        let removed = self.clipboard.prune(
+            self.settings.clipboard_max_items,
+            self.settings.clipboard_retention_days,
+            now,
+        );
+        for item in &removed {
+            cleanup_clipboard_files(item);
+        }
+        removed
+    }
+
+    fn clipboard_payload_for(&self, item: &ClipboardItem, plain: bool) -> Option<ClipboardPayload> {
+        let image_png = if item.kind == ClipboardKind::Image {
+            item.image_file
+                .as_deref()
+                .and_then(storage::load_clipboard_image)
+        } else {
+            None
+        };
+        item.payload(plain, image_png)
+    }
+
+    fn export_clipboard_item(&self, item: &ClipboardItem) -> Result<PathBuf, String> {
+        let stamp = (item.captured_at * 1000.0) as u64;
+        match item.kind {
+            ClipboardKind::Image => {
+                let png = item
+                    .image_file
+                    .as_deref()
+                    .and_then(storage::load_clipboard_image)
+                    .ok_or_else(|| "Image file is missing".to_string())?;
+                storage::export_clipboard_file(&format!("clipboard-{stamp}.png"), &png)
+            }
+            ClipboardKind::Files => {
+                let mut saved = None;
+                for file in &item.files {
+                    let path = std::path::Path::new(file);
+                    if path.is_file() {
+                        let name = path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or("clipboard-file");
+                        let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+                        saved = Some(storage::export_clipboard_file(name, &bytes)?);
+                    }
+                }
+                saved.ok_or_else(|| "No files to save".to_string())
+            }
+            _ => {
+                let text = item.text.clone().unwrap_or_default();
+                let extension = match item.kind {
+                    ClipboardKind::Link => "url",
+                    _ => "txt",
+                };
+                storage::export_clipboard_file(
+                    &format!("clipboard-{stamp}.{extension}"),
+                    text.as_bytes(),
+                )
+            }
         }
     }
 
@@ -400,6 +895,150 @@ impl AppCore {
                     Effect::Toast("Applications refreshed".to_string()),
                 ]
             }
+            ActionCommand::ClipboardPaste(id) => {
+                let Some(item) = self.clipboard.get(id).cloned() else {
+                    return vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )];
+                };
+                let plain = self.settings.clipboard_prefer_plain_text;
+                let Some(payload) = self.clipboard_payload_for(&item, plain) else {
+                    return vec![Effect::Toast(
+                        "Could not restore clipboard item".to_string(),
+                    )];
+                };
+                match platform::write_clipboard(&payload) {
+                    Ok(()) => {
+                        self.bump_clipboard_item(id, now, false);
+                        vec![Effect::PasteIntoPrevious]
+                    }
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::ClipboardCopy(id) => {
+                let Some(item) = self.clipboard.get(id).cloned() else {
+                    return vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )];
+                };
+                let Some(payload) = self.clipboard_payload_for(&item, false) else {
+                    return vec![Effect::Toast(
+                        "Could not restore clipboard item".to_string(),
+                    )];
+                };
+                match platform::write_clipboard(&payload) {
+                    Ok(()) => {
+                        self.bump_clipboard_item(id, now, true);
+                        vec![Effect::Toast("Copied to clipboard".to_string())]
+                    }
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::ClipboardPastePlain(id) => {
+                let Some(item) = self.clipboard.get(id).cloned() else {
+                    return vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )];
+                };
+                let Some(payload) = self.clipboard_payload_for(&item, true) else {
+                    return vec![Effect::Toast(
+                        "Could not restore clipboard item".to_string(),
+                    )];
+                };
+                match platform::write_clipboard(&payload) {
+                    Ok(()) => {
+                        self.bump_clipboard_item(id, now, false);
+                        vec![Effect::PasteIntoPrevious]
+                    }
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::ClipboardTogglePin(id) => {
+                let Some(pinned) = self.clipboard.toggle_pin(id) else {
+                    return vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )];
+                };
+                self.save_clipboard();
+                vec![
+                    Effect::RefreshClipboard,
+                    Effect::Toast(if pinned {
+                        "Pinned".to_string()
+                    } else {
+                        "Unpinned".to_string()
+                    }),
+                ]
+            }
+            ActionCommand::ClipboardDelete(id) => {
+                let Some(item) = self.clipboard.remove(id) else {
+                    return vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )];
+                };
+                cleanup_clipboard_files(&item);
+                self.save_clipboard();
+                vec![
+                    Effect::RefreshClipboard,
+                    Effect::Toast("Deleted".to_string()),
+                ]
+            }
+            ActionCommand::ClipboardDeleteOlder { minutes } => {
+                let cutoff = now - (*minutes as f64) * 60.0;
+                let removed = self.clipboard.delete_older_than(cutoff);
+                for item in &removed {
+                    cleanup_clipboard_files(item);
+                }
+                self.save_clipboard();
+                vec![
+                    Effect::RefreshClipboard,
+                    Effect::Toast(format!("Deleted {} entries", removed.len())),
+                ]
+            }
+            ActionCommand::ClipboardClearAll => {
+                let removed = self.clipboard.clear();
+                for item in &removed {
+                    cleanup_clipboard_files(item);
+                }
+                self.save_clipboard();
+                vec![
+                    Effect::RefreshClipboard,
+                    Effect::Toast("Clipboard history cleared".to_string()),
+                ]
+            }
+            ActionCommand::ClipboardSaveToFile(id) => {
+                let Some(item) = self.clipboard.get(id).cloned() else {
+                    return vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )];
+                };
+                match self.export_clipboard_item(&item) {
+                    Ok(path) => vec![Effect::Toast(format!("Saved to {}", path.display()))],
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::ClipboardRename { id, name } => {
+                if self.clipboard.rename(id, name) {
+                    self.save_clipboard();
+                    vec![
+                        Effect::RefreshClipboard,
+                        Effect::Toast("Renamed".to_string()),
+                    ]
+                } else {
+                    vec![Effect::Toast(
+                        "Clipboard item is no longer available".to_string(),
+                    )]
+                }
+            }
+            ActionCommand::ClipboardOpenLink(url) => match platform::open_url(url) {
+                Ok(()) => vec![Effect::ClosePalette],
+                Err(error) => vec![Effect::Toast(error)],
+            },
+            ActionCommand::ClipboardRevealFile(path) => {
+                match platform::reveal_path(std::path::Path::new(path)) {
+                    Ok(()) => vec![Effect::Toast("Opened in File Explorer".to_string())],
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
             ActionCommand::ClosePalette => vec![Effect::ClosePalette],
             ActionCommand::PopToRoot => Vec::new(),
             ActionCommand::Quit => vec![Effect::Quit],
@@ -454,7 +1093,7 @@ impl AppCore {
     }
 
     pub fn conflict_for(&self, hotkey: &Hotkey, target: &HotkeyTarget) -> Option<String> {
-        let bindings = self.settings.bindings();
+        let bindings = self.bindings();
         let conflict = find_conflict(&bindings, hotkey, target)?;
         Some(match &conflict.target {
             HotkeyTarget::ToggleLauncher => "Open Launcher".to_string(),
@@ -473,5 +1112,14 @@ impl AppCore {
 impl Default for AppCore {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn cleanup_clipboard_files(item: &ClipboardItem) {
+    if let Some(file) = &item.image_file {
+        storage::delete_clipboard_image(file);
+    }
+    if let Some(file) = &item.thumb_file {
+        storage::delete_clipboard_image(file);
     }
 }

@@ -1,3 +1,4 @@
+pub mod clipboard;
 pub mod frecency;
 pub mod fuzzy;
 pub mod hotkey;
@@ -109,6 +110,23 @@ pub enum Icon {
     FolderOpen,
     Pencil,
     ArrowLeft,
+    Pin,
+    PinOff,
+    Image,
+    FileText,
+    Files,
+    File,
+    Link,
+    Palette,
+    Type,
+    Clock,
+    Save,
+    ClipboardPaste,
+    ClipboardCopy,
+    ClipboardList,
+    Eraser,
+    Hash,
+    Mail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,14 +181,16 @@ impl SystemActionKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
+    Clipboard,
     Shortcuts,
     Applications,
     About,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 4] = [
+    pub const ALL: [SettingsTab; 5] = [
         SettingsTab::General,
+        SettingsTab::Clipboard,
         SettingsTab::Shortcuts,
         SettingsTab::Applications,
         SettingsTab::About,
@@ -179,6 +199,7 @@ impl SettingsTab {
     pub fn title(self) -> &'static str {
         match self {
             SettingsTab::General => "General",
+            SettingsTab::Clipboard => "Clipboard",
             SettingsTab::Shortcuts => "Commands & Shortcuts",
             SettingsTab::Applications => "Applications",
             SettingsTab::About => "About",
@@ -188,6 +209,7 @@ impl SettingsTab {
     pub fn icon(self) -> Icon {
         match self {
             SettingsTab::General => Icon::Sliders,
+            SettingsTab::Clipboard => Icon::Clipboard,
             SettingsTab::Shortcuts => Icon::Keyboard,
             SettingsTab::Applications => Icon::App,
             SettingsTab::About => Icon::Info,
@@ -198,6 +220,7 @@ impl SettingsTab {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandView {
     Settings(SettingsTab),
+    Clipboard,
 }
 
 #[derive(Clone, Debug)]
@@ -287,6 +310,17 @@ pub enum ActionCommand {
     },
     OpenSettings(SettingsTab),
     RefreshApplications,
+    ClipboardPaste(String),
+    ClipboardCopy(String),
+    ClipboardPastePlain(String),
+    ClipboardTogglePin(String),
+    ClipboardDelete(String),
+    ClipboardDeleteOlder { minutes: u32 },
+    ClipboardClearAll,
+    ClipboardSaveToFile(String),
+    ClipboardRename { id: String, name: String },
+    ClipboardOpenLink(String),
+    ClipboardRevealFile(String),
     ClosePalette,
     PopToRoot,
     Quit,

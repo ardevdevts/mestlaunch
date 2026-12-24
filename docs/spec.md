@@ -26,6 +26,11 @@ but only the Windows implementations are built for now.
 - **Settings** — a dedicated Settings UI (General, Commands & Shortcuts, Applications, About)
   backed by a persisted settings file.
 - **Personalization** — favorites, disable command/app, reset ranking, and persisted settings.
+- **Clipboard History** — a dedicated command and layout that records copied text, links, emails,
+  colors, images, and files; supports search, type filters, previews, pinning, renaming, pasting
+  (including plain text), copying, deleting by time window, clearing, and saving to a file. History
+  is persisted with configurable retention, item limit, ignored apps, confidential-content
+  filtering, and a primary action preference.
 
 ## 2. Results & entries (Tinycast standards)
 
@@ -124,9 +129,12 @@ commands, entries, actions, and views using shared primitives. Registration is c
   conflict detection, alias editing, persistence.
 - **M5 — Settings & ranking:** Settings UI, frecency, favorites, disable/reset, settings file,
   tests.
+- **M6 — Clipboard History:** Windows clipboard listener, text/link/email/color/image/file capture,
+  dedicated list + preview layout, search and type filters, action panel, pin/rename/delete/clear,
+  paste and copy, persistence, and Clipboard settings.
 
 ## 8. Non-goals for now
 
-Runtime plugins/extensions, an extension store, scripting, cloud sync, AI, clipboard history,
-file indexing, window management, and mobile/web targets. These can arrive later as features
-without changing the core contract.
+Runtime plugins/extensions, an extension store, scripting, cloud sync, AI, file indexing,
+window management, and mobile/web targets. These can arrive later as features without changing
+the core contract.

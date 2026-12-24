@@ -1,7 +1,18 @@
 use std::fs;
 use std::path::PathBuf;
 
+use crate::core::clipboard::ClipboardStore;
 use crate::core::settings::Settings;
+
+fn app_data_dir() -> PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return PathBuf::from(appdata).join("Mestlauch");
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        return PathBuf::from(home).join(".mestlauch");
+    }
+    PathBuf::from(".")
+}
 
 pub fn settings_path() -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -11,6 +22,14 @@ pub fn settings_path() -> PathBuf {
         return PathBuf::from(home).join(".mestlauch").join("settings.json");
     }
     PathBuf::from("mestlauch-settings.json")
+}
+
+pub fn clipboard_path() -> PathBuf {
+    app_data_dir().join("clipboard.json")
+}
+
+pub fn clipboard_images_dir() -> PathBuf {
+    app_data_dir().join("clipboard")
 }
 
 pub fn load_settings() -> Settings {
@@ -27,13 +46,83 @@ pub fn load_settings() -> Settings {
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
-    let path = settings_path();
+    write_json_atomic(&settings_path(), settings)
+}
+
+pub fn load_clipboard() -> ClipboardStore {
+    let path = clipboard_path();
+    let store: ClipboardStore = match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).unwrap_or_else(|error| {
+            eprintln!("mestlauch: ignoring invalid clipboard history at {}: {error}", path.display());
+            ClipboardStore::default()
+        }),
+        Err(_) => ClipboardStore::default(),
+    };
+    store
+}
+
+pub fn save_clipboard(store: &ClipboardStore) -> Result<(), String> {
+    write_json_atomic(&clipboard_path(), store)
+}
+
+fn write_json_atomic<T: serde::Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let json = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
+    let json = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
     let temp = path.with_extension("json.tmp");
     fs::write(&temp, json).map_err(|error| error.to_string())?;
-    fs::rename(&temp, &path).map_err(|error| error.to_string())?;
+    fs::rename(&temp, path).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+pub fn save_clipboard_image(id: &str, png: &[u8]) -> Result<(String, String, u64), String> {
+    let dir = clipboard_images_dir();
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let decoded = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|error| error.to_string())?;
+    let rgba = decoded.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let scale = (96.0 / width.max(1) as f32)
+        .min(96.0 / height.max(1) as f32)
+        .min(1.0);
+    let thumb_width = ((width as f32 * scale).round() as u32).max(1);
+    let thumb_height = ((height as f32 * scale).round() as u32).max(1);
+    let thumb = image::imageops::thumbnail(&rgba, thumb_width, thumb_height);
+
+    let image_file = format!("{id}.png");
+    let thumb_file = format!("{id}.thumb.png");
+    fs::write(dir.join(&image_file), png).map_err(|error| error.to_string())?;
+    let mut thumb_png = Vec::new();
+    image::DynamicImage::ImageRgba8(thumb)
+        .write_to(
+            &mut std::io::Cursor::new(&mut thumb_png),
+            image::ImageFormat::Png,
+        )
+        .map_err(|error| error.to_string())?;
+    fs::write(dir.join(&thumb_file), thumb_png).map_err(|error| error.to_string())?;
+    Ok((image_file, thumb_file, png.len() as u64))
+}
+
+pub fn load_clipboard_image(file: &str) -> Option<Vec<u8>> {
+    fs::read(clipboard_images_dir().join(file)).ok()
+}
+
+pub fn delete_clipboard_image(file: &str) {
+    let _ = fs::remove_file(clipboard_images_dir().join(file));
+}
+
+pub fn downloads_dir() -> PathBuf {
+    if let Some(profile) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        return PathBuf::from(profile).join("Downloads");
+    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+pub fn export_clipboard_file(file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let dir = downloads_dir().join("Mestlauch");
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join(file_name);
+    fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(path)
 }

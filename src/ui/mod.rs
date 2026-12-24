@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use gpui_kit::assets::IconName;
 use gpui_kit::{px, rgba, Hsla, Pixels};
 
+use crate::core::clipboard::ClipboardKind;
 use crate::core::{Entry, EntryKind, Icon};
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
@@ -76,6 +77,23 @@ pub fn icon_name(icon: Icon) -> IconName {
         Icon::FolderOpen => IconName::FolderOpen,
         Icon::Pencil => IconName::Pencil,
         Icon::ArrowLeft => IconName::ArrowLeft,
+        Icon::Pin => IconName::Pin,
+        Icon::PinOff => IconName::PinOff,
+        Icon::Image => IconName::Image,
+        Icon::FileText => IconName::FileText,
+        Icon::Files => IconName::Files,
+        Icon::File => IconName::File,
+        Icon::Link => IconName::Link,
+        Icon::Palette => IconName::Palette,
+        Icon::Type => IconName::Type,
+        Icon::Clock => IconName::Clock,
+        Icon::Save => IconName::Save,
+        Icon::ClipboardPaste => IconName::ClipboardPaste,
+        Icon::ClipboardCopy => IconName::ClipboardCopy,
+        Icon::ClipboardList => IconName::ClipboardList,
+        Icon::Eraser => IconName::Eraser,
+        Icon::Hash => IconName::Hash,
+        Icon::Mail => IconName::Mail,
     }
 }
 
@@ -143,5 +161,16 @@ pub fn icon_tint(entry: &Entry) -> Hsla {
         EntryKind::Command => rgba(0xFFB454FF).into(),
         EntryKind::SystemAction => rgba(0x9CA3AFFF).into(),
         EntryKind::QueryResult => rgba(0x7FB2FFFF).into(),
+    }
+}
+
+pub fn clipboard_tint(kind: ClipboardKind) -> Hsla {
+    match kind {
+        ClipboardKind::Text => rgba(0x9BB8FFFF).into(),
+        ClipboardKind::Link => rgba(0x7FB2FFFF).into(),
+        ClipboardKind::Email => rgba(0xF6C453FF).into(),
+        ClipboardKind::Color => rgba(0xFF9F6EFF).into(),
+        ClipboardKind::Image => rgba(0x5BD68AFF).into(),
+        ClipboardKind::Files => rgba(0xE6B36AFF).into(),
     }
 }

@@ -34,6 +34,28 @@ impl BackgroundMaterial {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardPrimaryAction {
+    #[default]
+    Paste,
+    Copy,
+}
+
+impl ClipboardPrimaryAction {
+    pub const ALL: [ClipboardPrimaryAction; 2] = [
+        ClipboardPrimaryAction::Paste,
+        ClipboardPrimaryAction::Copy,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ClipboardPrimaryAction::Paste => "Paste to Active App",
+            ClipboardPrimaryAction::Copy => "Copy to Clipboard",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "default_launcher_hotkey")]
@@ -62,6 +84,24 @@ pub struct Settings {
     pub background_material: BackgroundMaterial,
     #[serde(default = "default_background_opacity")]
     pub background_opacity: f32,
+    #[serde(default = "default_true")]
+    pub clipboard_enabled: bool,
+    #[serde(default = "default_clipboard_max_items")]
+    pub clipboard_max_items: usize,
+    #[serde(default)]
+    pub clipboard_retention_days: u32,
+    #[serde(default = "default_true")]
+    pub clipboard_capture_images: bool,
+    #[serde(default = "default_true")]
+    pub clipboard_ignore_confidential: bool,
+    #[serde(default)]
+    pub clipboard_ignored_apps: Vec<String>,
+    #[serde(default)]
+    pub clipboard_prefer_plain_text: bool,
+    #[serde(default)]
+    pub clipboard_primary_action: ClipboardPrimaryAction,
+    #[serde(default)]
+    pub cleared_hotkeys: HashSet<String>,
 }
 
 fn default_launcher_hotkey() -> Hotkey {
@@ -88,6 +128,14 @@ fn default_background_opacity() -> f32 {
     0.7
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_clipboard_max_items() -> usize {
+    200
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -104,6 +152,15 @@ impl Default for Settings {
             font_family: default_font_family(),
             background_material: BackgroundMaterial::default(),
             background_opacity: default_background_opacity(),
+            clipboard_enabled: default_true(),
+            clipboard_max_items: default_clipboard_max_items(),
+            clipboard_retention_days: 0,
+            clipboard_capture_images: default_true(),
+            clipboard_ignore_confidential: default_true(),
+            clipboard_ignored_apps: Vec::new(),
+            clipboard_prefer_plain_text: false,
+            clipboard_primary_action: ClipboardPrimaryAction::default(),
+            cleared_hotkeys: HashSet::new(),
         }
     }
 }
@@ -117,6 +174,21 @@ impl Settings {
             self.font_family = default_font_family();
         }
         self.background_opacity = self.background_opacity.clamp(0.3, 1.0);
+        self.clipboard_max_items = self.clipboard_max_items.clamp(10, 2000);
+        self.clipboard_retention_days = self.clipboard_retention_days.min(3650);
+        self.clipboard_ignored_apps = self
+            .clipboard_ignored_apps
+            .iter()
+            .map(|app| app.trim().to_string())
+            .filter(|app| !app.is_empty())
+            .collect();
+    }
+
+    pub fn is_app_ignored(&self, app: &str) -> bool {
+        let app = app.trim();
+        self.clipboard_ignored_apps
+            .iter()
+            .any(|ignored| ignored.eq_ignore_ascii_case(app))
     }
 
     pub fn is_entry_disabled(&self, entry: &Entry) -> bool {

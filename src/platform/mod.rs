@@ -1,3 +1,11 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayEvent {
+    Toggle,
+    Clipboard,
+    Settings,
+    Quit,
+}
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -19,6 +27,8 @@ mod fallback {
         _material: crate::core::settings::BackgroundMaterial,
     ) {
     }
+
+    pub fn apply_window_icon(_hwnd: isize) {}
 
     pub fn extract_icon_png(_path: &Path) -> Option<Vec<u8>> {
         None
@@ -44,6 +54,46 @@ mod fallback {
         Err("clipboard is only implemented on Windows".to_string())
     }
 
+    pub fn read_clipboard(
+        _ignore_confidential: bool,
+    ) -> Result<Option<crate::core::clipboard::ClipboardPayload>, String> {
+        Err("clipboard is only implemented on Windows".to_string())
+    }
+
+    pub fn write_clipboard(
+        _payload: &crate::core::clipboard::ClipboardPayload,
+    ) -> Result<(), String> {
+        Err("clipboard is only implemented on Windows".to_string())
+    }
+
+    pub fn foreground_window() -> Option<isize> {
+        None
+    }
+
+    pub fn foreground_app_name() -> Option<String> {
+        None
+    }
+
+    pub fn paste_to_window(_hwnd: isize) -> Result<(), String> {
+        Err("pasting is only implemented on Windows".to_string())
+    }
+
+    pub fn format_local_datetime(timestamp: f64) -> String {
+        use crate::core::clipboard::{format_datetime_parts, utc_datetime_parts};
+        format_datetime_parts(
+            utc_datetime_parts(timestamp),
+            utc_datetime_parts(crate::app::now_secs()),
+        )
+    }
+
+    pub struct ClipboardWatcher;
+
+    impl ClipboardWatcher {
+        pub fn start(_sender: Sender<()>) -> Result<Self, String> {
+            Err("clipboard watching is only implemented on Windows".to_string())
+        }
+    }
+
     pub fn window_hwnd(_window: &gpui_kit::Window) -> Option<isize> {
         None
     }
@@ -62,6 +112,22 @@ mod fallback {
         ) -> Result<Self, String> {
             Err("global hotkeys are only implemented on Windows".to_string())
         }
+    }
+
+    pub struct TrayIcon;
+
+    impl TrayIcon {
+        pub fn start(_sender: Sender<crate::platform::TrayEvent>) -> Result<Self, String> {
+            Err("system tray is only implemented on Windows".to_string())
+        }
+    }
+
+    pub fn take_tray_foreground() -> Option<isize> {
+        None
+    }
+
+    pub fn is_tray_foreground(_hwnd: Option<isize>) -> bool {
+        false
     }
 }
 
