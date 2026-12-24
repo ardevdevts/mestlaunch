@@ -1296,6 +1296,7 @@ impl PaletteView {
         }
         let results = self.render_results(cx);
         let mut body = div()
+            .relative()
             .flex()
             .flex_row()
             .flex_1()
@@ -1528,29 +1529,43 @@ impl PaletteView {
         }
 
         div()
+            .absolute()
+            .right_4()
+            .bottom(px(72.))
             .w(px(320.))
-            .h_full()
+            .max_h(px(380.))
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(theme.window_border)
+            .rounded(px(12.))
             .bg(theme.panel_bg)
+            .border_1()
+            .border_color(theme.window_border)
+            .shadow_lg()
+            .overflow_hidden()
             .child(
                 v_flex()
-                    .p_4()
+                    .p_3()
                     .gap_2()
                     .border_b_1()
                     .border_color(theme.window_border)
                     .child(
-                        Label::new(panel.current_level().title.clone())
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(theme.foreground),
-                    )
-                    .child(
-                        Label::new(panel.entry.kind.descriptor().label)
-                            .text_xs()
-                            .text_color(theme.muted),
+                        h_flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                Label::new(panel.current_level().title.clone())
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(theme.foreground)
+                                    .flex_1()
+                                    .min_w_0(),
+                            )
+                            .child(
+                                Label::new(panel.entry.kind.descriptor().label)
+                                    .text_xs()
+                                    .text_color(theme.muted),
+                            ),
                     )
                     .child(search_box(&self.action_search_input, &theme)),
             )
@@ -1569,8 +1584,8 @@ impl PaletteView {
             )
             .child(
                 h_flex()
-                    .px_4()
-                    .py_3()
+                    .px_3()
+                    .py_2()
                     .gap_3()
                     .border_t_1()
                     .border_color(theme.window_border)
