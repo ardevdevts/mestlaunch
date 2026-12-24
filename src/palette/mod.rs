@@ -17,7 +17,8 @@ use crate::core::fuzzy::match_query;
 use crate::core::hotkey::{is_modifier_key, Hotkey, HotkeyModifiers, HotkeyTarget};
 use crate::core::ranking::{RankedEntry, Section};
 use crate::core::{
-    ActionCommand, ActionSpec, CommandView, Entry, EntryKind, EntryPayload, SettingsTab,
+    ActionCommand, ActionSpec, CommandView, Entry, EntryKind, EntryPayload, Icon as CoreIcon,
+    SettingsTab,
 };
 use crate::platform::{self, GlobalHotkey};
 use crate::ui::{icon_name, icon_tint, PaletteTheme};
@@ -1224,8 +1225,10 @@ impl PaletteView {
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = tab == self.settings_tab;
             tabs = tabs.child(
-                div()
+                h_flex()
                     .id(("settings-tab", index))
+                    .items_center()
+                    .gap_1p5()
                     .px_3()
                     .py_1p5()
                     .rounded_full()
@@ -1242,6 +1245,11 @@ impl PaletteView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_settings_tab(tab, window, cx);
                     }))
+                    .child(
+                        Icon::new(icon_name(tab.icon()))
+                            .xsmall()
+                            .text_color(if active { theme.foreground } else { theme.muted }),
+                    )
                     .child(tab.title()),
             );
         }
@@ -1457,14 +1465,24 @@ impl PaletteView {
         let mut children: Vec<AnyElement> = Vec::new();
         for section in sections {
             children.push(
-                div()
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
                     .px_2()
                     .pt_3()
                     .pb_1()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(theme.muted)
-                    .child(section.title)
+                    .child(
+                        Icon::new(icon_name(action_section_icon(&section.title)))
+                            .xsmall()
+                            .text_color(theme.muted),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(theme.muted)
+                            .child(section.title),
+                    )
                     .into_any_element(),
             );
             for action in section.actions {
@@ -1473,6 +1491,28 @@ impl PaletteView {
                 let selected = index == panel.selected;
                 let has_children = !action.children.is_empty();
                 let action_for_click = action.clone();
+                let danger = action.dangerous;
+                let selected_bg = if danger {
+                    theme.danger_soft
+                } else {
+                    theme.row_selected
+                };
+                let hover_bg = if danger {
+                    theme.danger_soft
+                } else {
+                    theme.row_hover
+                };
+                let title_color = if danger {
+                    theme.danger
+                } else {
+                    theme.foreground
+                };
+                let icon_color = if danger { theme.danger } else { theme.muted };
+                let icon_bg = if danger {
+                    theme.danger_soft
+                } else {
+                    theme.tile_bg
+                };
                 children.push(
                     div()
                         .id(("action-row", index))
@@ -1484,8 +1524,8 @@ impl PaletteView {
                         .py_2()
                         .rounded_lg()
                         .cursor_pointer()
-                        .when(selected, |this| this.bg(theme.row_selected))
-                        .hover(|style| style.bg(theme.row_hover))
+                        .when(selected, |this| this.bg(selected_bg))
+                        .hover(|style| style.bg(hover_bg))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(panel) = this.action_panel.as_mut() {
                                 panel.selected = index;
@@ -1497,9 +1537,23 @@ impl PaletteView {
                             }
                         }))
                         .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(24.))
+                                .rounded(px(6.))
+                                .bg(icon_bg)
+                                .child(
+                                    Icon::new(icon_name(action.icon))
+                                        .small()
+                                        .text_color(icon_color),
+                                ),
+                        )
+                        .child(
                             Label::new(action.title.clone())
                                 .text_sm()
-                                .text_color(theme.foreground)
+                                .text_color(title_color)
                                 .flex_1()
                                 .min_w_0(),
                         )
@@ -1554,12 +1608,20 @@ impl PaletteView {
                             .justify_between()
                             .gap_2()
                             .child(
-                                Label::new(panel.current_level().title.clone())
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
                                     .flex_1()
-                                    .min_w_0(),
+                                    .min_w_0()
+                                    .child(entry_icon(&panel.entry, 24., &theme))
+                                    .child(
+                                        Label::new(panel.current_level().title.clone())
+                                            .text_sm()
+                                            .font_semibold()
+                                            .text_color(theme.foreground)
+                                            .flex_1()
+                                            .min_w_0(),
+                                    ),
                             )
                             .child(
                                 Label::new(panel.entry.kind.descriptor().label)
@@ -1636,12 +1698,7 @@ impl PaletteView {
         content = content.child(
             v_flex()
                 .gap_2()
-                .child(
-                    Label::new("Launcher")
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(theme.foreground),
-                )
+                .child(section_heading(CoreIcon::Rocket, "Launcher", &theme))
                 .child(
                     h_flex()
                         .items_center()
@@ -1653,19 +1710,32 @@ impl PaletteView {
                         .border_1()
                         .border_color(theme.window_border)
                         .child(
-                            v_flex()
-                                .gap_0p5()
+                            h_flex()
+                                .items_center()
+                                .gap_3()
+                                .flex_1()
+                                .min_w_0()
+                                .child(icon_tile(
+                                    CoreIcon::Keyboard,
+                                    32.,
+                                    theme.accent,
+                                    theme.accent_soft,
+                                ))
                                 .child(
-                                    Label::new("Open Mestlauch")
-                                        .text_sm()
-                                        .text_color(theme.foreground),
-                                )
-                                .child(
-                                    Label::new(
-                                        "Global shortcut that shows or hides the launcher",
-                                    )
-                                    .text_xs()
-                                    .text_color(theme.muted),
+                                    v_flex()
+                                        .gap_0p5()
+                                        .child(
+                                            Label::new("Open Mestlauch")
+                                                .text_sm()
+                                                .text_color(theme.foreground),
+                                        )
+                                        .child(
+                                            Label::new(
+                                                "Global shortcut that shows or hides the launcher",
+                                            )
+                                            .text_xs()
+                                            .text_color(theme.muted),
+                                        ),
                                 ),
                         )
                         .child(
@@ -1676,6 +1746,7 @@ impl PaletteView {
                                 .child(
                                     Button::new("record-launcher-hotkey")
                                         .small()
+                                        .icon(IconName::Pencil)
                                         .label("Record")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.open_launcher_hotkey_recorder(cx);
@@ -1694,10 +1765,20 @@ impl PaletteView {
                     .border_1()
                     .border_color(theme.danger)
                     .child(
-                        Label::new("Hotkey registration issues")
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(theme.danger),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Icon::new(IconName::TriangleAlert)
+                                    .small()
+                                    .text_color(theme.danger),
+                            )
+                            .child(
+                                Label::new("Hotkey registration issues")
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(theme.danger),
+                            ),
                     )
                     .children(self.hotkey_errors.iter().map(|error| {
                         Label::new(error.clone())
@@ -1709,12 +1790,7 @@ impl PaletteView {
         content = content.child(
             v_flex()
                 .gap_2()
-                .child(
-                    Label::new("Search visibility")
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(theme.foreground),
-                )
+                .child(section_heading(CoreIcon::Eye, "Search visibility", &theme))
                 .child(self.render_kind_switch(
                     "Applications",
                     "Show applications in Root Search and keep their hotkeys active",
@@ -1739,17 +1815,30 @@ impl PaletteView {
         );
         content = content.child(
             v_flex()
-                .gap_1()
+                .gap_2()
+                .child(section_heading(CoreIcon::Folder, "Settings file", &theme))
                 .child(
-                    Label::new("Settings file")
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(theme.foreground),
-                )
-                .child(
-                    Label::new(settings_path)
-                        .text_xs()
-                        .text_color(theme.muted),
+                    h_flex()
+                        .items_center()
+                        .gap_3()
+                        .p_4()
+                        .rounded_lg()
+                        .bg(theme.search_bg)
+                        .border_1()
+                        .border_color(theme.window_border)
+                        .child(icon_tile(
+                            CoreIcon::Folder,
+                            32.,
+                            theme.muted,
+                            theme.tile_bg,
+                        ))
+                        .child(
+                            Label::new(settings_path)
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .flex_1()
+                                .min_w_0(),
+                        ),
                 ),
         );
         content.into_any_element()
@@ -1770,6 +1859,12 @@ impl PaletteView {
             EntryKind::SystemAction => "system-action",
             EntryKind::QueryResult => "query-result",
         };
+        let icon = match kind {
+            EntryKind::Application => CoreIcon::App,
+            EntryKind::Command => CoreIcon::Command,
+            EntryKind::SystemAction => CoreIcon::Monitor,
+            EntryKind::QueryResult => CoreIcon::Search,
+        };
         h_flex()
             .items_center()
             .justify_between()
@@ -1780,17 +1875,25 @@ impl PaletteView {
             .border_1()
             .border_color(theme.window_border)
             .child(
-                v_flex()
-                    .gap_0p5()
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
+                    .child(icon_tile(icon, 32., theme.muted, theme.tile_bg))
                     .child(
-                        Label::new(title)
-                            .text_sm()
-                            .text_color(theme.foreground),
-                    )
-                    .child(
-                        Label::new(description)
-                            .text_xs()
-                            .text_color(theme.muted),
+                        v_flex()
+                            .gap_0p5()
+                            .child(
+                                Label::new(title)
+                                    .text_sm()
+                                    .text_color(theme.foreground),
+                            )
+                            .child(
+                                Label::new(description)
+                                    .text_xs()
+                                    .text_color(theme.muted),
+                            ),
                     ),
             )
             .child(
@@ -1870,6 +1973,7 @@ impl PaletteView {
                             Button::new(("alias-button", index))
                                 .small()
                                 .ghost()
+                                .icon(IconName::Tag)
                                 .label(alias)
                                 .on_click(cx.listener({
                                     let key = preference_key.clone();
@@ -1891,6 +1995,7 @@ impl PaletteView {
                                 .xsmall()
                                 .ghost()
                                 .icon(IconName::X)
+                                .text_color(theme.danger)
                                 .on_click(cx.listener({
                                     let key = preference_key.clone();
                                     move |this, _, window, cx| {
@@ -1912,6 +2017,7 @@ impl PaletteView {
                     Button::new(("set-alias", index))
                         .small()
                         .ghost()
+                        .icon(IconName::Tag)
                         .label("Set Alias")
                         .on_click(cx.listener({
                             let key = preference_key.clone();
@@ -1939,6 +2045,7 @@ impl PaletteView {
                             Button::new(("hotkey-button", index))
                                 .small()
                                 .ghost()
+                                .icon(IconName::Keyboard)
                                 .label(hotkey)
                                 .on_click(cx.listener({
                                     let key = preference_key.clone();
@@ -1960,6 +2067,7 @@ impl PaletteView {
                                 .xsmall()
                                 .ghost()
                                 .icon(IconName::X)
+                                .text_color(theme.danger)
                                 .on_click(cx.listener({
                                     let key = preference_key.clone();
                                     move |this, _, window, cx| {
@@ -1981,6 +2089,7 @@ impl PaletteView {
                     Button::new(("set-hotkey", index))
                         .small()
                         .ghost()
+                        .icon(IconName::Keyboard)
                         .label("Set Hotkey")
                         .on_click(cx.listener({
                             let key = preference_key.clone();
@@ -2245,10 +2354,17 @@ impl PaletteView {
         } else {
             ("Open".to_string(), "Enter")
         };
+        let primary_icon = if self.action_panel.is_some() {
+            CoreIcon::Play
+        } else if !self.view_stack.is_empty() {
+            CoreIcon::ArrowLeft
+        } else {
+            CoreIcon::Play
+        };
         let secondary = if self.action_panel.is_some() {
-            Some(("Back", vec!["Esc"]))
+            Some(("Back", vec!["Esc"], CoreIcon::ArrowLeft))
         } else if self.view_stack.is_empty() {
-            Some(("Actions", vec!["Ctrl", "K"]))
+            Some(("Actions", vec!["Ctrl", "K"], CoreIcon::Sliders))
         } else {
             None
         };
@@ -2263,13 +2379,23 @@ impl PaletteView {
             .border_1()
             .border_color(theme.pill_border)
             .child(
+                Icon::new(icon_name(primary_icon))
+                    .xsmall()
+                    .text_color(theme.muted),
+            )
+            .child(
                 Label::new(primary_label)
                     .text_xs()
                     .text_color(theme.muted),
             )
             .child(kbd_chip(primary_key, &theme));
-        if let Some((label, keys)) = secondary {
+        if let Some((label, keys, icon)) = secondary {
             pill = pill.child(div().w(px(1.)).h(px(14.)).bg(theme.window_border));
+            pill = pill.child(
+                Icon::new(icon_name(icon))
+                    .xsmall()
+                    .text_color(theme.muted),
+            );
             pill = pill.child(Label::new(label).text_xs().text_color(theme.muted));
             for key in keys {
                 pill = pill.child(kbd_chip(key, &theme));
@@ -2362,10 +2488,21 @@ impl PaletteView {
                     .border_color(theme.window_border)
                     .shadow_lg()
                     .child(
-                        Label::new(title)
-                            .text_base()
-                            .font_semibold()
-                            .text_color(theme.foreground),
+                        h_flex()
+                            .items_center()
+                            .gap_3()
+                            .child(icon_tile(
+                                CoreIcon::Keyboard,
+                                32.,
+                                theme.accent,
+                                theme.accent_soft,
+                            ))
+                            .child(
+                                Label::new(title)
+                                    .text_base()
+                                    .font_semibold()
+                                    .text_color(theme.foreground),
+                            ),
                     )
                     .child(
                         Label::new("Press keys to assign a hotkey")
@@ -2387,9 +2524,19 @@ impl PaletteView {
                     })
                     .when_some(conflict, |this, conflict| {
                         this.child(
-                            Label::new(conflict)
-                                .text_sm()
-                                .text_color(theme.danger),
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Icon::new(IconName::TriangleAlert)
+                                        .small()
+                                        .text_color(theme.danger),
+                                )
+                                .child(
+                                    Label::new(conflict)
+                                        .text_sm()
+                                        .text_color(theme.danger),
+                                ),
                         )
                     })
                     .child(
@@ -2413,10 +2560,21 @@ impl PaletteView {
                     .border_color(theme.window_border)
                     .shadow_lg()
                     .child(
-                        Label::new(format!("Set Alias — {title}"))
-                            .text_base()
-                            .font_semibold()
-                            .text_color(theme.foreground),
+                        h_flex()
+                            .items_center()
+                            .gap_3()
+                            .child(icon_tile(
+                                CoreIcon::Tag,
+                                32.,
+                                theme.accent,
+                                theme.accent_soft,
+                            ))
+                            .child(
+                                Label::new(format!("Set Alias — {title}"))
+                                    .text_base()
+                                    .font_semibold()
+                                    .text_color(theme.foreground),
+                            ),
                     )
                     .child(
                         Label::new("Type a short keyword and press Enter")
@@ -2447,6 +2605,49 @@ impl PaletteView {
             .bg(theme.overlay)
             .child(card)
             .into_any_element()
+    }
+}
+
+fn icon_tile(icon: CoreIcon, size: f32, color: Hsla, bg: Hsla) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(size * 0.25))
+        .bg(bg)
+        .child(
+            Icon::new(icon_name(icon))
+                .size(px(size * 0.56))
+                .text_color(color),
+        )
+        .into_any_element()
+}
+
+fn section_heading(icon: CoreIcon, title: &'static str, theme: &PaletteTheme) -> AnyElement {
+    h_flex()
+        .items_center()
+        .gap_2()
+        .child(
+            Icon::new(icon_name(icon))
+                .small()
+                .text_color(theme.muted),
+        )
+        .child(
+            Label::new(title)
+                .text_sm()
+                .font_semibold()
+                .text_color(theme.foreground),
+        )
+        .into_any_element()
+}
+
+fn action_section_icon(title: &str) -> CoreIcon {
+    match title {
+        "Actions" => CoreIcon::Play,
+        "Configure" => CoreIcon::Sliders,
+        "Manage" => CoreIcon::Settings,
+        _ => CoreIcon::Info,
     }
 }
 
@@ -2560,16 +2761,25 @@ impl Render for PaletteView {
                         .flex()
                         .justify_center()
                         .child(
-                            div()
+                            h_flex()
+                                .items_center()
+                                .gap_2()
                                 .px_3()
                                 .py_1p5()
                                 .rounded_full()
                                 .bg(theme.pill_bg)
                                 .border_1()
                                 .border_color(theme.pill_border)
-                                .text_sm()
-                                .text_color(theme.foreground)
-                                .child(message),
+                                .child(
+                                    Icon::new(IconName::Check)
+                                        .xsmall()
+                                        .text_color(theme.success),
+                                )
+                                .child(
+                                    Label::new(message)
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                ),
                         ),
                 )
             })

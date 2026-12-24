@@ -55,6 +55,7 @@ impl Feature for ApplicationsFeature {
                 ActionCommand::OpenApplication(path.clone()),
             )
             .shortcut("Enter")
+            .icon(Icon::Play)
             .primary(),
             ActionSpec::new(
                 "app.reveal",
@@ -62,13 +63,15 @@ impl Feature for ApplicationsFeature {
                 "Actions",
                 ActionCommand::RevealPath(path.clone()),
             )
-            .shortcut("Ctrl+Shift+O"),
+            .shortcut("Ctrl+Shift+O")
+            .icon(Icon::FolderOpen),
             ActionSpec::new(
                 "app.copy-path",
                 "Copy Path",
                 "Actions",
                 ActionCommand::CopyText(path.to_string_lossy().to_string()),
-            ),
+            )
+            .icon(Icon::Copy),
         ]
     }
 }

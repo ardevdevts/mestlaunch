@@ -47,6 +47,7 @@ impl Feature for SystemActionsFeature {
                 ActionCommand::SystemAction(action),
             )
             .shortcut("Enter")
+            .icon(entry.icon)
             .primary(),
         ]
     }

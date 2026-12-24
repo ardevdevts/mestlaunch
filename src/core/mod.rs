@@ -93,6 +93,22 @@ pub enum Icon {
     Clipboard,
     Rocket,
     Sliders,
+    Tag,
+    Trash,
+    Eye,
+    EyeOff,
+    RotateCcw,
+    Play,
+    Copy,
+    ExternalLink,
+    StarOff,
+    AlertTriangle,
+    Check,
+    X,
+    RefreshCw,
+    FolderOpen,
+    Pencil,
+    ArrowLeft,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,6 +182,15 @@ impl SettingsTab {
             SettingsTab::Shortcuts => "Commands & Shortcuts",
             SettingsTab::Applications => "Applications",
             SettingsTab::About => "About",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            SettingsTab::General => Icon::Sliders,
+            SettingsTab::Shortcuts => Icon::Keyboard,
+            SettingsTab::Applications => Icon::App,
+            SettingsTab::About => Icon::Info,
         }
     }
 }
@@ -276,6 +301,8 @@ pub struct ActionSpec {
     pub command: ActionCommand,
     pub children: Vec<ActionSpec>,
     pub primary: bool,
+    pub icon: Icon,
+    pub dangerous: bool,
 }
 
 impl ActionSpec {
@@ -293,7 +320,19 @@ impl ActionSpec {
             command,
             children: Vec::new(),
             primary: false,
+            icon: Icon::Play,
+            dangerous: false,
         }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    pub fn dangerous(mut self) -> Self {
+        self.dangerous = true;
+        self
     }
 
     pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {

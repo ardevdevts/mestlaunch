@@ -55,6 +55,7 @@ impl Feature for WebSearchFeature {
         vec![
             ActionSpec::new("web.run", entry.kind.descriptor().open_verb, "Actions", action.clone())
                 .shortcut("Enter")
+                .icon(Icon::ExternalLink)
                 .primary(),
         ]
     }

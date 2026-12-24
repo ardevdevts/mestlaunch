@@ -36,6 +36,7 @@ impl Feature for CalculatorFeature {
         vec![
             ActionSpec::new("calc.copy", "Copy Result", "Actions", action.clone())
                 .shortcut("Enter")
+                .icon(Icon::Copy)
                 .primary(),
         ]
     }
