@@ -1,7 +1,23 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use gpui_kit::assets::IconName;
-use gpui_kit::{rgba, Hsla};
+use gpui_kit::{px, rgba, Hsla, Pixels};
 
 use crate::core::{Entry, EntryKind, Icon};
+
+static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
+
+pub fn set_ui_scale(scale: f32) {
+    UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+pub fn ui_scale() -> f32 {
+    f32::from_bits(UI_SCALE_BITS.load(Ordering::Relaxed))
+}
+
+pub fn sp(value: f32) -> Pixels {
+    px(value * ui_scale())
+}
 
 pub fn icon_name(icon: Icon) -> IconName {
     match icon {

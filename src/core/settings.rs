@@ -22,10 +22,34 @@ pub struct Settings {
     pub disabled_kinds: HashSet<EntryKind>,
     #[serde(default)]
     pub frecency: FrecencyStore,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f32,
+    #[serde(default = "default_font_size")]
+    pub font_size: f32,
+    #[serde(default = "default_font_weight")]
+    pub font_weight: u16,
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
 }
 
 fn default_launcher_hotkey() -> Hotkey {
     Hotkey::parse("alt+space").expect("default launcher hotkey is valid")
+}
+
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
+fn default_font_size() -> f32 {
+    16.0
+}
+
+fn default_font_weight() -> u16 {
+    400
+}
+
+fn default_font_family() -> String {
+    "Segoe UI".to_string()
 }
 
 impl Default for Settings {
@@ -38,11 +62,24 @@ impl Default for Settings {
             disabled_entries: HashSet::new(),
             disabled_kinds: HashSet::new(),
             frecency: FrecencyStore::default(),
+            ui_scale: default_ui_scale(),
+            font_size: default_font_size(),
+            font_weight: default_font_weight(),
+            font_family: default_font_family(),
         }
     }
 }
 
 impl Settings {
+    pub fn clamp_appearance(&mut self) {
+        self.ui_scale = self.ui_scale.clamp(0.7, 1.5);
+        self.font_size = self.font_size.clamp(10.0, 24.0);
+        self.font_weight = self.font_weight.clamp(100, 900);
+        if self.font_family.trim().is_empty() {
+            self.font_family = default_font_family();
+        }
+    }
+
     pub fn is_entry_disabled(&self, entry: &Entry) -> bool {
         if entry.is_query_driven() {
             return false;

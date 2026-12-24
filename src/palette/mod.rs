@@ -21,7 +21,7 @@ use crate::core::{
     SettingsTab,
 };
 use crate::platform::{self, GlobalHotkey};
-use crate::ui::{icon_name, icon_tint, PaletteTheme};
+use crate::ui::{icon_name, icon_tint, set_ui_scale, sp, PaletteTheme};
 
 #[derive(Clone)]
 enum PaletteRow {
@@ -112,6 +112,7 @@ pub struct PaletteView {
     search_input: Entity<InputState>,
     action_search_input: Entity<InputState>,
     alias_input: Entity<InputState>,
+    font_family_input: Entity<InputState>,
     settings_search_input: Entity<InputState>,
     query: String,
     view_stack: Vec<CommandView>,
@@ -150,6 +151,9 @@ impl PaletteView {
             InputState::new(window, cx).placeholder("Search for actions…")
         });
         let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder("Type an alias…"));
+        let font_family_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Font family, e.g. Segoe UI")
+        });
         let settings_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search commands and applications…")
         });
@@ -200,6 +204,16 @@ impl PaletteView {
                 }
             },
         ));
+        subscriptions.push(cx.subscribe_in(
+            &font_family_input,
+            window,
+            |this: &mut Self, state, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let family = state.read(cx).value().trim().to_string();
+                    this.set_font_family(family, window, cx);
+                }
+            },
+        ));
 
         let mut view = Self {
             core,
@@ -207,6 +221,7 @@ impl PaletteView {
             search_input,
             action_search_input,
             alias_input,
+            font_family_input,
             settings_search_input,
             query: String::new(),
             view_stack: Vec::new(),
@@ -235,6 +250,11 @@ impl PaletteView {
         view.refresh_results();
         view.refresh_settings_entries();
         view.reload_hotkeys(cx);
+        let font_family = view.core.settings.font_family.clone();
+        view.font_family_input
+            .update(cx, |state, cx| state.set_value(font_family, window, cx));
+        let rem = view.core.settings.font_size * view.core.settings.ui_scale;
+        window.set_rem_size(sp(rem));
         view.focus_search(window, cx);
 
         cx.spawn_in(window, async move |this, cx| {
@@ -892,6 +912,45 @@ impl PaletteView {
         cx.notify();
     }
 
+    fn set_ui_scale(&mut self, scale: f32, window: &mut Window, cx: &mut Context<Self>) {
+        self.core.settings.ui_scale = scale.clamp(0.7, 1.5);
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
+    fn set_font_size(&mut self, size: f32, window: &mut Window, cx: &mut Context<Self>) {
+        self.core.settings.font_size = size.clamp(10.0, 24.0);
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
+    fn set_font_weight(&mut self, weight: u16, window: &mut Window, cx: &mut Context<Self>) {
+        self.core.settings.font_weight = weight.clamp(100, 900);
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
+    fn set_font_family(&mut self, family: String, window: &mut Window, cx: &mut Context<Self>) {
+        let family = if family.trim().is_empty() {
+            "Segoe UI".to_string()
+        } else {
+            family.trim().to_string()
+        };
+        self.core.settings.font_family = family.clone();
+        self.core.save();
+        self.font_family_input
+            .update(cx, |state, cx| state.set_value(family, window, cx));
+        self.apply_appearance(window, cx);
+    }
+
+    fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = &self.core.settings;
+        set_ui_scale(settings.ui_scale);
+        window.set_rem_size(px(settings.font_size * settings.ui_scale));
+        window.resize(size(sp(860.0), sp(600.0)));
+        cx.notify();
+    }
+
     fn on_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -1184,7 +1243,7 @@ impl PaletteView {
             .border_color(theme.window_border)
             .child(
                 Icon::new(IconName::Search)
-                    .size(px(20.))
+                    .size(sp(20.))
                     .text_color(theme.muted),
             )
             .child(
@@ -1271,7 +1330,7 @@ impl PaletteView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(px(28.))
+                            .size(sp(28.))
                             .rounded_full()
                             .cursor_pointer()
                             .bg(theme.search_bg)
@@ -1366,7 +1425,7 @@ impl PaletteView {
             .flex()
             .flex_col()
             .px_3()
-            .pb(px(84.))
+            .pb(sp(84.))
             .gap_0p5()
             .flex_1()
             .min_w_0()
@@ -1419,7 +1478,6 @@ impl PaletteView {
             .child(
                 Label::new(entry.name.clone())
                     .text_sm()
-                    .font_medium()
                     .text_color(theme.foreground)
                     .flex_1()
                     .min_w_0(),
@@ -1541,8 +1599,8 @@ impl PaletteView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .size(px(24.))
-                                .rounded(px(6.))
+                                .size(sp(24.))
+                                .rounded(sp(6.))
                                 .bg(icon_bg)
                                 .child(
                                     Icon::new(icon_name(action.icon))
@@ -1585,12 +1643,12 @@ impl PaletteView {
         div()
             .absolute()
             .right_4()
-            .bottom(px(72.))
-            .w(px(320.))
-            .max_h(px(380.))
+            .bottom(sp(72.))
+            .w(sp(320.))
+            .max_h(sp(380.))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(sp(12.))
             .bg(theme.panel_bg)
             .border_1()
             .border_color(theme.window_border)
@@ -1752,6 +1810,188 @@ impl PaletteView {
                                             this.open_launcher_hotkey_recorder(cx);
                                         })),
                                 ),
+                        ),
+                ),
+        );
+        let mut scale_chips = h_flex().gap_1p5().flex_wrap();
+        for (index, scale) in [0.8f32, 0.9, 1.0, 1.1, 1.2, 1.3].into_iter().enumerate() {
+            let selected = (self.core.settings.ui_scale - scale).abs() < 0.01;
+            scale_chips = scale_chips.child(option_chip(
+                ("scale-chip", index),
+                format!("{}%", (scale * 100.0).round() as i32),
+                selected,
+                &theme,
+                cx.listener(move |this, _, window, cx| {
+                    this.set_ui_scale(scale, window, cx);
+                }),
+            ));
+        }
+        let mut size_chips = h_flex().gap_1p5().flex_wrap();
+        for (index, size) in [12.0f32, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0]
+            .into_iter()
+            .enumerate()
+        {
+            let selected = (self.core.settings.font_size - size).abs() < 0.01;
+            size_chips = size_chips.child(option_chip(
+                ("font-size-chip", index),
+                format!("{}", size as i32),
+                selected,
+                &theme,
+                cx.listener(move |this, _, window, cx| {
+                    this.set_font_size(size, window, cx);
+                }),
+            ));
+        }
+        let mut weight_chips = h_flex().gap_1p5().flex_wrap();
+        for (index, (label, weight)) in [
+            ("Regular", 400u16),
+            ("Medium", 500),
+            ("Semibold", 600),
+            ("Bold", 700),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = self.core.settings.font_weight == weight;
+            weight_chips = weight_chips.child(option_chip(
+                ("font-weight-chip", index),
+                label,
+                selected,
+                &theme,
+                cx.listener(move |this, _, window, cx| {
+                    this.set_font_weight(weight, window, cx);
+                }),
+            ));
+        }
+        let mut family_chips = h_flex().gap_1p5().flex_wrap();
+        for (index, family) in [
+            "Segoe UI",
+            "Inter",
+            "Arial",
+            "Consolas",
+            "Cascadia Code",
+            "JetBrains Mono",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = self
+                .core
+                .settings
+                .font_family
+                .eq_ignore_ascii_case(family);
+            family_chips = family_chips.child(option_chip(
+                ("font-family-chip", index),
+                family,
+                selected,
+                &theme,
+                cx.listener(move |this, _, window, cx| {
+                    this.set_font_family(family.to_string(), window, cx);
+                }),
+            ));
+        }
+        content = content.child(
+            v_flex()
+                .gap_2()
+                .child(section_heading(CoreIcon::Sliders, "Appearance", &theme))
+                .child(
+                    v_flex()
+                        .gap_4()
+                        .p_4()
+                        .rounded_lg()
+                        .bg(theme.search_bg)
+                        .border_1()
+                        .border_color(theme.window_border)
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    Label::new("Interface scale")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
+                                .child(
+                                    Label::new("Scale the entire launcher layout and text")
+                                        .text_xs()
+                                        .text_color(theme.muted),
+                                )
+                                .child(scale_chips),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    Label::new("Font size")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
+                                .child(
+                                    Label::new("Base text size in logical pixels")
+                                        .text_xs()
+                                        .text_color(theme.muted),
+                                )
+                                .child(size_chips),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    Label::new("Font weight")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
+                                .child(
+                                    Label::new("Weight used for body text")
+                                        .text_xs()
+                                        .text_color(theme.muted),
+                                )
+                                .child(weight_chips),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    Label::new("Font family")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
+                                .child(
+                                    Label::new(
+                                        "Type a font family and press Enter, or pick a preset",
+                                    )
+                                    .text_xs()
+                                    .text_color(theme.muted),
+                                )
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(
+                                                    Input::new(&self.font_family_input)
+                                                        .small()
+                                                        .cleanable(false),
+                                                ),
+                                        )
+                                        .child(
+                                            Button::new("apply-font-family")
+                                                .small()
+                                                .label("Apply")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    let family = this
+                                                        .font_family_input
+                                                        .read(cx)
+                                                        .value()
+                                                        .trim()
+                                                        .to_string();
+                                                    this.set_font_family(family, window, cx);
+                                                })),
+                                        ),
+                                )
+                                .child(family_chips),
                         ),
                 ),
         );
@@ -1954,7 +2194,6 @@ impl PaletteView {
                         .child(
                             Label::new(entry.name.clone())
                                 .text_sm()
-                                .font_medium()
                                 .text_color(theme.foreground),
                         )
                         .child(
@@ -2199,7 +2438,6 @@ impl PaletteView {
                         .child(
                             Label::new(entry.name.clone())
                                 .text_sm()
-                                .font_medium()
                                 .text_color(theme.foreground),
                         )
                         .child(
@@ -2390,7 +2628,7 @@ impl PaletteView {
             )
             .child(kbd_chip(primary_key, &theme));
         if let Some((label, keys, icon)) = secondary {
-            pill = pill.child(div().w(px(1.)).h(px(14.)).bg(theme.window_border));
+            pill = pill.child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
             pill = pill.child(
                 Icon::new(icon_name(icon))
                     .xsmall()
@@ -2407,7 +2645,7 @@ impl PaletteView {
             .bottom_0()
             .left_0()
             .right_0()
-            .h(px(96.))
+            .h(sp(96.))
             .flex()
             .flex_row()
             .items_end()
@@ -2425,7 +2663,7 @@ impl PaletteView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(36.))
+                    .size(sp(36.))
                     .rounded_full()
                     .cursor_pointer()
                     .bg(theme.pill_bg)
@@ -2481,8 +2719,8 @@ impl PaletteView {
                 v_flex()
                     .gap_3()
                     .p_5()
-                    .w(px(420.))
-                    .rounded(px(16.))
+                    .w(sp(420.))
+                    .rounded(sp(16.))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
@@ -2553,8 +2791,8 @@ impl PaletteView {
                 v_flex()
                     .gap_3()
                     .p_5()
-                    .w(px(420.))
-                    .rounded(px(16.))
+                    .w(sp(420.))
+                    .rounded(sp(16.))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
@@ -2608,17 +2846,49 @@ impl PaletteView {
     }
 }
 
+fn option_chip(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    theme: &PaletteTheme,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .px_3()
+        .py_1p5()
+        .rounded_full()
+        .cursor_pointer()
+        .text_xs()
+        .when(selected, |this| {
+            this.bg(theme.accent_soft)
+                .text_color(theme.accent)
+                .border_1()
+                .border_color(theme.accent)
+        })
+        .when(!selected, |this| {
+            this.bg(theme.search_bg)
+                .text_color(theme.muted)
+                .border_1()
+                .border_color(theme.window_border)
+                .hover(|style| style.bg(theme.row_hover).text_color(theme.foreground))
+        })
+        .on_click(on_click)
+        .child(label.into())
+        .into_any_element()
+}
+
 fn icon_tile(icon: CoreIcon, size: f32, color: Hsla, bg: Hsla) -> AnyElement {
     div()
         .flex()
         .items_center()
         .justify_center()
-        .size(px(size))
-        .rounded(px(size * 0.25))
+        .size(sp(size))
+        .rounded(sp(size * 0.25))
         .bg(bg)
         .child(
             Icon::new(icon_name(icon))
-                .size(px(size * 0.56))
+                .size(sp(size * 0.56))
                 .text_color(color),
         )
         .into_any_element()
@@ -2667,7 +2937,7 @@ fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement 
         .justify_center()
         .px_1p5()
         .py_0p5()
-        .rounded(px(5.))
+        .rounded(sp(5.))
         .bg(theme.kbd_bg)
         .border_1()
         .border_color(theme.window_border)
@@ -2683,20 +2953,20 @@ fn entry_icon(entry: &Entry, size: f32, theme: &PaletteTheme) -> AnyElement {
             ImageFormat::Png,
             png.as_ref().clone(),
         )))
-        .size(px(size))
-        .rounded(px(size * 0.22))
+        .size(sp(size))
+        .rounded(sp(size * 0.22))
         .into_any_element()
     } else {
         div()
             .flex()
             .items_center()
             .justify_center()
-            .size(px(size))
-            .rounded(px(size * 0.25))
+            .size(sp(size))
+            .rounded(sp(size * 0.25))
             .bg(theme.tile_bg)
             .child(
                 Icon::new(icon_name(entry.icon))
-                    .size(px(size * 0.56))
+                    .size(sp(size * 0.56))
                     .text_color(icon_tint(entry)),
             )
             .into_any_element()
@@ -2737,6 +3007,8 @@ impl Render for PaletteView {
         let footer = self.render_footer(cx);
         let modal = self.modal.clone();
         let toast = self.toast.clone();
+        let font_family = self.core.settings.font_family.clone();
+        let font_weight = FontWeight(self.core.settings.font_weight as f32);
 
         div()
             .relative()
@@ -2746,6 +3018,8 @@ impl Render for PaletteView {
             .overflow_hidden()
             .bg(theme.window_bg)
             .text_color(theme.foreground)
+            .font_family(font_family)
+            .font_weight(font_weight)
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::on_key_down))
             .child(header)
@@ -2755,7 +3029,7 @@ impl Render for PaletteView {
                 this.child(
                     div()
                         .absolute()
-                        .bottom(px(92.))
+                        .bottom(sp(92.))
                         .left_0()
                         .right_0()
                         .flex()
@@ -2791,17 +3065,19 @@ impl Render for PaletteView {
 
 pub fn open_palette(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
-    let width = px(860.0);
-    let height = px(600.0);
+    let settings = crate::storage::load_settings();
+    set_ui_scale(settings.ui_scale);
+    let width = sp(860.0);
+    let height = sp(600.0);
     let (x, y) = cx
         .primary_display()
         .map(|display| {
             let bounds = display.visible_bounds();
             let x = bounds.origin.x + (bounds.size.width - width) / 2.0;
-            let y = bounds.origin.y + px(120.0);
+            let y = bounds.origin.y + sp(120.0);
             (x, y)
         })
-        .unwrap_or((px(100.0), px(100.0)));
+        .unwrap_or((sp(100.0), sp(100.0)));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: point(x, y),

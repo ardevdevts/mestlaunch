@@ -15,13 +15,15 @@ pub fn settings_path() -> PathBuf {
 
 pub fn load_settings() -> Settings {
     let path = settings_path();
-    match fs::read_to_string(&path) {
+    let mut settings = match fs::read_to_string(&path) {
         Ok(contents) => serde_json::from_str(&contents).unwrap_or_else(|error| {
             eprintln!("mestlauch: ignoring invalid settings at {}: {error}", path.display());
             Settings::default()
         }),
         Err(_) => Settings::default(),
-    }
+    };
+    settings.clamp_appearance();
+    settings
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
