@@ -1,16 +1,14 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, Theme, ThemeMode,
-};
+use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _, Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -22,11 +20,11 @@ use crate::core::{
     ActionCommand, ActionSpec, CommandView, Entry, EntryKind, EntryPayload, SettingsTab,
 };
 use crate::platform::{self, GlobalHotkey};
-use crate::ui::icon_name;
+use crate::ui::{icon_name, icon_tint, PaletteTheme};
 
 #[derive(Clone)]
 enum PaletteRow {
-    Header { title: &'static str, count: usize },
+    Header { title: &'static str },
     Entry { entry_index: usize },
 }
 
@@ -144,7 +142,7 @@ impl PaletteView {
         let core = AppCore::new();
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search apps, commands, and more…")
+                .placeholder("Search for apps and commands...")
                 .clean_on_escape()
         });
         let action_search_input = cx.new(|cx| {
@@ -157,6 +155,10 @@ impl PaletteView {
         let focus_handle = cx.focus_handle();
         let (hotkey_tx, hotkey_rx) = async_channel::unbounded::<u32>();
         let hwnd = platform::window_hwnd(window);
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if let Some(hwnd) = hwnd {
+            platform::apply_window_effects(hwnd);
+        }
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe_in(
@@ -253,13 +255,16 @@ impl PaletteView {
 
     fn refresh_results(&mut self) {
         let now = now_secs();
-        self.sections = self.core.search(&self.query, now);
+        self.sections = if self.query.trim().is_empty() {
+            self.empty_query_sections(now)
+        } else {
+            self.core.search(&self.query, now)
+        };
         self.flat_entries.clear();
         self.rows.clear();
         for section in &self.sections {
             self.rows.push(PaletteRow::Header {
                 title: section.title,
-                count: section.entries.len(),
             });
             for ranked in &section.entries {
                 let entry_index = self.flat_entries.len();
@@ -273,6 +278,59 @@ impl PaletteView {
             self.selected = self.flat_entries.len() - 1;
         }
         self.scroll_to_selected();
+    }
+
+    fn empty_query_sections(&self, now: f64) -> Vec<Section> {
+        let ranked: Vec<RankedEntry> = self
+            .core
+            .search("", now)
+            .into_iter()
+            .flat_map(|section| section.entries)
+            .collect();
+        let mut favorites = Vec::new();
+        let mut suggestions = Vec::new();
+        for ranked_entry in ranked {
+            if self
+                .core
+                .settings
+                .is_favorite(&ranked_entry.entry.preference_key)
+            {
+                favorites.push(ranked_entry);
+            } else {
+                suggestions.push(ranked_entry);
+            }
+        }
+        suggestions.sort_by(|a, b| {
+            b.frecency
+                .partial_cmp(&a.frecency)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    suggestion_priority(a.entry.kind).cmp(&suggestion_priority(b.entry.kind))
+                })
+                .then_with(|| {
+                    a.entry
+                        .name
+                        .to_lowercase()
+                        .cmp(&b.entry.name.to_lowercase())
+                })
+        });
+        suggestions.truncate(8);
+        let mut sections = Vec::new();
+        if !favorites.is_empty() {
+            sections.push(Section {
+                kind: EntryKind::Application,
+                title: "Favorites",
+                entries: favorites,
+            });
+        }
+        if !suggestions.is_empty() {
+            sections.push(Section {
+                kind: EntryKind::Application,
+                title: "Suggestions",
+                entries: suggestions,
+            });
+        }
+        sections
     }
 
     fn scroll_to_selected(&self) {
@@ -578,19 +636,43 @@ impl PaletteView {
     }
 
     fn move_action_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(panel) = self.action_panel.as_mut() else {
-            return;
-        };
-        let count = panel.flat_actions().len();
-        if count == 0 {
-            return;
-        }
-        let next = (panel.selected as isize + delta).clamp(0, count as isize - 1) as usize;
-        if next != panel.selected {
+        let next = {
+            let Some(panel) = self.action_panel.as_mut() else {
+                return;
+            };
+            let count = panel.flat_actions().len();
+            if count == 0 {
+                return;
+            }
+            let next = (panel.selected as isize + delta).clamp(0, count as isize - 1) as usize;
+            if next == panel.selected {
+                return;
+            }
             panel.selected = next;
-            self.action_scroll_handle.scroll_to_item(next);
-            cx.notify();
+            next
+        };
+        let child_index = self.action_child_index(next);
+        self.action_scroll_handle.scroll_to_item(child_index);
+        cx.notify();
+    }
+
+    fn action_child_index(&self, action_index: usize) -> usize {
+        let Some(panel) = self.action_panel.as_ref() else {
+            return 0;
+        };
+        let mut child_index = 0usize;
+        let mut seen_actions = 0usize;
+        for section in panel.filtered_sections() {
+            child_index += 1;
+            for _ in &section.actions {
+                if seen_actions == action_index {
+                    return child_index;
+                }
+                seen_actions += 1;
+                child_index += 1;
+            }
         }
+        child_index
     }
 
     fn move_settings_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -1089,64 +1171,120 @@ impl PaletteView {
         if !self.view_stack.is_empty() {
             return self.render_settings_header(cx);
         }
-        let theme = cx.theme();
-        h_flex()
+        let theme = PaletteTheme::dark();
+        div()
+            .flex()
+            .flex_row()
             .items_center()
-            .gap_2()
-            .px_4()
-            .py_3()
+            .gap_3()
+            .px_5()
+            .py_4()
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(theme.window_border)
             .child(
                 Icon::new(IconName::Search)
-                    .small()
-                    .text_color(theme.muted_foreground),
+                    .size(px(20.))
+                    .text_color(theme.muted),
             )
             .child(
                 Input::new(&self.search_input)
                     .appearance(false)
-                    .cleanable(true)
+                    .cleanable(false)
                     .flex_1(),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .px_3()
+                    .py_1()
+                    .rounded_full()
+                    .bg(theme.search_bg)
+                    .border_1()
+                    .border_color(theme.search_border)
+                    .child(
+                        Icon::new(IconName::Sparkles)
+                            .xsmall()
+                            .text_color(theme.accent),
+                    )
+                    .child(
+                        Label::new("Quick AI")
+                            .text_xs()
+                            .text_color(theme.muted),
+                    ),
             )
             .into_any_element()
     }
 
     fn render_settings_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+        let theme = PaletteTheme::dark();
         let mut tabs = h_flex().gap_1();
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = tab == self.settings_tab;
             tabs = tabs.child(
-                Button::new(("settings-tab", index))
-                    .ghost()
-                    .small()
-                    .label(tab.title())
-                    .when(active, |button| button.primary())
+                div()
+                    .id(("settings-tab", index))
+                    .px_3()
+                    .py_1p5()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_medium()
+                    .when(active, |this| {
+                        this.bg(theme.row_selected).text_color(theme.foreground)
+                    })
+                    .when(!active, |this| {
+                        this.text_color(theme.muted)
+                            .hover(|style| style.bg(theme.row_hover).text_color(theme.foreground))
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_settings_tab(tab, window, cx);
-                    })),
+                    }))
+                    .child(tab.title()),
             );
         }
-        v_flex()
-            .gap_2()
-            .px_4()
-            .py_3()
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .px_5()
+            .py_4()
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(theme.window_border)
             .child(
                 h_flex()
                     .items_center()
                     .gap_2()
                     .child(
-                        Button::new("settings-back")
-                            .ghost()
-                            .small()
-                            .icon(IconName::ArrowLeft)
+                        div()
+                            .id("settings-back")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(28.))
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(theme.search_bg)
+                            .border_1()
+                            .border_color(theme.search_border)
+                            .hover(|style| style.bg(theme.row_hover))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.pop_view(window, cx);
-                            })),
+                            }))
+                            .child(
+                                Icon::new(IconName::ArrowLeft)
+                                    .small()
+                                    .text_color(theme.foreground),
+                            ),
                     )
-                    .child(Label::new("Settings").text_lg().font_semibold()),
+                    .child(
+                        Label::new("Settings")
+                            .text_lg()
+                            .font_semibold()
+                            .text_color(theme.foreground),
+                    ),
             )
             .child(tabs)
             .into_any_element()
@@ -1157,7 +1295,14 @@ impl PaletteView {
             return self.render_settings_body(cx);
         }
         let results = self.render_results(cx);
-        let mut body = h_flex().flex_1().min_h_0().w_full().child(results);
+        let mut body = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(results);
         if self.action_panel.is_some() {
             body = body.child(self.render_action_panel(cx));
         }
@@ -1165,7 +1310,7 @@ impl PaletteView {
     }
 
     fn render_results(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted_foreground = cx.theme().muted_foreground;
+        let theme = PaletteTheme::dark();
         if self.rows.is_empty() {
             return v_flex()
                 .flex_1()
@@ -1177,43 +1322,50 @@ impl PaletteView {
                 .child(
                     Icon::new(IconName::Search)
                         .size_8()
-                        .text_color(muted_foreground),
+                        .text_color(theme.subtle),
                 )
                 .child(
                     Label::new("No results")
                         .text_sm()
-                        .text_color(muted_foreground),
+                        .text_color(theme.muted),
                 )
                 .into_any_element();
         }
-        let mut list = v_flex().p_2().gap_0p5();
+        let mut children: Vec<AnyElement> = Vec::new();
         for row in &self.rows {
             match row {
-                PaletteRow::Header { title, count } => {
-                    list = list.child(
+                PaletteRow::Header { title } => {
+                    children.push(
                         div()
                             .px_3()
-                            .pt_3()
-                            .pb_1()
+                            .pt_4()
+                            .pb_2()
                             .text_xs()
                             .font_semibold()
-                            .text_color(muted_foreground)
-                            .child(format!("{} · {}", title.to_uppercase(), count)),
+                            .text_color(theme.muted)
+                            .child(*title)
+                            .into_any_element(),
                     );
                 }
                 PaletteRow::Entry { entry_index } => {
-                    list = list.child(self.render_entry_row(*entry_index, cx));
+                    children.push(self.render_entry_row(*entry_index, cx));
                 }
             }
         }
         div()
             .id("results-list")
+            .flex()
+            .flex_col()
+            .px_3()
+            .pb(px(84.))
+            .gap_0p5()
             .flex_1()
             .min_w_0()
             .min_h_0()
+            .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll_handle)
-            .child(list)
+            .children(children)
             .into_any_element()
     }
 
@@ -1223,7 +1375,7 @@ impl PaletteView {
         };
         let entry = &ranked.entry;
         let selected = entry_index == self.selected;
-        let theme = cx.theme();
+        let theme = PaletteTheme::dark();
         let alias = self
             .core
             .settings
@@ -1241,45 +1393,27 @@ impl PaletteView {
         let mut row = div()
             .id(("entry-row", entry_index))
             .flex()
+            .flex_row()
             .items_center()
             .gap_3()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded_lg()
             .cursor_pointer()
-            .when(selected, |this| this.bg(theme.list_active))
-            .hover(|style| style.bg(theme.list_hover))
+            .when(selected, |this| this.bg(theme.row_selected))
+            .hover(|style| style.bg(theme.row_hover))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = entry_index;
                 this.confirm_selected(window, cx);
             }))
+            .child(entry_icon(entry, 32., &theme))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size_8()
-                    .rounded_md()
-                    .bg(theme.secondary)
-                    .child(
-                        Icon::new(icon_name(entry.icon))
-                            .small()
-                            .text_color(theme.foreground),
-                    ),
-            )
-            .child(
-                v_flex()
+                Label::new(entry.name.clone())
+                    .text_sm()
+                    .font_medium()
+                    .text_color(theme.foreground)
                     .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(Label::new(entry.name.clone()).text_sm().font_medium())
-                    .when_some(entry.subtitle.clone(), |this, subtitle| {
-                        this.child(
-                            Label::new(subtitle)
-                                .text_xs()
-                                .text_color(theme.muted_foreground),
-                        )
-                    }),
+                    .min_w_0(),
             );
 
         if favorite {
@@ -1295,15 +1429,20 @@ impl PaletteView {
                     .px_1p5()
                     .py_0p5()
                     .rounded_sm()
-                    .bg(theme.accent)
+                    .bg(theme.accent_soft)
                     .text_xs()
-                    .text_color(theme.accent_foreground)
+                    .text_color(theme.accent)
                     .child(alias),
             );
         }
         if let Some(hotkey) = hotkey {
-            row = row.child(Kbd::label(hotkey));
+            row = row.child(kbd_chip(hotkey, &theme));
         }
+        row = row.child(
+            Label::new(entry.kind.descriptor().label)
+                .text_xs()
+                .text_color(theme.subtle),
+        );
         row.into_any_element()
     }
 
@@ -1311,20 +1450,21 @@ impl PaletteView {
         let Some(panel) = self.action_panel.as_ref() else {
             return div().into_any_element();
         };
-        let theme = cx.theme();
+        let theme = PaletteTheme::dark();
         let sections = panel.filtered_sections();
         let mut action_index = 0usize;
-        let mut list = v_flex().p_2().gap_1();
+        let mut children: Vec<AnyElement> = Vec::new();
         for section in sections {
-            list = list.child(
+            children.push(
                 div()
                     .px_2()
-                    .pt_2()
+                    .pt_3()
                     .pb_1()
                     .text_xs()
                     .font_semibold()
-                    .text_color(theme.muted_foreground)
-                    .child(section.title),
+                    .text_color(theme.muted)
+                    .child(section.title)
+                    .into_any_element(),
             );
             for action in section.actions {
                 let index = action_index;
@@ -1332,18 +1472,19 @@ impl PaletteView {
                 let selected = index == panel.selected;
                 let has_children = !action.children.is_empty();
                 let action_for_click = action.clone();
-                list = list.child(
+                children.push(
                     div()
                         .id(("action-row", index))
                         .flex()
+                        .flex_row()
                         .items_center()
                         .gap_2()
                         .px_2()
-                        .py_1p5()
-                        .rounded_md()
+                        .py_2()
+                        .rounded_lg()
                         .cursor_pointer()
-                        .when(selected, |this| this.bg(theme.list_active))
-                        .hover(|style| style.bg(theme.list_hover))
+                        .when(selected, |this| this.bg(theme.row_selected))
+                        .hover(|style| style.bg(theme.row_hover))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(panel) = this.action_panel.as_mut() {
                                 panel.selected = index;
@@ -1354,73 +1495,87 @@ impl PaletteView {
                                 this.execute_action(action_for_click.command.clone(), window, cx);
                             }
                         }))
-                        .child(Label::new(action.title.clone()).text_sm().flex_1())
+                        .child(
+                            Label::new(action.title.clone())
+                                .text_sm()
+                                .text_color(theme.foreground)
+                                .flex_1()
+                                .min_w_0(),
+                        )
                         .when_some(action.shortcut.clone(), |this, shortcut| {
-                            this.child(Kbd::label(shortcut))
+                            this.child(kbd_chip(shortcut, &theme))
                         })
                         .when(has_children, |this| {
                             this.child(
                                 Icon::new(IconName::ChevronRight)
                                     .xsmall()
-                                    .text_color(theme.muted_foreground),
+                                    .text_color(theme.muted),
                             )
-                        }),
+                        })
+                        .into_any_element(),
                 );
             }
         }
         if action_index == 0 {
-            list = list.child(
+            children.push(
                 div()
                     .p_4()
                     .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child("No matching actions"),
+                    .text_color(theme.muted)
+                    .child("No matching actions")
+                    .into_any_element(),
             );
         }
 
         div()
-            .w(px(300.))
+            .w(px(320.))
             .h_full()
             .flex()
             .flex_col()
             .border_l_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
+            .border_color(theme.window_border)
+            .bg(theme.panel_bg)
             .child(
                 v_flex()
-                    .p_3()
-                    .gap_1()
+                    .p_4()
+                    .gap_2()
                     .border_b_1()
-                    .border_color(theme.border)
+                    .border_color(theme.window_border)
                     .child(
                         Label::new(panel.current_level().title.clone())
                             .text_sm()
-                            .font_semibold(),
+                            .font_semibold()
+                            .text_color(theme.foreground),
                     )
                     .child(
-                        Input::new(&self.action_search_input)
-                            .small()
-                            .cleanable(true),
-                    ),
+                        Label::new(panel.entry.kind.descriptor().label)
+                            .text_xs()
+                            .text_color(theme.muted),
+                    )
+                    .child(search_box(&self.action_search_input, &theme)),
             )
             .child(
                 div()
                     .id("action-list")
+                    .flex()
+                    .flex_col()
+                    .p_2()
+                    .gap_0p5()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.action_scroll_handle)
-                    .child(list),
+                    .children(children),
             )
             .child(
                 h_flex()
-                    .px_3()
-                    .py_2()
+                    .px_4()
+                    .py_3()
                     .gap_3()
                     .border_t_1()
-                    .border_color(theme.border)
+                    .border_color(theme.window_border)
                     .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .text_color(theme.muted)
                     .child("Enter to run")
                     .child("Esc to close"),
             )
@@ -1437,9 +1592,7 @@ impl PaletteView {
     }
 
     fn render_settings_general(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
-        let muted_foreground = cx.theme().muted_foreground;
-        let danger = cx.theme().danger;
+        let theme = PaletteTheme::dark();
         let launcher_hotkey = self.core.settings.launcher_hotkey.display();
         let apps_enabled = !self
             .core
@@ -1458,37 +1611,53 @@ impl PaletteView {
             .contains(&EntryKind::SystemAction);
         let settings_path = crate::storage::settings_path().display().to_string();
 
-        let mut content = v_flex().id("settings-general").p_4().gap_4().overflow_y_scroll();
+        let mut content = v_flex()
+            .id("settings-general")
+            .flex_1()
+            .min_h_0()
+            .p_5()
+            .gap_5()
+            .overflow_y_scroll();
         content = content.child(
             v_flex()
                 .gap_2()
-                .child(Label::new("Launcher").text_sm().font_semibold())
+                .child(
+                    Label::new("Launcher")
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(theme.foreground),
+                )
                 .child(
                     h_flex()
                         .items_center()
                         .justify_between()
                         .gap_3()
-                        .p_3()
-                        .rounded_md()
+                        .p_4()
+                        .rounded_lg()
+                        .bg(theme.search_bg)
                         .border_1()
-                        .border_color(border)
+                        .border_color(theme.window_border)
                         .child(
                             v_flex()
                                 .gap_0p5()
-                                .child(Label::new("Open Mestlauch").text_sm())
+                                .child(
+                                    Label::new("Open Mestlauch")
+                                        .text_sm()
+                                        .text_color(theme.foreground),
+                                )
                                 .child(
                                     Label::new(
                                         "Global shortcut that shows or hides the launcher",
                                     )
                                     .text_xs()
-                                    .text_color(muted_foreground),
+                                    .text_color(theme.muted),
                                 ),
                         )
                         .child(
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(Kbd::label(launcher_hotkey))
+                                .child(kbd_chip(launcher_hotkey, &theme))
                                 .child(
                                     Button::new("record-launcher-hotkey")
                                         .small()
@@ -1504,27 +1673,33 @@ impl PaletteView {
             content = content.child(
                 v_flex()
                     .gap_1()
-                    .p_3()
-                    .rounded_md()
+                    .p_4()
+                    .rounded_lg()
+                    .bg(theme.search_bg)
                     .border_1()
-                    .border_color(danger)
+                    .border_color(theme.danger)
                     .child(
                         Label::new("Hotkey registration issues")
                             .text_sm()
                             .font_semibold()
-                            .text_color(danger),
+                            .text_color(theme.danger),
                     )
                     .children(self.hotkey_errors.iter().map(|error| {
                         Label::new(error.clone())
                             .text_xs()
-                            .text_color(muted_foreground)
+                            .text_color(theme.muted)
                     })),
             );
         }
         content = content.child(
             v_flex()
                 .gap_2()
-                .child(Label::new("Search visibility").text_sm().font_semibold())
+                .child(
+                    Label::new("Search visibility")
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(theme.foreground),
+                )
                 .child(self.render_kind_switch(
                     "Applications",
                     "Show applications in Root Search and keep their hotkeys active",
@@ -1550,11 +1725,16 @@ impl PaletteView {
         content = content.child(
             v_flex()
                 .gap_1()
-                .child(Label::new("Settings file").text_sm().font_semibold())
+                .child(
+                    Label::new("Settings file")
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(theme.foreground),
+                )
                 .child(
                     Label::new(settings_path)
                         .text_xs()
-                        .text_color(muted_foreground),
+                        .text_color(theme.muted),
                 ),
         );
         content.into_any_element()
@@ -1568,7 +1748,7 @@ impl PaletteView {
         checked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let theme = PaletteTheme::dark();
         let slug = match kind {
             EntryKind::Application => "application",
             EntryKind::Command => "command",
@@ -1579,18 +1759,23 @@ impl PaletteView {
             .items_center()
             .justify_between()
             .gap_3()
-            .p_3()
-            .rounded_md()
+            .p_4()
+            .rounded_lg()
+            .bg(theme.search_bg)
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.window_border)
             .child(
                 v_flex()
                     .gap_0p5()
-                    .child(Label::new(title).text_sm())
+                    .child(
+                        Label::new(title)
+                            .text_sm()
+                            .text_color(theme.foreground),
+                    )
                     .child(
                         Label::new(description)
                             .text_xs()
-                            .text_color(theme.muted_foreground),
+                            .text_color(theme.muted),
                     ),
             )
             .child(
@@ -1604,8 +1789,8 @@ impl PaletteView {
     }
 
     fn render_settings_shortcuts(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let mut list = v_flex().p_2().gap_0p5();
+        let theme = PaletteTheme::dark();
+        let mut rows: Vec<AnyElement> = Vec::new();
         for (index, entry) in self.settings_entries.iter().enumerate() {
             let selected = index == self.settings_selected;
             let alias = self
@@ -1627,13 +1812,14 @@ impl PaletteView {
             let mut row = div()
                 .id(("settings-entry", index))
                 .flex()
+                .flex_row()
                 .items_center()
                 .gap_3()
                 .px_3()
                 .py_2()
-                .rounded_md()
-                .when(selected, |this| this.bg(theme.list_active))
-                .hover(|style| style.bg(theme.list_hover))
+                .rounded_lg()
+                .when(selected, |this| this.bg(theme.row_selected))
+                .hover(|style| style.bg(theme.row_hover))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.settings_selected = index;
                     let action = ActionCommand::OpenEntry(entry_id.clone());
@@ -1641,21 +1827,22 @@ impl PaletteView {
                     let effects = this.core.execute(&action, "", now);
                     this.apply_effects(effects, window, cx);
                 }))
-                .child(
-                    Icon::new(icon_name(entry.icon))
-                        .small()
-                        .text_color(theme.foreground),
-                )
+                .child(entry_icon(entry, 24., &theme))
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(Label::new(entry.name.clone()).text_sm().font_medium())
+                        .child(
+                            Label::new(entry.name.clone())
+                                .text_sm()
+                                .font_medium()
+                                .text_color(theme.foreground),
+                        )
                         .child(
                             Label::new(entry.kind.descriptor().label)
                                 .text_xs()
-                                .text_color(theme.muted_foreground),
+                                .text_color(theme.muted),
                         ),
                 );
 
@@ -1797,45 +1984,46 @@ impl PaletteView {
                 );
             }
 
-            list = list.child(row);
+            rows.push(row.into_any_element());
         }
         if self.settings_entries.is_empty() {
-            list = list.child(
+            rows.push(
                 div()
                     .p_6()
                     .flex()
                     .justify_center()
                     .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child("No entries match your search"),
+                    .text_color(theme.muted)
+                    .child("No entries match your search")
+                    .into_any_element(),
             );
         }
 
         v_flex()
             .flex_1()
             .min_h_0()
-            .gap_2()
-            .p_4()
-            .child(
-                Input::new(&self.settings_search_input)
-                    .small()
-                    .cleanable(true),
-            )
+            .gap_3()
+            .p_5()
+            .child(search_box(&self.settings_search_input, &theme))
             .child(
                 div()
                     .id("settings-list")
+                    .flex()
+                    .flex_col()
+                    .p_2()
+                    .gap_0p5()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.settings_scroll_handle)
-                    .child(list),
+                    .children(rows),
             )
             .into_any_element()
     }
 
     fn render_settings_applications(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let mut list = v_flex().p_2().gap_0p5();
+        let theme = PaletteTheme::dark();
+        let mut rows: Vec<AnyElement> = Vec::new();
         for (index, entry) in self.settings_entries.iter().enumerate() {
             let selected = index == self.settings_selected;
             let preference_key = entry.preference_key.clone();
@@ -1866,32 +2054,34 @@ impl PaletteView {
             let mut row = div()
                 .id(("app-settings-row", index))
                 .flex()
+                .flex_row()
                 .items_center()
                 .gap_3()
                 .px_3()
                 .py_2()
-                .rounded_md()
-                .when(selected, |this| this.bg(theme.list_active))
-                .hover(|style| style.bg(theme.list_hover))
+                .rounded_lg()
+                .when(selected, |this| this.bg(theme.row_selected))
+                .hover(|style| style.bg(theme.row_hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings_selected = index;
                     cx.notify();
                 }))
-                .child(
-                    Icon::new(icon_name(entry.icon))
-                        .small()
-                        .text_color(theme.foreground),
-                )
+                .child(entry_icon(entry, 24., &theme))
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(Label::new(entry.name.clone()).text_sm().font_medium())
+                        .child(
+                            Label::new(entry.name.clone())
+                                .text_sm()
+                                .font_medium()
+                                .text_color(theme.foreground),
+                        )
                         .child(
                             Label::new(entry.subtitle.clone().unwrap_or_default())
                                 .text_xs()
-                                .text_color(theme.muted_foreground),
+                                .text_color(theme.muted),
                         ),
                 );
             if let Some(alias) = alias {
@@ -1900,14 +2090,14 @@ impl PaletteView {
                         .px_1p5()
                         .py_0p5()
                         .rounded_sm()
-                        .bg(theme.accent)
+                        .bg(theme.accent_soft)
                         .text_xs()
-                        .text_color(theme.accent_foreground)
+                        .text_color(theme.accent)
                         .child(alias),
                 );
             }
             if let Some(hotkey) = hotkey {
-                row = row.child(Kbd::label(hotkey));
+                row = row.child(kbd_chip(hotkey, &theme));
             }
             row = row.child(
                 Button::new(("app-favorite", index))
@@ -1949,44 +2139,45 @@ impl PaletteView {
                         }
                     })),
             );
-            list = list.child(row);
+            rows.push(row.into_any_element());
         }
         if self.settings_entries.is_empty() {
-            list = list.child(
+            rows.push(
                 div()
                     .p_6()
                     .flex()
                     .justify_center()
                     .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child("No applications match your search"),
+                    .text_color(theme.muted)
+                    .child("No applications match your search")
+                    .into_any_element(),
             );
         }
 
         v_flex()
             .flex_1()
             .min_h_0()
-            .gap_2()
-            .p_4()
-            .child(
-                Input::new(&self.settings_search_input)
-                    .small()
-                    .cleanable(true),
-            )
+            .gap_3()
+            .p_5()
+            .child(search_box(&self.settings_search_input, &theme))
             .child(
                 div()
                     .id("app-settings-list")
+                    .flex()
+                    .flex_col()
+                    .p_2()
+                    .gap_0p5()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.settings_scroll_handle)
-                    .child(list),
+                    .children(rows),
             )
             .into_any_element()
     }
 
-    fn render_settings_about(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+    fn render_settings_about(&self, _cx: &mut Context<Self>) -> AnyElement {
+        let theme = PaletteTheme::dark();
         v_flex()
             .flex_1()
             .p_6()
@@ -1996,18 +2187,23 @@ impl PaletteView {
             .child(
                 Icon::new(IconName::Rocket)
                     .size_12()
-                    .text_color(theme.primary),
+                    .text_color(theme.accent),
             )
-            .child(Label::new("Mestlauch").text_2xl().font_semibold())
+            .child(
+                Label::new("Mestlauch")
+                    .text_2xl()
+                    .font_semibold()
+                    .text_color(theme.foreground),
+            )
             .child(
                 Label::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
                     .text_sm()
-                    .text_color(theme.muted_foreground),
+                    .text_color(theme.muted),
             )
             .child(
                 Label::new("A fast, keyboard-first launcher built with GPUI Kit.")
                     .text_sm()
-                    .text_color(theme.muted_foreground),
+                    .text_color(theme.muted),
             )
             .child(
                 Label::new(format!(
@@ -2015,61 +2211,109 @@ impl PaletteView {
                     self.core.settings.launcher_hotkey.display()
                 ))
                 .text_xs()
-                .text_color(theme.muted_foreground),
+                .text_color(theme.muted),
             )
             .into_any_element()
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        h_flex()
+        let theme = PaletteTheme::dark();
+        let (primary_label, primary_key) = if self.action_panel.is_some() {
+            ("Run".to_string(), "Enter")
+        } else if !self.view_stack.is_empty() {
+            ("Back".to_string(), "Esc")
+        } else if let Some(ranked) = self.flat_entries.get(self.selected) {
+            (
+                ranked.entry.kind.descriptor().open_verb.to_string(),
+                "Enter",
+            )
+        } else {
+            ("Open".to_string(), "Enter")
+        };
+        let secondary = if self.action_panel.is_some() {
+            Some(("Back", vec!["Esc"]))
+        } else if self.view_stack.is_empty() {
+            Some(("Actions", vec!["Ctrl", "K"]))
+        } else {
+            None
+        };
+
+        let mut pill = h_flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .rounded_full()
+            .bg(theme.pill_bg)
+            .border_1()
+            .border_color(theme.pill_border)
+            .child(
+                Label::new(primary_label)
+                    .text_xs()
+                    .text_color(theme.muted),
+            )
+            .child(kbd_chip(primary_key, &theme));
+        if let Some((label, keys)) = secondary {
+            pill = pill.child(div().w(px(1.)).h(px(14.)).bg(theme.window_border));
+            pill = pill.child(Label::new(label).text_xs().text_color(theme.muted));
+            for key in keys {
+                pill = pill.child(kbd_chip(key, &theme));
+            }
+        }
+
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(px(96.))
+            .flex()
+            .flex_row()
+            .items_end()
+            .justify_between()
             .px_4()
-            .py_2()
-            .gap_4()
-            .border_t_1()
-            .border_color(theme.border)
-            .text_xs()
-            .text_color(theme.muted_foreground)
+            .pb_4()
+            .bg(linear_gradient(
+                180.0,
+                linear_color_stop(theme.fade, 0.0),
+                linear_color_stop(theme.window_bg, 1.0),
+            ))
             .child(
-                h_flex()
+                div()
+                    .id("menu-button")
+                    .flex()
                     .items_center()
-                    .gap_1()
-                    .child(Kbd::label("Enter"))
-                    .child("Run"),
+                    .justify_center()
+                    .size(px(36.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(theme.pill_bg)
+                    .border_1()
+                    .border_color(theme.pill_border)
+                    .hover(|style| style.bg(theme.row_selected))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.view_stack.is_empty() {
+                            this.open_view(
+                                CommandView::Settings(SettingsTab::General),
+                                window,
+                                cx,
+                            );
+                        } else {
+                            this.set_settings_tab(SettingsTab::General, window, cx);
+                        }
+                    }))
+                    .child(
+                        Icon::new(IconName::Menu)
+                            .small()
+                            .text_color(theme.foreground),
+                    ),
             )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(Kbd::label("Ctrl+K"))
-                    .child("Actions"),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(Kbd::label("Ctrl+F"))
-                    .child("Favorite"),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(Kbd::label("Ctrl+,"))
-                    .child("Settings"),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(Kbd::label("Esc"))
-                    .child("Close"),
-            )
+            .child(pill)
             .into_any_element()
     }
 
-    fn render_modal(&self, modal: ModalState, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+    fn render_modal(&self, modal: ModalState, _cx: &mut Context<Self>) -> AnyElement {
+        let theme = PaletteTheme::dark();
         let card = match modal {
             ModalState::HotkeyRecorder {
                 target,
@@ -2097,15 +2341,21 @@ impl PaletteView {
                     .gap_3()
                     .p_5()
                     .w(px(420.))
-                    .rounded_lg()
-                    .bg(theme.popover)
+                    .rounded(px(16.))
+                    .bg(theme.panel_bg)
                     .border_1()
-                    .border_color(theme.border)
-                    .child(Label::new(title).text_base().font_semibold())
+                    .border_color(theme.window_border)
+                    .shadow_lg()
+                    .child(
+                        Label::new(title)
+                            .text_base()
+                            .font_semibold()
+                            .text_color(theme.foreground),
+                    )
                     .child(
                         Label::new("Press keys to assign a hotkey")
                             .text_sm()
-                            .text_color(theme.muted_foreground),
+                            .text_color(theme.muted),
                     )
                     .when_some(current, |this, current| {
                         this.child(
@@ -2115,18 +2365,22 @@ impl PaletteView {
                                 .child(
                                     Label::new("Current:")
                                         .text_sm()
-                                        .text_color(theme.muted_foreground),
+                                        .text_color(theme.muted),
                                 )
-                                .child(Kbd::label(current)),
+                                .child(kbd_chip(current, &theme)),
                         )
                     })
                     .when_some(conflict, |this, conflict| {
-                        this.child(Label::new(conflict).text_sm().text_color(theme.danger))
+                        this.child(
+                            Label::new(conflict)
+                                .text_sm()
+                                .text_color(theme.danger),
+                        )
                     })
                     .child(
                         Label::new("Enter saves automatically · Backspace clears · Esc cancels")
                             .text_xs()
-                            .text_color(theme.muted_foreground),
+                            .text_color(theme.muted),
                     )
             }
             ModalState::AliasInput {
@@ -2138,32 +2392,34 @@ impl PaletteView {
                     .gap_3()
                     .p_5()
                     .w(px(420.))
-                    .rounded_lg()
-                    .bg(theme.popover)
+                    .rounded(px(16.))
+                    .bg(theme.panel_bg)
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(theme.window_border)
+                    .shadow_lg()
                     .child(
                         Label::new(format!("Set Alias — {title}"))
                             .text_base()
-                            .font_semibold(),
+                            .font_semibold()
+                            .text_color(theme.foreground),
                     )
                     .child(
                         Label::new("Type a short keyword and press Enter")
                             .text_sm()
-                            .text_color(theme.muted_foreground),
+                            .text_color(theme.muted),
                     )
                     .when_some(current, |this, current| {
                         this.child(
                             Label::new(format!("Current alias: {current}"))
                                 .text_xs()
-                                .text_color(theme.muted_foreground),
+                                .text_color(theme.muted),
                         )
                     })
                     .child(Input::new(&self.alias_input).cleanable(true))
                     .child(
                         Label::new("Esc cancels")
                             .text_xs()
-                            .text_color(theme.muted_foreground),
+                            .text_color(theme.muted),
                     )
             }
         };
@@ -2173,18 +2429,93 @@ impl PaletteView {
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme.background.opacity(0.75))
+            .bg(theme.overlay)
             .child(card)
             .into_any_element()
     }
 }
 
+fn suggestion_priority(kind: EntryKind) -> u8 {
+    match kind {
+        EntryKind::Application => 0,
+        EntryKind::Command => 1,
+        EntryKind::SystemAction => 2,
+        EntryKind::QueryResult => 3,
+    }
+}
+
+fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(5.))
+        .bg(theme.kbd_bg)
+        .border_1()
+        .border_color(theme.window_border)
+        .text_xs()
+        .text_color(theme.kbd_fg)
+        .child(label.into())
+        .into_any_element()
+}
+
+fn entry_icon(entry: &Entry, size: f32, theme: &PaletteTheme) -> AnyElement {
+    if let Some(png) = &entry.icon_png {
+        img(Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            png.as_ref().clone(),
+        )))
+        .size(px(size))
+        .rounded(px(size * 0.22))
+        .into_any_element()
+    } else {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(size))
+            .rounded(px(size * 0.25))
+            .bg(theme.tile_bg)
+            .child(
+                Icon::new(icon_name(entry.icon))
+                    .size(px(size * 0.56))
+                    .text_color(icon_tint(entry)),
+            )
+            .into_any_element()
+    }
+}
+
+fn search_box(input: &Entity<InputState>, theme: &PaletteTheme) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .bg(theme.search_bg)
+        .border_1()
+        .border_color(theme.search_border)
+        .child(
+            Icon::new(IconName::Search)
+                .small()
+                .text_color(theme.muted),
+        )
+        .child(
+            Input::new(input)
+                .appearance(false)
+                .cleanable(false)
+                .flex_1(),
+        )
+        .into_any_element()
+}
+
 impl Render for PaletteView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let background = cx.theme().background;
-        let foreground = cx.theme().foreground;
-        let border = cx.theme().border;
-        let popover = cx.theme().popover;
+        let theme = PaletteTheme::dark();
         let header = self.render_header(cx);
         let body = self.render_body(cx);
         let footer = self.render_footer(cx);
@@ -2196,8 +2527,12 @@ impl Render for PaletteView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(background)
-            .text_color(foreground)
+            .overflow_hidden()
+            .rounded(px(16.))
+            .bg(theme.window_bg)
+            .border_1()
+            .border_color(theme.window_border)
+            .text_color(theme.foreground)
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::on_key_down))
             .child(header)
@@ -2207,7 +2542,7 @@ impl Render for PaletteView {
                 this.child(
                     div()
                         .absolute()
-                        .bottom_4()
+                        .bottom(px(92.))
                         .left_0()
                         .right_0()
                         .flex()
@@ -2215,12 +2550,13 @@ impl Render for PaletteView {
                         .child(
                             div()
                                 .px_3()
-                                .py_1()
-                                .rounded_md()
-                                .bg(popover)
+                                .py_1p5()
+                                .rounded_full()
+                                .bg(theme.pill_bg)
                                 .border_1()
-                                .border_color(border)
+                                .border_color(theme.pill_border)
                                 .text_sm()
+                                .text_color(theme.foreground)
                                 .child(message),
                         ),
                 )
@@ -2233,8 +2569,8 @@ impl Render for PaletteView {
 
 pub fn open_palette(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
-    let width = px(760.0);
-    let height = px(520.0);
+    let width = px(860.0);
+    let height = px(600.0);
     let (x, y) = cx
         .primary_display()
         .map(|display| {
@@ -2254,7 +2590,7 @@ pub fn open_palette(cx: &mut App) {
             appears_transparent: true,
             traffic_light_position: None,
         }),
-        window_background: WindowBackgroundAppearance::Opaque,
+        window_background: WindowBackgroundAppearance::MicaBackdrop,
         is_resizable: false,
         is_minimizable: false,
         focus: true,

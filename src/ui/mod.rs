@@ -1,6 +1,7 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::{rgba, Hsla};
 
-use crate::core::Icon;
+use crate::core::{Entry, EntryKind, Icon};
 
 pub fn icon_name(icon: Icon) -> IconName {
     match icon {
@@ -22,5 +23,67 @@ pub fn icon_name(icon: Icon) -> IconName {
         Icon::Clipboard => IconName::Clipboard,
         Icon::Rocket => IconName::Rocket,
         Icon::Sliders => IconName::SlidersHorizontal,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct PaletteTheme {
+    pub window_bg: Hsla,
+    pub window_border: Hsla,
+    pub foreground: Hsla,
+    pub muted: Hsla,
+    pub subtle: Hsla,
+    pub row_selected: Hsla,
+    pub row_hover: Hsla,
+    pub tile_bg: Hsla,
+    pub search_bg: Hsla,
+    pub search_border: Hsla,
+    pub pill_bg: Hsla,
+    pub pill_border: Hsla,
+    pub kbd_bg: Hsla,
+    pub kbd_fg: Hsla,
+    pub accent: Hsla,
+    pub accent_soft: Hsla,
+    pub danger: Hsla,
+    pub warning: Hsla,
+    pub overlay: Hsla,
+    pub panel_bg: Hsla,
+    pub fade: Hsla,
+}
+
+impl PaletteTheme {
+    pub fn dark() -> Self {
+        Self {
+            window_bg: rgba(0x14161BEB).into(),
+            window_border: rgba(0xFFFFFF1F).into(),
+            foreground: rgba(0xF4F5F7FF).into(),
+            muted: rgba(0x9BA1AEFF).into(),
+            subtle: rgba(0x6F7582FF).into(),
+            row_selected: rgba(0xFFFFFF1C).into(),
+            row_hover: rgba(0xFFFFFF0D).into(),
+            tile_bg: rgba(0xFFFFFF12).into(),
+            search_bg: rgba(0xFFFFFF0A).into(),
+            search_border: rgba(0xFFFFFF14).into(),
+            pill_bg: rgba(0x1B1E25F5).into(),
+            pill_border: rgba(0xFFFFFF1F).into(),
+            kbd_bg: rgba(0xFFFFFF14).into(),
+            kbd_fg: rgba(0xD7DBE3FF).into(),
+            accent: rgba(0x8B9CFFFF).into(),
+            accent_soft: rgba(0x8B9CFF2E).into(),
+            danger: rgba(0xFF6B6BFF).into(),
+            warning: rgba(0xF6C453FF).into(),
+            overlay: rgba(0x000000A6).into(),
+            panel_bg: rgba(0x191C23F7).into(),
+            fade: rgba(0x14161B00).into(),
+        }
+    }
+}
+
+pub fn icon_tint(entry: &Entry) -> Hsla {
+    match entry.kind {
+        EntryKind::Application => rgba(0xE6E9F0FF).into(),
+        EntryKind::Command => rgba(0xFFB454FF).into(),
+        EntryKind::SystemAction => rgba(0x9CA3AFFF).into(),
+        EntryKind::QueryResult => rgba(0x7FB2FFFF).into(),
     }
 }
