@@ -21,7 +21,9 @@ use crate::core::{
     SettingsTab,
 };
 use crate::platform::{self, GlobalHotkey};
-use crate::ui::{icon_name, icon_tint, set_ui_scale, sp, PaletteTheme};
+use crate::ui::{
+    icon_name, icon_tint, set_ui_scale, sp, PaletteTheme, ICON_SIZE, INLINE_ICON_SIZE, ROW_HEIGHT,
+};
 
 #[derive(Clone)]
 enum PaletteRow {
@@ -1236,18 +1238,15 @@ impl PaletteView {
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
-            .px_5()
-            .py_4()
+            .gap_2()
+            .px_3()
+            .py_2()
             .border_b_1()
             .border_color(theme.window_border)
-            .child(
-                Icon::new(IconName::Search)
-                    .size(sp(20.))
-                    .text_color(theme.muted),
-            )
+            .child(inline_icon(IconName::Search, theme.muted))
             .child(
                 Input::new(&self.search_input)
+                    .small()
                     .appearance(false)
                     .cleanable(false)
                     .flex_1(),
@@ -1257,18 +1256,14 @@ impl PaletteView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_1p5()
-                    .px_3()
+                    .gap_1()
+                    .px_2()
                     .py_1()
                     .rounded_full()
                     .bg(theme.search_bg)
                     .border_1()
                     .border_color(theme.search_border)
-                    .child(
-                        Icon::new(IconName::Sparkles)
-                            .xsmall()
-                            .text_color(theme.accent),
-                    )
+                    .child(inline_icon(IconName::Sparkles, theme.accent))
                     .child(
                         Label::new("Quick AI")
                             .text_xs()
@@ -1287,9 +1282,9 @@ impl PaletteView {
                 h_flex()
                     .id(("settings-tab", index))
                     .items_center()
-                    .gap_1p5()
-                    .px_3()
-                    .py_1p5()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
                     .rounded_full()
                     .cursor_pointer()
                     .text_xs()
@@ -1304,20 +1299,19 @@ impl PaletteView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_settings_tab(tab, window, cx);
                     }))
-                    .child(
-                        Icon::new(icon_name(tab.icon()))
-                            .xsmall()
-                            .text_color(if active { theme.foreground } else { theme.muted }),
-                    )
+                    .child(inline_core_icon(
+                        tab.icon(),
+                        if active { theme.foreground } else { theme.muted },
+                    ))
                     .child(tab.title()),
             );
         }
         div()
             .flex()
             .flex_col()
-            .gap_3()
-            .px_5()
-            .py_4()
+            .gap_2()
+            .px_3()
+            .py_2()
             .border_b_1()
             .border_color(theme.window_border)
             .child(
@@ -1330,7 +1324,7 @@ impl PaletteView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(sp(28.))
+                            .size(sp(24.))
                             .rounded_full()
                             .cursor_pointer()
                             .bg(theme.search_bg)
@@ -1340,15 +1334,11 @@ impl PaletteView {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.pop_view(window, cx);
                             }))
-                            .child(
-                                Icon::new(IconName::ArrowLeft)
-                                    .small()
-                                    .text_color(theme.foreground),
-                            ),
+                            .child(inline_icon(IconName::ArrowLeft, theme.foreground)),
                     )
                     .child(
                         Label::new("Settings")
-                            .text_lg()
+                            .text_base()
                             .font_semibold()
                             .text_color(theme.foreground),
                     ),
@@ -1386,12 +1376,8 @@ impl PaletteView {
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .p_6()
-                .child(
-                    Icon::new(IconName::Search)
-                        .size_8()
-                        .text_color(theme.subtle),
-                )
+                .p_4()
+                .child(inline_icon(IconName::Search, theme.subtle))
                 .child(
                     Label::new("No results")
                         .text_sm()
@@ -1404,14 +1390,20 @@ impl PaletteView {
             match row {
                 PaletteRow::Header { title } => {
                     children.push(
-                        div()
-                            .px_3()
-                            .pt_4()
-                            .pb_2()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(theme.muted)
-                            .child(*title)
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2()
+                            .pt_2()
+                            .pb_1()
+                            .child(inline_icon(section_icon(title), theme.muted))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(theme.muted)
+                                    .child(*title),
+                            )
                             .into_any_element(),
                     );
                 }
@@ -1424,8 +1416,8 @@ impl PaletteView {
             .id("results-list")
             .flex()
             .flex_col()
-            .px_3()
-            .pb(sp(84.))
+            .px_2()
+            .pb(sp(72.))
             .gap_0p5()
             .flex_1()
             .min_w_0()
@@ -1463,9 +1455,9 @@ impl PaletteView {
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
-            .px_3()
-            .py_2()
+            .gap_2()
+            .h(sp(ROW_HEIGHT))
+            .px_2()
             .rounded_lg()
             .cursor_pointer()
             .when(selected, |this| this.bg(theme.row_selected))
@@ -1474,7 +1466,7 @@ impl PaletteView {
                 this.selected = entry_index;
                 this.confirm_selected(window, cx);
             }))
-            .child(entry_icon(entry, 32., &theme))
+            .child(entry_icon(entry, &theme))
             .child(
                 Label::new(entry.name.clone())
                     .text_sm()
@@ -1484,11 +1476,7 @@ impl PaletteView {
             );
 
         if favorite {
-            row = row.child(
-                Icon::new(IconName::Star)
-                    .xsmall()
-                    .text_color(theme.warning),
-            );
+            row = row.child(inline_icon(IconName::Star, theme.warning));
         }
         if let Some(alias) = alias {
             row = row.child(
@@ -1527,13 +1515,12 @@ impl PaletteView {
                     .items_center()
                     .gap_1p5()
                     .px_2()
-                    .pt_3()
+                    .pt_2()
                     .pb_1()
-                    .child(
-                        Icon::new(icon_name(action_section_icon(&section.title)))
-                            .xsmall()
-                            .text_color(theme.muted),
-                    )
+                    .child(inline_core_icon(
+                        action_section_icon(&section.title),
+                        theme.muted,
+                    ))
                     .child(
                         div()
                             .text_xs()
@@ -1578,8 +1565,8 @@ impl PaletteView {
                         .flex_row()
                         .items_center()
                         .gap_2()
+                        .h(sp(ROW_HEIGHT))
                         .px_2()
-                        .py_2()
                         .rounded_lg()
                         .cursor_pointer()
                         .when(selected, |this| this.bg(selected_bg))
@@ -1594,20 +1581,7 @@ impl PaletteView {
                                 this.execute_action(action_for_click.command.clone(), window, cx);
                             }
                         }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(sp(24.))
-                                .rounded(sp(6.))
-                                .bg(icon_bg)
-                                .child(
-                                    Icon::new(icon_name(action.icon))
-                                        .small()
-                                        .text_color(icon_color),
-                                ),
-                        )
+                        .child(icon_tile(action.icon, icon_color, icon_bg))
                         .child(
                             Label::new(action.title.clone())
                                 .text_sm()
@@ -1619,11 +1593,7 @@ impl PaletteView {
                             this.child(kbd_chip(shortcut, &theme))
                         })
                         .when(has_children, |this| {
-                            this.child(
-                                Icon::new(IconName::ChevronRight)
-                                    .xsmall()
-                                    .text_color(theme.muted),
-                            )
+                            this.child(inline_icon(IconName::ChevronRight, theme.muted))
                         })
                         .into_any_element(),
                 );
@@ -1632,7 +1602,7 @@ impl PaletteView {
         if action_index == 0 {
             children.push(
                 div()
-                    .p_4()
+                    .p_3()
                     .text_sm()
                     .text_color(theme.muted)
                     .child("No matching actions")
@@ -1642,10 +1612,10 @@ impl PaletteView {
 
         div()
             .absolute()
-            .right_4()
-            .bottom(sp(72.))
-            .w(sp(320.))
-            .max_h(sp(380.))
+            .right_3()
+            .bottom(sp(56.))
+            .w(sp(300.))
+            .max_h(sp(340.))
             .flex()
             .flex_col()
             .rounded(sp(12.))
@@ -1656,7 +1626,7 @@ impl PaletteView {
             .overflow_hidden()
             .child(
                 v_flex()
-                    .p_3()
+                    .p_2()
                     .gap_2()
                     .border_b_1()
                     .border_color(theme.window_border)
@@ -1671,7 +1641,7 @@ impl PaletteView {
                                     .gap_2()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(entry_icon(&panel.entry, 24., &theme))
+                                    .child(entry_icon(&panel.entry, &theme))
                                     .child(
                                         Label::new(panel.current_level().title.clone())
                                             .text_sm()
@@ -1694,7 +1664,7 @@ impl PaletteView {
                     .id("action-list")
                     .flex()
                     .flex_col()
-                    .p_2()
+                    .p_1()
                     .gap_0p5()
                     .flex_1()
                     .min_h_0()
@@ -1704,7 +1674,7 @@ impl PaletteView {
             )
             .child(
                 h_flex()
-                    .px_3()
+                    .px_2()
                     .py_2()
                     .gap_3()
                     .border_t_1()
@@ -1750,8 +1720,8 @@ impl PaletteView {
             .id("settings-general")
             .flex_1()
             .min_h_0()
-            .p_5()
-            .gap_5()
+            .p_3()
+            .gap_3()
             .overflow_y_scroll();
         content = content.child(
             v_flex()
@@ -1761,8 +1731,8 @@ impl PaletteView {
                     h_flex()
                         .items_center()
                         .justify_between()
-                        .gap_3()
-                        .p_4()
+                        .gap_2()
+                        .p_3()
                         .rounded_lg()
                         .bg(theme.search_bg)
                         .border_1()
@@ -1770,12 +1740,11 @@ impl PaletteView {
                         .child(
                             h_flex()
                                 .items_center()
-                                .gap_3()
+                                .gap_2()
                                 .flex_1()
                                 .min_w_0()
                                 .child(icon_tile(
                                     CoreIcon::Keyboard,
-                                    32.,
                                     theme.accent,
                                     theme.accent_soft,
                                 ))
@@ -1896,8 +1865,8 @@ impl PaletteView {
                 .child(section_heading(CoreIcon::Sliders, "Appearance", &theme))
                 .child(
                     v_flex()
-                        .gap_4()
-                        .p_4()
+                        .gap_3()
+                        .p_3()
                         .rounded_lg()
                         .bg(theme.search_bg)
                         .border_1()
@@ -1999,7 +1968,7 @@ impl PaletteView {
             content = content.child(
                 v_flex()
                     .gap_1()
-                    .p_4()
+                    .p_3()
                     .rounded_lg()
                     .bg(theme.search_bg)
                     .border_1()
@@ -2008,11 +1977,7 @@ impl PaletteView {
                         h_flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                Icon::new(IconName::TriangleAlert)
-                                    .small()
-                                    .text_color(theme.danger),
-                            )
+                            .child(inline_icon(IconName::TriangleAlert, theme.danger))
                             .child(
                                 Label::new("Hotkey registration issues")
                                     .text_sm()
@@ -2060,18 +2025,13 @@ impl PaletteView {
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_3()
-                        .p_4()
+                        .gap_2()
+                        .p_3()
                         .rounded_lg()
                         .bg(theme.search_bg)
                         .border_1()
                         .border_color(theme.window_border)
-                        .child(icon_tile(
-                            CoreIcon::Folder,
-                            32.,
-                            theme.muted,
-                            theme.tile_bg,
-                        ))
+                        .child(icon_tile(CoreIcon::Folder, theme.muted, theme.tile_bg))
                         .child(
                             Label::new(settings_path)
                                 .text_xs()
@@ -2108,8 +2068,8 @@ impl PaletteView {
         h_flex()
             .items_center()
             .justify_between()
-            .gap_3()
-            .p_4()
+            .gap_2()
+            .p_3()
             .rounded_lg()
             .bg(theme.search_bg)
             .border_1()
@@ -2117,10 +2077,10 @@ impl PaletteView {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
                     .flex_1()
                     .min_w_0()
-                    .child(icon_tile(icon, 32., theme.muted, theme.tile_bg))
+                    .child(icon_tile(icon, theme.muted, theme.tile_bg))
                     .child(
                         v_flex()
                             .gap_0p5()
@@ -2172,9 +2132,9 @@ impl PaletteView {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
+                .gap_2()
+                .h(sp(ROW_HEIGHT))
+                .px_2()
                 .rounded_lg()
                 .when(selected, |this| this.bg(theme.row_selected))
                 .hover(|style| style.bg(theme.row_hover))
@@ -2185,22 +2145,13 @@ impl PaletteView {
                     let effects = this.core.execute(&action, "", now);
                     this.apply_effects(effects, window, cx);
                 }))
-                .child(entry_icon(entry, 24., &theme))
+                .child(entry_icon(entry, &theme))
                 .child(
-                    v_flex()
+                    Label::new(entry.name.clone())
+                        .text_sm()
+                        .text_color(theme.foreground)
                         .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            Label::new(entry.name.clone())
-                                .text_sm()
-                                .text_color(theme.foreground),
-                        )
-                        .child(
-                            Label::new(entry.kind.descriptor().label)
-                                .text_xs()
-                                .text_color(theme.muted),
-                        ),
+                        .min_w_0(),
                 );
 
             if let Some(alias) = alias {
@@ -2210,7 +2161,7 @@ impl PaletteView {
                         .gap_1()
                         .child(
                             Button::new(("alias-button", index))
-                                .small()
+                                .xsmall()
                                 .ghost()
                                 .icon(IconName::Tag)
                                 .label(alias)
@@ -2254,7 +2205,7 @@ impl PaletteView {
             } else {
                 row = row.child(
                     Button::new(("set-alias", index))
-                        .small()
+                        .xsmall()
                         .ghost()
                         .icon(IconName::Tag)
                         .label("Set Alias")
@@ -2282,7 +2233,7 @@ impl PaletteView {
                         .gap_1()
                         .child(
                             Button::new(("hotkey-button", index))
-                                .small()
+                                .xsmall()
                                 .ghost()
                                 .icon(IconName::Keyboard)
                                 .label(hotkey)
@@ -2326,7 +2277,7 @@ impl PaletteView {
             } else {
                 row = row.child(
                     Button::new(("set-hotkey", index))
-                        .small()
+                        .xsmall()
                         .ghost()
                         .icon(IconName::Keyboard)
                         .label("Set Hotkey")
@@ -2352,7 +2303,7 @@ impl PaletteView {
         if self.settings_entries.is_empty() {
             rows.push(
                 div()
-                    .p_6()
+                    .p_4()
                     .flex()
                     .justify_center()
                     .text_sm()
@@ -2365,15 +2316,15 @@ impl PaletteView {
         v_flex()
             .flex_1()
             .min_h_0()
-            .gap_3()
-            .p_5()
+            .gap_2()
+            .p_3()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
                 div()
                     .id("settings-list")
                     .flex()
                     .flex_col()
-                    .p_2()
+                    .p_1()
                     .gap_0p5()
                     .flex_1()
                     .min_h_0()
@@ -2419,9 +2370,9 @@ impl PaletteView {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
+                .gap_2()
+                .h(sp(ROW_HEIGHT))
+                .px_2()
                 .rounded_lg()
                 .when(selected, |this| this.bg(theme.row_selected))
                 .hover(|style| style.bg(theme.row_hover))
@@ -2429,22 +2380,18 @@ impl PaletteView {
                     this.settings_selected = index;
                     cx.notify();
                 }))
-                .child(entry_icon(entry, 24., &theme))
+                .child(entry_icon(entry, &theme))
                 .child(
-                    v_flex()
+                    Label::new(entry.name.clone())
+                        .text_sm()
+                        .text_color(theme.foreground)
                         .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            Label::new(entry.name.clone())
-                                .text_sm()
-                                .text_color(theme.foreground),
-                        )
-                        .child(
-                            Label::new(entry.subtitle.clone().unwrap_or_default())
-                                .text_xs()
-                                .text_color(theme.muted),
-                        ),
+                        .min_w_0(),
+                )
+                .child(
+                    Label::new(entry.subtitle.clone().unwrap_or_default())
+                        .text_xs()
+                        .text_color(theme.muted),
                 );
             if let Some(alias) = alias {
                 row = row.child(
@@ -2506,7 +2453,7 @@ impl PaletteView {
         if self.settings_entries.is_empty() {
             rows.push(
                 div()
-                    .p_6()
+                    .p_4()
                     .flex()
                     .justify_center()
                     .text_sm()
@@ -2519,15 +2466,15 @@ impl PaletteView {
         v_flex()
             .flex_1()
             .min_h_0()
-            .gap_3()
-            .p_5()
+            .gap_2()
+            .p_3()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
                 div()
                     .id("app-settings-list")
                     .flex()
                     .flex_col()
-                    .p_2()
+                    .p_1()
                     .gap_0p5()
                     .flex_1()
                     .min_h_0()
@@ -2542,18 +2489,14 @@ impl PaletteView {
         let theme = PaletteTheme::dark();
         v_flex()
             .flex_1()
-            .p_6()
-            .gap_3()
+            .p_4()
+            .gap_2()
             .items_center()
             .justify_center()
-            .child(
-                Icon::new(IconName::Rocket)
-                    .size_12()
-                    .text_color(theme.accent),
-            )
+            .child(icon_tile(CoreIcon::Rocket, theme.accent, theme.accent_soft))
             .child(
                 Label::new("Mestlauch")
-                    .text_2xl()
+                    .text_lg()
                     .font_semibold()
                     .text_color(theme.foreground),
             )
@@ -2609,18 +2552,14 @@ impl PaletteView {
 
         let mut pill = h_flex()
             .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
+            .gap_1p5()
+            .px_2()
+            .py_1()
             .rounded_full()
             .bg(theme.pill_bg)
             .border_1()
             .border_color(theme.pill_border)
-            .child(
-                Icon::new(icon_name(primary_icon))
-                    .xsmall()
-                    .text_color(theme.muted),
-            )
+            .child(inline_core_icon(primary_icon, theme.muted))
             .child(
                 Label::new(primary_label)
                     .text_xs()
@@ -2628,12 +2567,8 @@ impl PaletteView {
             )
             .child(kbd_chip(primary_key, &theme));
         if let Some((label, keys, icon)) = secondary {
-            pill = pill.child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
-            pill = pill.child(
-                Icon::new(icon_name(icon))
-                    .xsmall()
-                    .text_color(theme.muted),
-            );
+            pill = pill.child(div().w(sp(1.)).h(sp(12.)).bg(theme.window_border));
+            pill = pill.child(inline_core_icon(icon, theme.muted));
             pill = pill.child(Label::new(label).text_xs().text_color(theme.muted));
             for key in keys {
                 pill = pill.child(kbd_chip(key, &theme));
@@ -2645,13 +2580,13 @@ impl PaletteView {
             .bottom_0()
             .left_0()
             .right_0()
-            .h(sp(96.))
+            .h(sp(72.))
             .flex()
             .flex_row()
             .items_end()
             .justify_between()
-            .px_4()
-            .pb_4()
+            .px_3()
+            .pb_3()
             .bg(linear_gradient(
                 180.0,
                 linear_color_stop(theme.fade, 0.0),
@@ -2663,7 +2598,7 @@ impl PaletteView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(sp(36.))
+                    .size(sp(32.))
                     .rounded_full()
                     .cursor_pointer()
                     .bg(theme.pill_bg)
@@ -2681,11 +2616,7 @@ impl PaletteView {
                             this.set_settings_tab(SettingsTab::General, window, cx);
                         }
                     }))
-                    .child(
-                        Icon::new(IconName::Menu)
-                            .small()
-                            .text_color(theme.foreground),
-                    ),
+                    .child(inline_icon(IconName::Menu, theme.foreground)),
             )
             .child(pill)
             .into_any_element()
@@ -2717,10 +2648,10 @@ impl PaletteView {
                         .map(|hotkey| hotkey.display()),
                 };
                 v_flex()
-                    .gap_3()
-                    .p_5()
-                    .w(sp(420.))
-                    .rounded(sp(16.))
+                    .gap_2()
+                    .p_4()
+                    .w(sp(380.))
+                    .rounded(sp(12.))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
@@ -2728,13 +2659,8 @@ impl PaletteView {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_3()
-                            .child(icon_tile(
-                                CoreIcon::Keyboard,
-                                32.,
-                                theme.accent,
-                                theme.accent_soft,
-                            ))
+                            .gap_2()
+                            .child(icon_tile(CoreIcon::Keyboard, theme.accent, theme.accent_soft))
                             .child(
                                 Label::new(title)
                                     .text_base()
@@ -2765,11 +2691,7 @@ impl PaletteView {
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .small()
-                                        .text_color(theme.danger),
-                                )
+                                .child(inline_icon(IconName::TriangleAlert, theme.danger))
                                 .child(
                                     Label::new(conflict)
                                         .text_sm()
@@ -2789,10 +2711,10 @@ impl PaletteView {
             } => {
                 let current = self.core.settings.aliases.get(&preference_key).cloned();
                 v_flex()
-                    .gap_3()
-                    .p_5()
-                    .w(sp(420.))
-                    .rounded(sp(16.))
+                    .gap_2()
+                    .p_4()
+                    .w(sp(380.))
+                    .rounded(sp(12.))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
@@ -2800,13 +2722,8 @@ impl PaletteView {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_3()
-                            .child(icon_tile(
-                                CoreIcon::Tag,
-                                32.,
-                                theme.accent,
-                                theme.accent_soft,
-                            ))
+                            .gap_2()
+                            .child(icon_tile(CoreIcon::Tag, theme.accent, theme.accent_soft))
                             .child(
                                 Label::new(format!("Set Alias — {title}"))
                                     .text_base()
@@ -2826,7 +2743,7 @@ impl PaletteView {
                                 .text_color(theme.muted),
                         )
                     })
-                    .child(Input::new(&self.alias_input).cleanable(true))
+                    .child(Input::new(&self.alias_input).small().cleanable(true))
                     .child(
                         Label::new("Esc cancels")
                             .text_xs()
@@ -2846,6 +2763,17 @@ impl PaletteView {
     }
 }
 
+fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
+    Icon::new(name)
+        .size(sp(INLINE_ICON_SIZE))
+        .text_color(color)
+        .into_any_element()
+}
+
+fn inline_core_icon(icon: CoreIcon, color: Hsla) -> AnyElement {
+    inline_icon(icon_name(icon), color)
+}
+
 fn option_chip(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -2855,8 +2783,8 @@ fn option_chip(
 ) -> AnyElement {
     div()
         .id(id)
-        .px_3()
-        .py_1p5()
+        .px_2()
+        .py_1()
         .rounded_full()
         .cursor_pointer()
         .text_xs()
@@ -2878,17 +2806,17 @@ fn option_chip(
         .into_any_element()
 }
 
-fn icon_tile(icon: CoreIcon, size: f32, color: Hsla, bg: Hsla) -> AnyElement {
+fn icon_tile(icon: CoreIcon, color: Hsla, bg: Hsla) -> AnyElement {
     div()
         .flex()
         .items_center()
         .justify_center()
-        .size(sp(size))
-        .rounded(sp(size * 0.25))
+        .size(sp(ICON_SIZE))
+        .rounded(sp(5.))
         .bg(bg)
         .child(
             Icon::new(icon_name(icon))
-                .size(sp(size * 0.56))
+                .size(sp(ICON_SIZE * 0.6))
                 .text_color(color),
         )
         .into_any_element()
@@ -2898,11 +2826,7 @@ fn section_heading(icon: CoreIcon, title: &'static str, theme: &PaletteTheme) ->
     h_flex()
         .items_center()
         .gap_2()
-        .child(
-            Icon::new(icon_name(icon))
-                .small()
-                .text_color(theme.muted),
-        )
+        .child(inline_core_icon(icon, theme.muted))
         .child(
             Label::new(title)
                 .text_sm()
@@ -2918,6 +2842,18 @@ fn action_section_icon(title: &str) -> CoreIcon {
         "Configure" => CoreIcon::Sliders,
         "Manage" => CoreIcon::Settings,
         _ => CoreIcon::Info,
+    }
+}
+
+fn section_icon(title: &str) -> IconName {
+    match title {
+        "Favorites" => IconName::Star,
+        "Suggestions" => IconName::Sparkles,
+        "Applications" => IconName::AppWindow,
+        "Commands" => IconName::Command,
+        "System Actions" => IconName::Monitor,
+        "Results" => IconName::Search,
+        _ => IconName::List,
     }
 }
 
@@ -2937,7 +2873,7 @@ fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement 
         .justify_center()
         .px_1p5()
         .py_0p5()
-        .rounded(sp(5.))
+        .rounded(sp(4.))
         .bg(theme.kbd_bg)
         .border_1()
         .border_color(theme.window_border)
@@ -2947,29 +2883,17 @@ fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement 
         .into_any_element()
 }
 
-fn entry_icon(entry: &Entry, size: f32, theme: &PaletteTheme) -> AnyElement {
+fn entry_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
     if let Some(png) = &entry.icon_png {
         img(Arc::new(Image::from_bytes(
             ImageFormat::Png,
             png.as_ref().clone(),
         )))
-        .size(sp(size))
-        .rounded(sp(size * 0.22))
+        .size(sp(ICON_SIZE))
+        .rounded(sp(5.))
         .into_any_element()
     } else {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(sp(size))
-            .rounded(sp(size * 0.25))
-            .bg(theme.tile_bg)
-            .child(
-                Icon::new(icon_name(entry.icon))
-                    .size(sp(size * 0.56))
-                    .text_color(icon_tint(entry)),
-            )
-            .into_any_element()
+        icon_tile(entry.icon, icon_tint(entry), theme.tile_bg)
     }
 }
 
@@ -2979,19 +2903,16 @@ fn search_box(input: &Entity<InputState>, theme: &PaletteTheme) -> AnyElement {
         .flex_row()
         .items_center()
         .gap_2()
-        .px_3()
-        .py_2()
+        .px_2()
+        .py_1()
         .rounded_lg()
         .bg(theme.search_bg)
         .border_1()
         .border_color(theme.search_border)
-        .child(
-            Icon::new(IconName::Search)
-                .small()
-                .text_color(theme.muted),
-        )
+        .child(inline_icon(IconName::Search, theme.muted))
         .child(
             Input::new(input)
+                .small()
                 .appearance(false)
                 .cleanable(false)
                 .flex_1(),
@@ -3029,7 +2950,7 @@ impl Render for PaletteView {
                 this.child(
                     div()
                         .absolute()
-                        .bottom(sp(92.))
+                        .bottom(sp(76.))
                         .left_0()
                         .right_0()
                         .flex()
@@ -3038,17 +2959,13 @@ impl Render for PaletteView {
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .px_3()
-                                .py_1p5()
+                                .px_2()
+                                .py_1()
                                 .rounded_full()
                                 .bg(theme.pill_bg)
                                 .border_1()
                                 .border_color(theme.pill_border)
-                                .child(
-                                    Icon::new(IconName::Check)
-                                        .xsmall()
-                                        .text_color(theme.success),
-                                )
+                                .child(inline_icon(IconName::Check, theme.success))
                                 .child(
                                     Label::new(message)
                                         .text_sm()
