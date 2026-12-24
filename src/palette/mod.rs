@@ -1238,15 +1238,14 @@ impl PaletteView {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
+            .gap_3()
+            .px_4()
+            .py_3()
             .border_b_1()
             .border_color(theme.window_border)
             .child(inline_icon(IconName::Search, theme.muted))
             .child(
                 Input::new(&self.search_input)
-                    .small()
                     .appearance(false)
                     .cleanable(false)
                     .flex_1(),
@@ -1256,9 +1255,11 @@ impl PaletteView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
+                    .gap_1p5()
+                    .px_3()
+                    .py_1p5()
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
                     .rounded_full()
                     .bg(theme.search_bg)
                     .border_1()
@@ -1282,9 +1283,11 @@ impl PaletteView {
                 h_flex()
                     .id(("settings-tab", index))
                     .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
+                    .gap_1p5()
+                    .px_3()
+                    .py_1p5()
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
                     .rounded_full()
                     .cursor_pointer()
                     .text_xs()
@@ -1309,9 +1312,9 @@ impl PaletteView {
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .px_3()
-            .py_2()
+            .gap_3()
+            .px_4()
+            .py_3()
             .border_b_1()
             .border_color(theme.window_border)
             .child(
@@ -1324,7 +1327,7 @@ impl PaletteView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(sp(24.))
+                            .size(sp(28.))
                             .rounded_full()
                             .cursor_pointer()
                             .bg(theme.search_bg)
@@ -1338,7 +1341,7 @@ impl PaletteView {
                     )
                     .child(
                         Label::new("Settings")
-                            .text_base()
+                            .text_lg()
                             .font_semibold()
                             .text_color(theme.foreground),
                     ),
@@ -1393,9 +1396,10 @@ impl PaletteView {
                         h_flex()
                             .items_center()
                             .gap_1p5()
-                            .px_2()
-                            .pt_2()
+                            .px_3()
+                            .pt_3()
                             .pb_1()
+                            .whitespace_nowrap()
                             .child(inline_icon(section_icon(title), theme.muted))
                             .child(
                                 div()
@@ -1416,8 +1420,8 @@ impl PaletteView {
             .id("results-list")
             .flex()
             .flex_col()
-            .px_2()
-            .pb(sp(72.))
+            .px_3()
+            .pb(sp(80.))
             .gap_0p5()
             .flex_1()
             .min_w_0()
@@ -1455,9 +1459,10 @@ impl PaletteView {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap_3()
             .h(sp(ROW_HEIGHT))
-            .px_2()
+            .px_3()
+            .whitespace_nowrap()
             .rounded_lg()
             .cursor_pointer()
             .when(selected, |this| this.bg(theme.row_selected))
@@ -1472,7 +1477,8 @@ impl PaletteView {
                     .text_sm()
                     .text_color(theme.foreground)
                     .flex_1()
-                    .min_w_0(),
+                    .min_w_0()
+                    .truncate(),
             );
 
         if favorite {
@@ -1484,6 +1490,8 @@ impl PaletteView {
                     .px_1p5()
                     .py_0p5()
                     .rounded_sm()
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
                     .bg(theme.accent_soft)
                     .text_xs()
                     .text_color(theme.accent)
@@ -1496,7 +1504,9 @@ impl PaletteView {
         row = row.child(
             Label::new(entry.kind.descriptor().label)
                 .text_xs()
-                .text_color(theme.subtle),
+                .text_color(theme.subtle)
+                .whitespace_nowrap()
+                .flex_shrink_0(),
         );
         row.into_any_element()
     }
@@ -1514,9 +1524,10 @@ impl PaletteView {
                 h_flex()
                     .items_center()
                     .gap_1p5()
-                    .px_2()
-                    .pt_2()
+                    .px_3()
+                    .pt_3()
                     .pb_1()
+                    .whitespace_nowrap()
                     .child(inline_core_icon(
                         action_section_icon(&section.title),
                         theme.muted,
@@ -1564,9 +1575,10 @@ impl PaletteView {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap_2()
+                        .gap_3()
                         .h(sp(ROW_HEIGHT))
-                        .px_2()
+                        .px_3()
+                        .whitespace_nowrap()
                         .rounded_lg()
                         .cursor_pointer()
                         .when(selected, |this| this.bg(selected_bg))
@@ -1587,7 +1599,8 @@ impl PaletteView {
                                 .text_sm()
                                 .text_color(title_color)
                                 .flex_1()
-                                .min_w_0(),
+                                .min_w_0()
+                                .truncate(),
                         )
                         .when_some(action.shortcut.clone(), |this, shortcut| {
                             this.child(kbd_chip(shortcut, &theme))
@@ -1612,10 +1625,10 @@ impl PaletteView {
 
         div()
             .absolute()
-            .right_3()
-            .bottom(sp(56.))
-            .w(sp(300.))
-            .max_h(sp(340.))
+            .right_4()
+            .bottom(sp(64.))
+            .w(sp(320.))
+            .max_h(sp(360.))
             .flex()
             .flex_col()
             .rounded(sp(12.))
@@ -1626,8 +1639,8 @@ impl PaletteView {
             .overflow_hidden()
             .child(
                 v_flex()
-                    .p_2()
-                    .gap_2()
+                    .p_3()
+                    .gap_3()
                     .border_b_1()
                     .border_color(theme.window_border)
                     .child(
@@ -1664,7 +1677,7 @@ impl PaletteView {
                     .id("action-list")
                     .flex()
                     .flex_col()
-                    .p_1()
+                    .p_2()
                     .gap_0p5()
                     .flex_1()
                     .min_h_0()
@@ -1674,9 +1687,10 @@ impl PaletteView {
             )
             .child(
                 h_flex()
-                    .px_2()
+                    .px_3()
                     .py_2()
                     .gap_3()
+                    .whitespace_nowrap()
                     .border_t_1()
                     .border_color(theme.window_border)
                     .text_xs()
@@ -1720,8 +1734,8 @@ impl PaletteView {
             .id("settings-general")
             .flex_1()
             .min_h_0()
-            .p_3()
-            .gap_3()
+            .p_4()
+            .gap_4()
             .overflow_y_scroll();
         content = content.child(
             v_flex()
@@ -1731,8 +1745,8 @@ impl PaletteView {
                     h_flex()
                         .items_center()
                         .justify_between()
-                        .gap_2()
-                        .p_3()
+                        .gap_3()
+                        .p_4()
                         .rounded_lg()
                         .bg(theme.search_bg)
                         .border_1()
@@ -1740,7 +1754,7 @@ impl PaletteView {
                         .child(
                             h_flex()
                                 .items_center()
-                                .gap_2()
+                                .gap_3()
                                 .flex_1()
                                 .min_w_0()
                                 .child(icon_tile(
@@ -1773,6 +1787,8 @@ impl PaletteView {
                                 .child(
                                     Button::new("record-launcher-hotkey")
                                         .small()
+                                        .whitespace_nowrap()
+                                        .flex_shrink_0()
                                         .icon(IconName::Pencil)
                                         .label("Record")
                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1865,8 +1881,8 @@ impl PaletteView {
                 .child(section_heading(CoreIcon::Sliders, "Appearance", &theme))
                 .child(
                     v_flex()
-                        .gap_3()
-                        .p_3()
+                        .gap_4()
+                        .p_4()
                         .rounded_lg()
                         .bg(theme.search_bg)
                         .border_1()
@@ -1941,13 +1957,14 @@ impl PaletteView {
                                                 .min_w_0()
                                                 .child(
                                                     Input::new(&self.font_family_input)
-                                                        .small()
                                                         .cleanable(false),
                                                 ),
                                         )
                                         .child(
                                             Button::new("apply-font-family")
                                                 .small()
+                                                .whitespace_nowrap()
+                                                .flex_shrink_0()
                                                 .label("Apply")
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     let family = this
@@ -1968,7 +1985,7 @@ impl PaletteView {
             content = content.child(
                 v_flex()
                     .gap_1()
-                    .p_3()
+                    .p_4()
                     .rounded_lg()
                     .bg(theme.search_bg)
                     .border_1()
@@ -2025,8 +2042,8 @@ impl PaletteView {
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_2()
-                        .p_3()
+                        .gap_3()
+                        .p_4()
                         .rounded_lg()
                         .bg(theme.search_bg)
                         .border_1()
@@ -2068,8 +2085,8 @@ impl PaletteView {
         h_flex()
             .items_center()
             .justify_between()
-            .gap_2()
-            .p_3()
+            .gap_3()
+            .p_4()
             .rounded_lg()
             .bg(theme.search_bg)
             .border_1()
@@ -2077,7 +2094,7 @@ impl PaletteView {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .flex_1()
                     .min_w_0()
                     .child(icon_tile(icon, theme.muted, theme.tile_bg))
@@ -2087,7 +2104,8 @@ impl PaletteView {
                             .child(
                                 Label::new(title)
                                     .text_sm()
-                                    .text_color(theme.foreground),
+                                    .text_color(theme.foreground)
+                                    .truncate(),
                             )
                             .child(
                                 Label::new(description)
@@ -2132,9 +2150,10 @@ impl PaletteView {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_2()
+                .gap_3()
                 .h(sp(ROW_HEIGHT))
-                .px_2()
+                .px_3()
+                .whitespace_nowrap()
                 .rounded_lg()
                 .when(selected, |this| this.bg(theme.row_selected))
                 .hover(|style| style.bg(theme.row_hover))
@@ -2151,7 +2170,8 @@ impl PaletteView {
                         .text_sm()
                         .text_color(theme.foreground)
                         .flex_1()
-                        .min_w_0(),
+                        .min_w_0()
+                        .truncate(),
                 );
 
             if let Some(alias) = alias {
@@ -2161,7 +2181,9 @@ impl PaletteView {
                         .gap_1()
                         .child(
                             Button::new(("alias-button", index))
-                                .xsmall()
+                                .small()
+                                .whitespace_nowrap()
+                                .flex_shrink_0()
                                 .ghost()
                                 .icon(IconName::Tag)
                                 .label(alias)
@@ -2182,7 +2204,9 @@ impl PaletteView {
                         )
                         .child(
                             Button::new(("clear-alias", index))
-                                .xsmall()
+                                .small()
+                                .whitespace_nowrap()
+                                .flex_shrink_0()
                                 .ghost()
                                 .icon(IconName::X)
                                 .text_color(theme.danger)
@@ -2205,7 +2229,9 @@ impl PaletteView {
             } else {
                 row = row.child(
                     Button::new(("set-alias", index))
-                        .xsmall()
+                        .small()
+                        .whitespace_nowrap()
+                        .flex_shrink_0()
                         .ghost()
                         .icon(IconName::Tag)
                         .label("Set Alias")
@@ -2233,7 +2259,9 @@ impl PaletteView {
                         .gap_1()
                         .child(
                             Button::new(("hotkey-button", index))
-                                .xsmall()
+                                .small()
+                                .whitespace_nowrap()
+                                .flex_shrink_0()
                                 .ghost()
                                 .icon(IconName::Keyboard)
                                 .label(hotkey)
@@ -2254,7 +2282,9 @@ impl PaletteView {
                         )
                         .child(
                             Button::new(("clear-hotkey", index))
-                                .xsmall()
+                                .small()
+                                .whitespace_nowrap()
+                                .flex_shrink_0()
                                 .ghost()
                                 .icon(IconName::X)
                                 .text_color(theme.danger)
@@ -2277,7 +2307,9 @@ impl PaletteView {
             } else {
                 row = row.child(
                     Button::new(("set-hotkey", index))
-                        .xsmall()
+                        .small()
+                        .whitespace_nowrap()
+                        .flex_shrink_0()
                         .ghost()
                         .icon(IconName::Keyboard)
                         .label("Set Hotkey")
@@ -2316,15 +2348,15 @@ impl PaletteView {
         v_flex()
             .flex_1()
             .min_h_0()
-            .gap_2()
-            .p_3()
+            .gap_3()
+            .p_4()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
                 div()
                     .id("settings-list")
                     .flex()
                     .flex_col()
-                    .p_1()
+                    .p_2()
                     .gap_0p5()
                     .flex_1()
                     .min_h_0()
@@ -2370,9 +2402,10 @@ impl PaletteView {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_2()
+                .gap_3()
                 .h(sp(ROW_HEIGHT))
-                .px_2()
+                .px_3()
+                .whitespace_nowrap()
                 .rounded_lg()
                 .when(selected, |this| this.bg(theme.row_selected))
                 .hover(|style| style.bg(theme.row_hover))
@@ -2386,12 +2419,16 @@ impl PaletteView {
                         .text_sm()
                         .text_color(theme.foreground)
                         .flex_1()
-                        .min_w_0(),
+                        .min_w_0()
+                        .truncate(),
                 )
                 .child(
                     Label::new(entry.subtitle.clone().unwrap_or_default())
                         .text_xs()
-                        .text_color(theme.muted),
+                        .text_color(theme.muted)
+                        .max_w(sp(160.))
+                        .truncate()
+                        .flex_shrink_0(),
                 );
             if let Some(alias) = alias {
                 row = row.child(
@@ -2410,7 +2447,9 @@ impl PaletteView {
             }
             row = row.child(
                 Button::new(("app-favorite", index))
-                    .xsmall()
+                    .small()
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
                     .ghost()
                     .icon(IconName::Star)
                     .when(favorite, |button| button.primary())
@@ -2466,15 +2505,15 @@ impl PaletteView {
         v_flex()
             .flex_1()
             .min_h_0()
-            .gap_2()
-            .p_3()
+            .gap_3()
+            .p_4()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
                 div()
                     .id("app-settings-list")
                     .flex()
                     .flex_col()
-                    .p_1()
+                    .p_2()
                     .gap_0p5()
                     .flex_1()
                     .min_h_0()
@@ -2490,7 +2529,7 @@ impl PaletteView {
         v_flex()
             .flex_1()
             .p_4()
-            .gap_2()
+            .gap_3()
             .items_center()
             .justify_center()
             .child(icon_tile(CoreIcon::Rocket, theme.accent, theme.accent_soft))
@@ -2552,9 +2591,10 @@ impl PaletteView {
 
         let mut pill = h_flex()
             .items_center()
-            .gap_1p5()
-            .px_2()
-            .py_1()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .whitespace_nowrap()
             .rounded_full()
             .bg(theme.pill_bg)
             .border_1()
@@ -2567,7 +2607,7 @@ impl PaletteView {
             )
             .child(kbd_chip(primary_key, &theme));
         if let Some((label, keys, icon)) = secondary {
-            pill = pill.child(div().w(sp(1.)).h(sp(12.)).bg(theme.window_border));
+            pill = pill.child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
             pill = pill.child(inline_core_icon(icon, theme.muted));
             pill = pill.child(Label::new(label).text_xs().text_color(theme.muted));
             for key in keys {
@@ -2580,13 +2620,13 @@ impl PaletteView {
             .bottom_0()
             .left_0()
             .right_0()
-            .h(sp(72.))
+            .h(sp(80.))
             .flex()
             .flex_row()
             .items_end()
             .justify_between()
-            .px_3()
-            .pb_3()
+            .px_4()
+            .pb_4()
             .bg(linear_gradient(
                 180.0,
                 linear_color_stop(theme.fade, 0.0),
@@ -2598,7 +2638,7 @@ impl PaletteView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(sp(32.))
+                    .size(sp(36.))
                     .rounded_full()
                     .cursor_pointer()
                     .bg(theme.pill_bg)
@@ -2648,10 +2688,10 @@ impl PaletteView {
                         .map(|hotkey| hotkey.display()),
                 };
                 v_flex()
-                    .gap_2()
-                    .p_4()
-                    .w(sp(380.))
-                    .rounded(sp(12.))
+                    .gap_3()
+                    .p_5()
+                    .w(sp(420.))
+                    .rounded(sp(16.))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
@@ -2659,13 +2699,16 @@ impl PaletteView {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_2()
+                            .gap_3()
                             .child(icon_tile(CoreIcon::Keyboard, theme.accent, theme.accent_soft))
                             .child(
                                 Label::new(title)
                                     .text_base()
                                     .font_semibold()
-                                    .text_color(theme.foreground),
+                                    .text_color(theme.foreground)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate(),
                             ),
                     )
                     .child(
@@ -2711,10 +2754,10 @@ impl PaletteView {
             } => {
                 let current = self.core.settings.aliases.get(&preference_key).cloned();
                 v_flex()
-                    .gap_2()
-                    .p_4()
-                    .w(sp(380.))
-                    .rounded(sp(12.))
+                    .gap_3()
+                    .p_5()
+                    .w(sp(420.))
+                    .rounded(sp(16.))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
@@ -2722,13 +2765,16 @@ impl PaletteView {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_2()
+                            .gap_3()
                             .child(icon_tile(CoreIcon::Tag, theme.accent, theme.accent_soft))
                             .child(
                                 Label::new(format!("Set Alias — {title}"))
                                     .text_base()
                                     .font_semibold()
-                                    .text_color(theme.foreground),
+                                    .text_color(theme.foreground)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate(),
                             ),
                     )
                     .child(
@@ -2743,7 +2789,7 @@ impl PaletteView {
                                 .text_color(theme.muted),
                         )
                     })
-                    .child(Input::new(&self.alias_input).small().cleanable(true))
+                    .child(Input::new(&self.alias_input).cleanable(true))
                     .child(
                         Label::new("Esc cancels")
                             .text_xs()
@@ -2767,6 +2813,7 @@ fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
     Icon::new(name)
         .size(sp(INLINE_ICON_SIZE))
         .text_color(color)
+        .flex_shrink_0()
         .into_any_element()
 }
 
@@ -2783,8 +2830,8 @@ fn option_chip(
 ) -> AnyElement {
     div()
         .id(id)
-        .px_2()
-        .py_1()
+        .px_3()
+        .py_1p5()
         .rounded_full()
         .cursor_pointer()
         .text_xs()
@@ -2812,7 +2859,8 @@ fn icon_tile(icon: CoreIcon, color: Hsla, bg: Hsla) -> AnyElement {
         .items_center()
         .justify_center()
         .size(sp(ICON_SIZE))
-        .rounded(sp(5.))
+        .rounded(sp(6.))
+        .flex_shrink_0()
         .bg(bg)
         .child(
             Icon::new(icon_name(icon))
@@ -2871,9 +2919,11 @@ fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement 
         .flex()
         .items_center()
         .justify_center()
-        .px_1p5()
+        .px_2()
         .py_0p5()
-        .rounded(sp(4.))
+        .rounded(sp(5.))
+        .whitespace_nowrap()
+        .flex_shrink_0()
         .bg(theme.kbd_bg)
         .border_1()
         .border_color(theme.window_border)
@@ -2890,7 +2940,8 @@ fn entry_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
             png.as_ref().clone(),
         )))
         .size(sp(ICON_SIZE))
-        .rounded(sp(5.))
+        .rounded(sp(6.))
+        .flex_shrink_0()
         .into_any_element()
     } else {
         icon_tile(entry.icon, icon_tint(entry), theme.tile_bg)
@@ -2903,7 +2954,7 @@ fn search_box(input: &Entity<InputState>, theme: &PaletteTheme) -> AnyElement {
         .flex_row()
         .items_center()
         .gap_2()
-        .px_2()
+        .px_3()
         .py_1()
         .rounded_lg()
         .bg(theme.search_bg)
@@ -2912,7 +2963,6 @@ fn search_box(input: &Entity<InputState>, theme: &PaletteTheme) -> AnyElement {
         .child(inline_icon(IconName::Search, theme.muted))
         .child(
             Input::new(input)
-                .small()
                 .appearance(false)
                 .cleanable(false)
                 .flex_1(),
@@ -2950,7 +3000,7 @@ impl Render for PaletteView {
                 this.child(
                     div()
                         .absolute()
-                        .bottom(sp(76.))
+                        .bottom(sp(84.))
                         .left_0()
                         .right_0()
                         .flex()
@@ -2959,8 +3009,9 @@ impl Render for PaletteView {
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .px_2()
-                                .py_1()
+                                .px_3()
+                                .py_1p5()
+                                .whitespace_nowrap()
                                 .rounded_full()
                                 .bg(theme.pill_bg)
                                 .border_1()

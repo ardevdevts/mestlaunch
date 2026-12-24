@@ -7,9 +7,9 @@ use crate::core::{Entry, EntryKind, Icon};
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 
-pub const ICON_SIZE: f32 = 20.0;
-pub const INLINE_ICON_SIZE: f32 = 14.0;
-pub const ROW_HEIGHT: f32 = 36.0;
+pub const ICON_SIZE: f32 = 24.0;
+pub const INLINE_ICON_SIZE: f32 = 16.0;
+pub const ROW_HEIGHT: f32 = 40.0;
 
 pub fn set_ui_scale(scale: f32) {
     UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
