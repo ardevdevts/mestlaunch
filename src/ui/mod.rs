@@ -54,8 +54,8 @@ pub struct PaletteTheme {
 impl PaletteTheme {
     pub fn dark() -> Self {
         Self {
-            window_bg: rgba(0x14161BEB).into(),
-            window_border: rgba(0xFFFFFF1F).into(),
+            window_bg: rgba(0x18181AB3).into(),
+            window_border: rgba(0xFFFFFF1A).into(),
             foreground: rgba(0xF4F5F7FF).into(),
             muted: rgba(0x9BA1AEFF).into(),
             subtle: rgba(0x6F7582FF).into(),
@@ -64,7 +64,7 @@ impl PaletteTheme {
             tile_bg: rgba(0xFFFFFF12).into(),
             search_bg: rgba(0xFFFFFF0A).into(),
             search_border: rgba(0xFFFFFF14).into(),
-            pill_bg: rgba(0x1B1E25F5).into(),
+            pill_bg: rgba(0x202022E6).into(),
             pill_border: rgba(0xFFFFFF1F).into(),
             kbd_bg: rgba(0xFFFFFF14).into(),
             kbd_fg: rgba(0xD7DBE3FF).into(),
@@ -72,9 +72,9 @@ impl PaletteTheme {
             accent_soft: rgba(0x8B9CFF2E).into(),
             danger: rgba(0xFF6B6BFF).into(),
             warning: rgba(0xF6C453FF).into(),
-            overlay: rgba(0x000000A6).into(),
-            panel_bg: rgba(0x191C23F7).into(),
-            fade: rgba(0x14161B00).into(),
+            overlay: rgba(0x00000080).into(),
+            panel_bg: rgba(0x1C1C1EC8).into(),
+            fade: rgba(0x18181A00).into(),
         }
     }
 }
