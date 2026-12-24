@@ -1251,27 +1251,6 @@ impl PaletteView {
                     .cleanable(false)
                     .flex_1(),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_1p5()
-                    .px_3()
-                    .py_1p5()
-                    .whitespace_nowrap()
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(theme.search_bg)
-                    .border_1()
-                    .border_color(theme.search_border)
-                    .child(inline_icon(IconName::Sparkles, theme.accent))
-                    .child(
-                        Label::new("Quick AI")
-                            .text_xs()
-                            .text_color(theme.muted),
-                    ),
-            )
             .into_any_element()
     }
 
