@@ -5,6 +5,7 @@ pub mod ranking;
 pub mod settings;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -331,6 +332,7 @@ pub struct Entry {
     pub owner_name: Option<String>,
     pub preference_key: String,
     pub payload: EntryPayload,
+    pub icon_png: Option<Arc<Vec<u8>>>,
     pub search: SearchProfile,
 }
 
@@ -356,6 +358,7 @@ impl Entry {
             owner_name: None,
             preference_key,
             payload,
+            icon_png: None,
             search: SearchProfile::default(),
         };
         entry.rebuild_search();
@@ -388,6 +391,11 @@ impl Entry {
 
     pub fn preference_key(mut self, key: impl Into<String>) -> Self {
         self.preference_key = key.into();
+        self
+    }
+
+    pub fn icon_png(mut self, png: Option<Vec<u8>>) -> Self {
+        self.icon_png = png.map(Arc::new);
         self
     }
 

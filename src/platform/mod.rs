@@ -12,6 +12,14 @@ mod fallback {
     use crate::core::hotkey::Hotkey;
     use crate::core::SystemActionKind;
 
+    pub fn init_process() {}
+
+    pub fn apply_window_effects(_hwnd: isize) {}
+
+    pub fn extract_icon_png(_path: &Path) -> Option<Vec<u8>> {
+        None
+    }
+
     pub fn open_path(_path: &Path) -> Result<(), String> {
         Err("opening paths is only implemented on Windows".to_string())
     }
