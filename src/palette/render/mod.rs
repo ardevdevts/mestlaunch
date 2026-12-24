@@ -1,0 +1,223 @@
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input::Input;
+use gpui_kit::component::label::Label;
+use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::core::SettingsTab;
+use crate::core::Icon as CoreIcon;
+use crate::ui::{PaletteTheme, sp};
+
+use super::PaletteView;
+use widgets::{inline_core_icon, inline_icon, kbd_chip};
+
+mod clipboard;
+mod results;
+mod settings;
+mod settings_clipboard;
+mod settings_lists;
+mod widgets;
+
+impl PaletteView {
+    pub(super) fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.clipboard_open {
+            return self.render_clipboard_header(cx);
+        }
+        let theme = PaletteTheme::dark();
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(theme.window_border)
+            .child(inline_icon(IconName::Search, theme.muted))
+            .child(
+                Input::new(&self.search_input)
+                    .appearance(false)
+                    .cleanable(false)
+                    .flex_1(),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.clipboard_open {
+            return self.render_clipboard_body(cx);
+        }
+        let results = self.render_results(cx);
+        let mut body = div()
+            .relative()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(results);
+        if self.action_panel.is_some() {
+            body = body.child(self.render_action_panel(cx));
+        }
+        body.into_any_element()
+    }
+
+    pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.clipboard_open {
+            return div().into_any_element();
+        }
+        let theme = PaletteTheme::dark();
+        let (primary_label, primary_key) = if self.action_panel.is_some() {
+            ("Run".to_string(), "Enter")
+        } else if let Some(ranked) = self.flat_entries.get(self.selected) {
+            (
+                ranked.entry.kind.descriptor().open_verb.to_string(),
+                "Enter",
+            )
+        } else {
+            ("Open".to_string(), "Enter")
+        };
+        let primary_icon = CoreIcon::Play;
+        let secondary = if self.action_panel.is_some() {
+            Some(("Back", vec!["Esc"], CoreIcon::ArrowLeft))
+        } else {
+            Some(("Actions", vec!["Ctrl", "K"], CoreIcon::Sliders))
+        };
+
+        let mut pill = h_flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .whitespace_nowrap()
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(theme.pill_bg)
+            .border_1()
+            .border_color(theme.pill_border)
+            .child(inline_core_icon(primary_icon, theme.muted))
+            .child(
+                Label::new(primary_label)
+                    .text_xs()
+                    .text_color(theme.muted),
+            )
+            .child(kbd_chip(primary_key, &theme));
+        if let Some((label, keys, icon)) = secondary {
+            pill = pill.child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
+            pill = pill.child(inline_core_icon(icon, theme.muted));
+            pill = pill.child(Label::new(label).text_xs().text_color(theme.muted));
+            for key in keys {
+                pill = pill.child(kbd_chip(key, &theme));
+            }
+        }
+
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(sp(80.))
+            .flex()
+            .flex_row()
+            .items_end()
+            .justify_between()
+            .px_4()
+            .pb_4()
+            .bg(linear_gradient(
+                180.0,
+                linear_color_stop(theme.fade, 0.0),
+                linear_color_stop(theme.window_bg, 1.0),
+            ))
+            .child(
+                div()
+                    .id("menu-button")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(sp(36.))
+                    .rounded_full()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .bg(theme.pill_bg)
+                    .border_1()
+                    .border_color(theme.pill_border)
+                    .hover(|style| style.bg(theme.row_selected))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings_window(SettingsTab::General, window, cx);
+                    }))
+                    .child(inline_icon(IconName::Menu, theme.foreground)),
+            )
+            .child(pill)
+            .into_any_element()
+    }
+
+    pub(in crate::palette) fn render_toast(&self, message: String) -> AnyElement {
+        let theme = PaletteTheme::dark();
+        div()
+            .absolute()
+            .bottom(sp(84.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_1p5()
+                    .whitespace_nowrap()
+                    .rounded_full()
+                    .bg(theme.pill_bg)
+                    .border_1()
+                    .border_color(theme.pill_border)
+                    .child(inline_icon(IconName::Check, theme.success))
+                    .child(
+                        Label::new(message)
+                            .text_sm()
+                            .text_color(theme.foreground),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for PaletteView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = PaletteTheme::dark();
+        let header = self.render_header(cx);
+        let body = self.render_body(cx);
+        let footer = self.render_footer(cx);
+        let modal = self.modal.clone();
+        let toast = self.toast.clone();
+        let font_family = self.core.settings.font_family.clone();
+        let font_weight = FontWeight(self.core.settings.font_weight as f32);
+
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .bg(theme.window_bg)
+            .text_color(theme.foreground)
+            .font_family(font_family)
+            .font_weight(font_weight)
+            .track_focus(&self.focus_handle)
+            .capture_key_down(cx.listener(Self::on_key_down))
+            .child(header)
+            .child(body)
+            .child(footer)
+            .when(self.clipboard_open && self.clipboard_filter_open, |this| {
+                this.child(self.render_clipboard_filter_dropdown(cx))
+            })
+            .when_some(toast, |this, (message, _)| {
+                this.child(self.render_toast(message))
+            })
+            .when_some(modal, |this, modal| {
+                this.child(self.render_modal(modal, cx))
+            })
+    }
+}

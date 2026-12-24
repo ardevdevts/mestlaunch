@@ -1,3 +1,5 @@
+use gpui_kit::component::input::InputEvent;
+
 use super::*;
 
 pub struct SettingsView {
