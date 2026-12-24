@@ -135,6 +135,7 @@ pub struct PaletteView {
     toast: Option<(String, Instant)>,
     hwnd: Option<isize>,
     visible: bool,
+    has_been_active: bool,
     hotkeys: Vec<GlobalHotkey>,
     hotkey_targets: HashMap<u32, HotkeyTarget>,
     hotkey_errors: Vec<String>,
@@ -217,6 +218,13 @@ impl PaletteView {
                 }
             },
         ));
+        subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.has_been_active = true;
+            } else if this.visible && this.has_been_active {
+                this.hide(window, cx);
+            }
+        }));
 
         let mut view = Self {
             core,
@@ -244,6 +252,7 @@ impl PaletteView {
             toast: None,
             hwnd,
             visible: true,
+            has_been_active: window.is_window_active(),
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
             hotkey_errors: Vec::new(),
@@ -257,7 +266,7 @@ impl PaletteView {
         view.font_family_input
             .update(cx, |state, cx| state.set_value(font_family, window, cx));
         let rem = view.core.settings.font_size * view.core.settings.ui_scale;
-        window.set_rem_size(sp(rem));
+        window.set_rem_size(px(rem));
         view.focus_search(window, cx);
 
         cx.spawn_in(window, async move |this, cx| {
@@ -513,6 +522,7 @@ impl PaletteView {
         }
         window.activate_window();
         self.visible = true;
+        self.has_been_active = true;
         self.view_stack.clear();
         self.action_panel = None;
         self.modal = None;
@@ -526,10 +536,10 @@ impl PaletteView {
     }
 
     fn hide(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.visible = false;
         if let Some(hwnd) = self.hwnd {
             platform::hide_window(hwnd);
         }
-        self.visible = false;
         self.action_panel = None;
         self.modal = None;
         cx.notify();
