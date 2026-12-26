@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::core::SettingsTab;
 use crate::core::Icon as CoreIcon;
-use crate::ui::{PaletteTheme, sp};
+use crate::ui::{PaletteTheme, FOOTER_HEIGHT, HEADER_HEIGHT, sp};
 
 use super::PaletteView;
 use widgets::{inline_core_icon, inline_icon, kbd_chip};
@@ -30,16 +30,22 @@ impl PaletteView {
             .flex_row()
             .items_center()
             .gap_3()
+            .h(sp(HEADER_HEIGHT))
             .px_4()
-            .py_3()
             .border_b_1()
             .border_color(theme.window_border)
             .child(inline_icon(IconName::Search, theme.muted))
             .child(
-                Input::new(&self.search_input)
-                    .appearance(false)
-                    .cleanable(false)
-                    .flex_1(),
+                div()
+                    .id("search-input")
+                    .flex_1()
+                    .child(
+                        Input::new(&self.search_input)
+                            .appearance(false)
+                            .cleanable(false)
+                            .flex_1(),
+                    )
+                    .test_support(),
             )
             .into_any_element()
     }
@@ -86,31 +92,66 @@ impl PaletteView {
             Some(("Actions", vec!["Ctrl", "K"], CoreIcon::Sliders))
         };
 
+        let primary_click = cx.listener(|this, _, window, cx| {
+            if this.action_panel.is_some() {
+                this.confirm_action_panel(window, cx);
+            } else {
+                this.confirm_selected(window, cx);
+            }
+        });
+        let secondary_click = cx.listener(|this, _, window, cx| {
+            if this.action_panel.is_some() {
+                this.action_panel_back(window, cx);
+            } else {
+                this.open_action_panel(window, cx);
+            }
+        });
+
         let mut pill = h_flex()
             .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
             .whitespace_nowrap()
             .flex_shrink_0()
             .rounded_full()
             .bg(theme.pill_bg)
             .border_1()
             .border_color(theme.pill_border)
-            .child(inline_core_icon(primary_icon, theme.muted))
+            .overflow_hidden()
             .child(
-                Label::new(primary_label)
-                    .text_xs()
-                    .text_color(theme.muted),
-            )
-            .child(kbd_chip(primary_key, &theme));
+                h_flex()
+                    .id("primary-action")
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.row_hover))
+                    .on_click(primary_click)
+                    .child(inline_core_icon(primary_icon, theme.muted))
+                    .child(
+                        Label::new(primary_label)
+                            .text_xs()
+                            .text_color(theme.muted),
+                    )
+                    .child(kbd_chip(primary_key, &theme))
+                    .test_support(),
+            );
         if let Some((label, keys, icon)) = secondary {
             pill = pill.child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
-            pill = pill.child(inline_core_icon(icon, theme.muted));
-            pill = pill.child(Label::new(label).text_xs().text_color(theme.muted));
-            for key in keys {
-                pill = pill.child(kbd_chip(key, &theme));
-            }
+            pill = pill.child(
+                h_flex()
+                    .id("actions-button")
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.row_hover))
+                    .on_click(secondary_click)
+                    .child(inline_core_icon(icon, theme.muted))
+                    .child(Label::new(label).text_xs().text_color(theme.muted))
+                    .children(keys.into_iter().map(|key| kbd_chip(key, &theme)))
+                    .test_support(),
+            );
         }
 
         div()
@@ -118,7 +159,7 @@ impl PaletteView {
             .bottom_0()
             .left_0()
             .right_0()
-            .h(sp(80.))
+            .h(sp(FOOTER_HEIGHT))
             .flex()
             .flex_row()
             .items_end()
@@ -147,7 +188,8 @@ impl PaletteView {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_settings_window(SettingsTab::General, window, cx);
                     }))
-                    .child(inline_icon(IconName::Menu, theme.foreground)),
+                    .child(inline_icon(IconName::Menu, theme.foreground))
+                    .test_support(),
             )
             .child(pill)
             .into_any_element()
@@ -167,7 +209,7 @@ impl PaletteView {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .py_1p5()
+                    .py_2()
                     .whitespace_nowrap()
                     .rounded_full()
                     .bg(theme.pill_bg)

@@ -49,6 +49,31 @@ pub enum ActionCommand {
     ClipboardRename { id: String, name: String },
     ClipboardOpenLink(String),
     ClipboardRevealFile(String),
+    CalculatorCopy {
+        expression: String,
+        answer: String,
+        raw: String,
+    },
+    CalculatorPutInSearch {
+        expression: String,
+        answer: String,
+        raw: String,
+    },
+    CalculatorCopyCalculation {
+        expression: String,
+        answer: String,
+        raw: String,
+    },
+    CalculatorCopyUnformatted {
+        expression: String,
+        answer: String,
+        raw: String,
+    },
+    CalculatorSwapUnits {
+        query: String,
+    },
+    CalculatorShowHistory,
+    CalculatorRefreshCurrencies,
     ClosePalette,
     PopToRoot,
     Quit,

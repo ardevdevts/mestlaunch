@@ -11,7 +11,7 @@ use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, Clipbo
 use crate::core::{Entry, Icon as CoreIcon};
 use crate::ui::{
     color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme, ICON_SIZE,
-    INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, sp,
+    INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, SETTINGS_ROW_HEIGHT, sp,
 };
 
 pub(super) fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
@@ -95,7 +95,7 @@ pub(super) fn clipboard_row_icon(item: &ClipboardItem, theme: &PaletteTheme) -> 
                 .flex_shrink_0()
                 .bg(color)
                 .border_1()
-                .border_color(rgba(0xFFFFFF26))
+                .border_color(theme.window_border)
                 .into_any_element()
         }
         ClipboardKind::Text => color_or_inline_core_icon(CoreIcon::FileText, theme.muted),
@@ -197,7 +197,7 @@ pub(super) fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> 
         .items_center()
         .justify_center()
         .px_2()
-        .py_0p5()
+        .py_1()
         .rounded(sp(RADIUS_SM))
         .whitespace_nowrap()
         .flex_shrink_0()
@@ -262,10 +262,10 @@ pub(super) fn settings_row(_theme: &PaletteTheme) -> Div {
     h_flex()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_3()
         .px_4()
         .py_3()
-        .min_h(sp(56.))
+        .min_h(sp(SETTINGS_ROW_HEIGHT))
 }
 
 pub(super) fn settings_row_text(
@@ -274,7 +274,7 @@ pub(super) fn settings_row_text(
     theme: &PaletteTheme,
 ) -> AnyElement {
     v_flex()
-        .gap_0p5()
+        .gap_1()
         .flex_1()
         .min_w_0()
         .child(

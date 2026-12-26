@@ -82,6 +82,7 @@ impl PaletteView {
                                     let key = preference_key.clone();
                                     let title = title.clone();
                                     move |this, _, window, cx| {
+                                        cx.stop_propagation();
                                         this.execute_action(
                                             ActionCommand::SetAlias {
                                                 preference_key: key.clone(),
@@ -104,6 +105,7 @@ impl PaletteView {
                                 .on_click(cx.listener({
                                     let key = preference_key.clone();
                                     move |this, _, window, cx| {
+                                        cx.stop_propagation();
                                         let now = now_secs();
                                         let effects = this.core.execute(
                                             &ActionCommand::ClearAlias {
@@ -130,6 +132,7 @@ impl PaletteView {
                             let key = preference_key.clone();
                             let title = title.clone();
                             move |this, _, window, cx| {
+                                cx.stop_propagation();
                                 this.execute_action(
                                     ActionCommand::SetAlias {
                                         preference_key: key.clone(),
@@ -160,6 +163,7 @@ impl PaletteView {
                                     let key = preference_key.clone();
                                     let title = title.clone();
                                     move |this, _, window, cx| {
+                                        cx.stop_propagation();
                                         this.execute_action(
                                             ActionCommand::SetHotkey {
                                                 preference_key: key.clone(),
@@ -182,6 +186,7 @@ impl PaletteView {
                                 .on_click(cx.listener({
                                     let key = preference_key.clone();
                                     move |this, _, window, cx| {
+                                        cx.stop_propagation();
                                         let now = now_secs();
                                         let effects = this.core.execute(
                                             &ActionCommand::ClearHotkey {
@@ -208,6 +213,7 @@ impl PaletteView {
                             let key = preference_key.clone();
                             let title = title.clone();
                             move |this, _, window, cx| {
+                                cx.stop_propagation();
                                 this.execute_action(
                                     ActionCommand::SetHotkey {
                                         preference_key: key.clone(),
@@ -221,7 +227,7 @@ impl PaletteView {
                 );
             }
 
-            rows.push(row.into_any_element());
+            rows.push(row.test_support().into_any_element());
         }
         if self.settings_entries.is_empty() {
             rows.push(
@@ -229,7 +235,7 @@ impl PaletteView {
                     .items_center()
                     .justify_center()
                     .gap_2()
-                    .py_8()
+                    .p_4()
                     .child(inline_icon(IconName::Search, theme.subtle))
                     .child(
                         Label::new("No entries match your search")
@@ -244,7 +250,7 @@ impl PaletteView {
             .flex_1()
             .min_h_0()
             .gap_3()
-            .px_6()
+            .px_4()
             .pb_6()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
@@ -262,7 +268,7 @@ impl PaletteView {
                             .flex()
                             .flex_col()
                             .p_1()
-                            .gap_0p5()
+                            .gap_1()
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
@@ -324,7 +330,7 @@ impl PaletteView {
                 .child(entry_icon(entry, &theme))
                 .child(
                     v_flex()
-                        .gap_0p5()
+                        .gap_1()
                         .flex_1()
                         .min_w_0()
                         .child(
@@ -345,8 +351,8 @@ impl PaletteView {
             if let Some(alias) = alias {
                 row = row.child(
                     div()
-                        .px_1p5()
-                        .py_0p5()
+                        .px_2()
+                        .py_1()
                         .rounded(sp(RADIUS_SM))
                         .bg(theme.accent_soft)
                         .text_xs()
@@ -368,6 +374,7 @@ impl PaletteView {
                     .on_click(cx.listener({
                         let key = preference_key.clone();
                         move |this, _, window, cx| {
+                            cx.stop_propagation();
                             let now = now_secs();
                             let effects = this.core.execute(
                                 &ActionCommand::ToggleFavorite {
@@ -399,7 +406,7 @@ impl PaletteView {
                         }
                     })),
             );
-            rows.push(row.into_any_element());
+            rows.push(row.test_support().into_any_element());
         }
         if self.settings_entries.is_empty() {
             rows.push(
@@ -407,7 +414,7 @@ impl PaletteView {
                     .items_center()
                     .justify_center()
                     .gap_2()
-                    .py_8()
+                    .p_4()
                     .child(inline_icon(IconName::Search, theme.subtle))
                     .child(
                         Label::new("No applications match your search")
@@ -422,7 +429,7 @@ impl PaletteView {
             .flex_1()
             .min_h_0()
             .gap_3()
-            .px_6()
+            .px_4()
             .pb_6()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
@@ -440,7 +447,7 @@ impl PaletteView {
                             .flex()
                             .flex_col()
                             .p_1()
-                            .gap_0p5()
+                            .gap_1()
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()

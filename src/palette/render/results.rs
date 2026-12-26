@@ -7,8 +7,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::core::hotkey::HotkeyTarget;
-use crate::core::Icon as CoreIcon;
-use crate::ui::{PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp};
+use crate::core::{EntryPayload, Icon as CoreIcon};
+use crate::ui::{FOOTER_HEIGHT, PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp};
 
 use super::super::{ModalState, PaletteRow, PaletteView};
 use super::widgets::{
@@ -42,10 +42,10 @@ impl PaletteView {
                     children.push(
                         h_flex()
                             .items_center()
-                            .gap_1p5()
+                            .gap_2()
                             .px_2()
                             .pt_3()
-                            .pb_1()
+                            .pb_2()
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .child(section_header_icon(title, &theme))
@@ -69,8 +69,8 @@ impl PaletteView {
             .flex()
             .flex_col()
             .px_3()
-            .pb(sp(80.))
-            .gap_0p5()
+            .pb(sp(FOOTER_HEIGHT))
+            .gap_1()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -78,6 +78,7 @@ impl PaletteView {
             .overflow_y_scroll()
             .track_scroll(&self.scroll_handle)
             .children(children)
+            .test_support()
             .into_any_element()
     }
 
@@ -88,6 +89,48 @@ impl PaletteView {
         let entry = &ranked.entry;
         let selected = entry_index == self.selected;
         let theme = PaletteTheme::dark();
+        if let EntryPayload::Calculator {
+            expression, answer, ..
+        } = &entry.payload
+        {
+            return div()
+                .id(("entry-row", entry_index))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .h(sp(ROW_HEIGHT))
+                .px_2()
+                .whitespace_nowrap()
+                .flex_shrink_0()
+                .rounded(sp(RADIUS_MD))
+                .cursor_pointer()
+                .when(selected, |this| this.bg(theme.row_selected))
+                .hover(|style| style.bg(theme.row_hover))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.selected = entry_index;
+                    this.confirm_selected(window, cx);
+                }))
+                .child(entry_icon(entry, &theme))
+                .child(
+                    Label::new(expression.clone())
+                        .text_sm()
+                        .text_color(theme.muted)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
+                .child(
+                    Label::new(answer.clone())
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(theme.foreground)
+                        .whitespace_nowrap()
+                        .flex_shrink_0(),
+                )
+                .test_support()
+                .into_any_element();
+        }
         let alias = self
             .core
             .settings
@@ -136,8 +179,8 @@ impl PaletteView {
         if let Some(alias) = alias {
             row = row.child(
                 div()
-                    .px_1p5()
-                    .py_0p5()
+                    .px_2()
+                    .py_1()
                     .rounded(sp(RADIUS_SM))
                     .whitespace_nowrap()
                     .flex_shrink_0()
@@ -157,7 +200,7 @@ impl PaletteView {
                 .whitespace_nowrap()
                 .flex_shrink_0(),
         );
-        row.into_any_element()
+        row.test_support().into_any_element()
     }
 
     pub(super) fn render_action_panel(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -172,10 +215,10 @@ impl PaletteView {
             children.push(
                 h_flex()
                     .items_center()
-                    .gap_1p5()
+                    .gap_2()
                     .px_2()
                     .pt_2()
-                    .pb_1()
+                    .pb_2()
                     .whitespace_nowrap()
                     .flex_shrink_0()
                     .child(color_or_inline_core_icon(
@@ -248,6 +291,7 @@ impl PaletteView {
                         .when(has_children, |this| {
                             this.child(inline_icon(IconName::ChevronRight, theme.muted))
                         })
+                        .test_support()
                         .into_any_element(),
                 );
             }
@@ -255,7 +299,7 @@ impl PaletteView {
         if action_index == 0 {
             children.push(
                 div()
-                    .p_3()
+                    .p_4()
                     .text_sm()
                     .text_color(theme.muted)
                     .child("No matching actions")
@@ -319,14 +363,14 @@ impl PaletteView {
                     .id("action-list")
                     .flex()
                     .flex_col()
-                    .px_1()
-                    .py_1()
-                    .gap_0p5()
+                    .p_1()
+                    .gap_1()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.action_scroll_handle)
-                    .children(children),
+                    .children(children)
+                    .test_support(),
             )
             .child(
                 h_flex()
@@ -345,7 +389,7 @@ impl PaletteView {
             .into_any_element()
     }
 
-    pub(in crate::palette) fn render_modal(&self, modal: ModalState, _cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::palette) fn render_modal(&self, modal: ModalState, cx: &mut Context<Self>) -> AnyElement {
         let theme = PaletteTheme::dark();
         let card = match modal {
             ModalState::HotkeyRecorder {
@@ -372,7 +416,7 @@ impl PaletteView {
                 };
                 v_flex()
                     .gap_3()
-                    .p_5()
+                    .p_4()
                     .w(sp(420.))
                     .rounded(sp(RADIUS_LG))
                     .bg(theme.panel_bg)
@@ -386,7 +430,7 @@ impl PaletteView {
                             .child(panel_icon(CoreIcon::Keyboard, &theme))
                             .child(
                                 Label::new(title)
-                                    .text_base()
+                                    .text_lg()
                                     .font_semibold()
                                     .text_color(theme.foreground)
                                     .flex_1()
@@ -438,7 +482,7 @@ impl PaletteView {
                 let current = self.core.settings.aliases.get(&preference_key).cloned();
                 v_flex()
                     .gap_3()
-                    .p_5()
+                    .p_4()
                     .w(sp(420.))
                     .rounded(sp(RADIUS_LG))
                     .bg(theme.panel_bg)
@@ -452,7 +496,7 @@ impl PaletteView {
                             .child(panel_icon(CoreIcon::Tag, &theme))
                             .child(
                                 Label::new(format!("Set Alias — {title}"))
-                                    .text_base()
+                                    .text_lg()
                                     .font_semibold()
                                     .text_color(theme.foreground)
                                     .flex_1()
@@ -487,7 +531,7 @@ impl PaletteView {
                     .and_then(|item| item.custom_name.clone());
                 v_flex()
                     .gap_3()
-                    .p_5()
+                    .p_4()
                     .w(sp(420.))
                     .rounded(sp(RADIUS_LG))
                     .bg(theme.panel_bg)
@@ -501,7 +545,7 @@ impl PaletteView {
                             .child(panel_icon(CoreIcon::Pencil, &theme))
                             .child(
                                 Label::new(format!("Rename Entry — {title}"))
-                                    .text_base()
+                                    .text_lg()
                                     .font_semibold()
                                     .text_color(theme.foreground)
                                     .flex_1()
@@ -526,6 +570,113 @@ impl PaletteView {
                         Label::new("Esc cancels")
                             .text_xs()
                             .text_color(theme.muted),
+                    )
+            }
+            ModalState::CalculatorHistory { selected } => {
+                let entries = &self.core.calculator_history.entries;
+                let mut rows: Vec<AnyElement> = Vec::new();
+                if self.core.calculator_history.is_empty() {
+                    rows.push(
+                        div()
+                            .p_4()
+                            .text_sm()
+                            .text_color(theme.muted)
+                            .child("No calculations yet")
+                            .into_any_element(),
+                    );
+                } else {
+                    for (index, entry) in entries.iter().enumerate() {
+                        let active = index == selected;
+                        rows.push(
+                            div()
+                                .id(("calc-history-row", index))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_3()
+                                .h(sp(ROW_HEIGHT))
+                                .px_2()
+                                .whitespace_nowrap()
+                                .flex_shrink_0()
+                                .rounded(sp(RADIUS_MD))
+                                .cursor_pointer()
+                                .when(active, |this| this.bg(theme.row_selected))
+                                .hover(|style| style.bg(theme.row_hover))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if let Some(ModalState::CalculatorHistory { selected }) =
+                                        this.modal.as_mut()
+                                    {
+                                        *selected = index;
+                                    }
+                                    this.confirm_calculator_history(window, cx);
+                                }))
+                                .child(
+                                    Label::new(entry.expression.clone())
+                                        .text_sm()
+                                        .text_color(theme.muted)
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate(),
+                                )
+                                .child(
+                                    Label::new(entry.answer.clone())
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(theme.foreground)
+                                        .whitespace_nowrap()
+                                        .flex_shrink_0(),
+                                )
+                                .test_support()
+                                .into_any_element(),
+                        );
+                    }
+                }
+                v_flex()
+                    .gap_3()
+                    .p_4()
+                    .w(sp(560.))
+                    .max_h(sp(460.))
+                    .rounded(sp(RADIUS_LG))
+                    .bg(theme.panel_bg)
+                    .border_1()
+                    .border_color(theme.window_border)
+                    .shadow_lg()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_3()
+                            .child(panel_icon(CoreIcon::Clock, &theme))
+                            .child(
+                                Label::new("Calculator History")
+                                    .text_lg()
+                                    .font_semibold()
+                                    .text_color(theme.foreground)
+                                    .flex_1()
+                                    .min_w_0(),
+                            )
+                            .child(
+                                Label::new(format!("{} entries", entries.len()))
+                                    .text_xs()
+                                    .text_color(theme.muted),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("calc-history-list")
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .children(rows),
+                    )
+                    .child(
+                        Label::new(
+                            "Enter copies · Ctrl+Enter puts answer in search · Delete removes · Ctrl+Shift+X clears · Esc closes",
+                        )
+                        .text_xs()
+                        .text_color(theme.muted),
                     )
             }
         };

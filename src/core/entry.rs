@@ -15,6 +15,7 @@ pub enum EntryKind {
     Command,
     SystemAction,
     QueryResult,
+    Calculator,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -27,7 +28,8 @@ pub struct KindDescriptor {
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 4] = [
+    pub const ALL: [EntryKind; 5] = [
+        EntryKind::Calculator,
         EntryKind::SystemAction,
         EntryKind::Command,
         EntryKind::Application,
@@ -64,6 +66,13 @@ impl EntryKind {
                 can_hide_from_search: false,
                 rank_priority: 4,
             },
+            EntryKind::Calculator => KindDescriptor {
+                label: "Calculator",
+                section_title: "Calculator",
+                open_verb: "Copy Answer",
+                can_hide_from_search: false,
+                rank_priority: 0,
+            },
         }
     }
 }
@@ -74,6 +83,13 @@ pub enum EntryPayload {
     Command { command_id: String },
     SystemAction { action: SystemActionKind },
     QueryResult { action: ActionCommand },
+    Calculator {
+        expression: String,
+        answer: String,
+        raw: String,
+        swap_query: Option<String>,
+        can_chain: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -166,6 +182,6 @@ impl Entry {
     }
 
     pub fn is_query_driven(&self) -> bool {
-        matches!(self.kind, EntryKind::QueryResult)
+        matches!(self.kind, EntryKind::QueryResult | EntryKind::Calculator)
     }
 }

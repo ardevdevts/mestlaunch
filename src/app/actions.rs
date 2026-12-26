@@ -9,6 +9,7 @@ impl AppCore {
         let ctx = FeatureContext {
             settings: &self.settings,
             now,
+            currency: &self.currency,
         };
         let mut actions = Vec::new();
         for feature in &self.features {
@@ -32,6 +33,19 @@ impl AppCore {
                 EntryPayload::QueryResult { action } => (
                     entry.kind.descriptor().open_verb.to_string(),
                     action.clone(),
+                ),
+                EntryPayload::Calculator {
+                    expression,
+                    answer,
+                    raw,
+                    ..
+                } => (
+                    entry.kind.descriptor().open_verb.to_string(),
+                    ActionCommand::CalculatorCopy {
+                        expression: expression.clone(),
+                        answer: answer.clone(),
+                        raw: raw.clone(),
+                    },
                 ),
             };
             let dangerous = match &entry.payload {

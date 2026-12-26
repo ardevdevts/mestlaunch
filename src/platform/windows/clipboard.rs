@@ -23,6 +23,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::core::clipboard::{fingerprint_image, ClipboardPayload};
 
 pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    if super::agent_dry_run("clipboard copy", &format!("{} chars", text.chars().count())) {
+        return Ok(());
+    }
     let wide_text: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let bytes = wide_text.len() * std::mem::size_of::<u16>();
     unsafe {
@@ -310,6 +313,9 @@ fn read_clipboard_image(format: u16) -> Option<ClipboardPayload> {
 }
 
 pub fn read_clipboard(ignore_confidential: bool) -> Result<Option<ClipboardPayload>, String> {
+    if crate::runtime::is_agent() {
+        return Ok(None);
+    }
     open_clipboard_with_retry()?;
     let result = (|| {
         if ignore_confidential && clipboard_is_confidential() {
@@ -430,6 +436,14 @@ fn build_dropfiles(files: &[String]) -> Vec<u8> {
 }
 
 pub fn write_clipboard(payload: &ClipboardPayload) -> Result<(), String> {
+    let detail = match payload {
+        ClipboardPayload::Text { text, .. } => format!("{} chars", text.chars().count()),
+        ClipboardPayload::Image { width, height, .. } => format!("{width}x{height} image"),
+        ClipboardPayload::Files(files) => format!("{} files", files.len()),
+    };
+    if super::agent_dry_run("clipboard write", &detail) {
+        return Ok(());
+    }
     open_clipboard_with_retry()?;
     let result = (|| {
         if unsafe { EmptyClipboard() } == 0 {

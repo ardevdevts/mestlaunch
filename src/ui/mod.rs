@@ -15,6 +15,9 @@ static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 pub const ICON_SIZE: f32 = 24.0;
 pub const INLINE_ICON_SIZE: f32 = 16.0;
 pub const ROW_HEIGHT: f32 = 40.0;
+pub const HEADER_HEIGHT: f32 = 56.0;
+pub const FOOTER_HEIGHT: f32 = 80.0;
+pub const SETTINGS_ROW_HEIGHT: f32 = 56.0;
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 8.0;
 pub const RADIUS_LG: f32 = 12.0;
@@ -227,6 +230,7 @@ pub fn icon_tint(entry: &Entry) -> Hsla {
         EntryKind::Command => rgba(0xFFB454FF).into(),
         EntryKind::SystemAction => rgba(0x9CA3AFFF).into(),
         EntryKind::QueryResult => rgba(0x7FB2FFFF).into(),
+        EntryKind::Calculator => rgba(0x8B9CFFFF).into(),
     }
 }
 

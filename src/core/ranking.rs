@@ -138,6 +138,16 @@ pub fn rank_entries(
             continue;
         }
 
+        if entry.is_query_driven() {
+            ranked.push(RankedEntry {
+                entry: entry.clone(),
+                cell: 0,
+                shape: 0,
+                frecency: 0.0,
+            });
+            continue;
+        }
+
         let alias = settings.aliases.get(&entry.preference_key);
         let Some((cell, shape)) = best_match(entry, &folded_query, alias, &usage) else {
             continue;
@@ -272,6 +282,39 @@ mod tests {
         settings.disabled_entries.insert("app:code".into());
         let entries = vec![entry("app:code", "Visual Studio Code", EntryKind::Application)];
         assert!(rank_entries(&entries, "code", &settings, 0.0).is_empty());
+    }
+
+    #[test]
+    fn query_driven_entries_are_always_included() {
+        let settings = Settings::default();
+        let entries = vec![
+            entry("app:code", "Visual Studio Code", EntryKind::Application),
+            Entry::new(
+                "calc:result",
+                "134",
+                EntryKind::Calculator,
+                Icon::Calculator,
+                EntryPayload::Calculator {
+                    expression: "60 + 74".into(),
+                    answer: "134".into(),
+                    raw: "134".into(),
+                    swap_query: None,
+                    can_chain: true,
+                },
+            ),
+            Entry::new(
+                "web:search",
+                "Search the web for “60 + 74”",
+                EntryKind::QueryResult,
+                Icon::Globe,
+                EntryPayload::QueryResult {
+                    action: crate::core::ActionCommand::WebSearch("60 + 74".into()),
+                },
+            ),
+        ];
+        let ranked = rank_entries(&entries, "60 + 74", &settings, 0.0);
+        assert_eq!(ranked[0].entry.kind, EntryKind::Calculator);
+        assert_eq!(ranked[1].entry.kind, EntryKind::QueryResult);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use super::widgets::{
 impl PaletteView {
     pub(in crate::palette) fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = PaletteTheme::dark();
-        let mut nav = v_flex().px_2().gap_0p5();
+        let mut nav = v_flex().px_2().gap_1();
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = tab == self.settings_tab;
             nav = nav.child(
@@ -34,7 +34,7 @@ impl PaletteView {
                     .id(("settings-tab", index))
                     .relative()
                     .items_center()
-                    .gap_2p5()
+                    .gap_2()
                     .h(sp(36.))
                     .px_3()
                     .rounded(sp(RADIUS_SM))
@@ -82,9 +82,9 @@ impl PaletteView {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_2p5()
+                    .gap_2()
                     .px_4()
-                    .pt_5()
+                    .pt_4()
                     .pb_4()
                     .child(
                         img(Arc::new(Image::from_bytes(
@@ -111,12 +111,12 @@ impl PaletteView {
         v_flex()
             .flex_shrink_0()
             .gap_1()
-            .px_6()
-            .pt_5()
-            .pb_3()
+            .px_4()
+            .pt_4()
+            .pb_2()
             .child(
                 Label::new(tab.title())
-                    .text_xl()
+                    .text_lg()
                     .font_semibold()
                     .text_color(theme.foreground),
             )
@@ -350,7 +350,7 @@ impl PaletteView {
                     .child(panel_icon(CoreIcon::Folder, &theme))
                     .child(
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .flex_1()
                             .min_w_0()
                             .child(
@@ -387,7 +387,7 @@ impl PaletteView {
             )
             .into_any_element();
 
-        let mut inner = v_flex().w_full().max_w(sp(760.)).gap_5();
+        let mut inner = v_flex().w_full().max_w(sp(760.)).gap_3();
         inner = inner.child(settings_section(
             CoreIcon::Rocket,
             "Launcher",
@@ -410,7 +410,7 @@ impl PaletteView {
             inner = inner.child(
                 v_flex()
                     .gap_1()
-                    .p_3()
+                    .p_4()
                     .flex_shrink_0()
                     .rounded(sp(RADIUS_MD))
                     .bg(theme.danger_soft)
@@ -452,7 +452,7 @@ impl PaletteView {
             .id("settings-general")
             .flex_1()
             .min_h_0()
-            .px_6()
+            .px_4()
             .pb_6()
             .overflow_y_scroll()
             .child(inner)
@@ -510,7 +510,7 @@ impl PaletteView {
         let inner = v_flex()
             .w_full()
             .max_w(sp(760.))
-            .gap_5()
+            .gap_3()
             .child(
                 v_flex()
                     .items_center()
@@ -526,7 +526,7 @@ impl PaletteView {
                     )
                     .child(
                         Label::new("Mestlauch")
-                            .text_xl()
+                            .text_lg()
                             .font_semibold()
                             .text_color(theme.foreground),
                     )
@@ -572,7 +572,7 @@ impl PaletteView {
             .id("settings-about")
             .flex_1()
             .min_h_0()
-            .px_6()
+            .px_4()
             .pb_6()
             .overflow_y_scroll()
             .child(inner)
@@ -591,7 +591,7 @@ impl PaletteView {
             hints = hints.child(
                 h_flex()
                     .items_center()
-                    .gap_1p5()
+                    .gap_2()
                     .child(Label::new("Open").text_xs().text_color(theme.muted))
                     .child(kbd_chip("Enter", &theme)),
             );
@@ -599,14 +599,14 @@ impl PaletteView {
         hints = hints.child(
             h_flex()
                 .items_center()
-                .gap_1p5()
+                .gap_2()
                 .child(Label::new("Close").text_xs().text_color(theme.muted))
                 .child(kbd_chip("Esc", &theme)),
         );
         h_flex()
             .flex_shrink_0()
             .h(sp(36.))
-            .px_6()
+            .px_4()
             .items_center()
             .justify_between()
             .border_t_1()

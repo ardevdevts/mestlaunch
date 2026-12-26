@@ -36,6 +36,31 @@ impl BackgroundMaterial {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum DecimalSeparator {
+    #[default]
+    System,
+    Dot,
+    Comma,
+}
+
+impl DecimalSeparator {
+    pub const ALL: [DecimalSeparator; 3] = [
+        DecimalSeparator::System,
+        DecimalSeparator::Dot,
+        DecimalSeparator::Comma,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DecimalSeparator::System => "System",
+            DecimalSeparator::Dot => ".",
+            DecimalSeparator::Comma => ",",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClipboardPrimaryAction {
     #[default]
     Paste,
@@ -102,6 +127,8 @@ pub struct Settings {
     pub clipboard_primary_action: ClipboardPrimaryAction,
     #[serde(default)]
     pub cleared_hotkeys: HashSet<String>,
+    #[serde(default)]
+    pub calculator_decimal_separator: DecimalSeparator,
 }
 
 fn default_launcher_hotkey() -> Hotkey {
@@ -161,6 +188,7 @@ impl Default for Settings {
             clipboard_prefer_plain_text: false,
             clipboard_primary_action: ClipboardPrimaryAction::default(),
             cleared_hotkeys: HashSet::new(),
+            calculator_decimal_separator: DecimalSeparator::default(),
         }
     }
 }

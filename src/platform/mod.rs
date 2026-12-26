@@ -22,6 +22,12 @@ mod fallback {
 
     pub fn init_process() {}
 
+    pub struct InstanceLock;
+
+    pub fn acquire_instance_lock() -> Result<InstanceLock, String> {
+        Ok(InstanceLock)
+    }
+
     pub fn apply_window_effects(
         _hwnd: isize,
         _material: crate::core::settings::BackgroundMaterial,
@@ -84,6 +90,14 @@ mod fallback {
             utc_datetime_parts(timestamp),
             utc_datetime_parts(crate::app::now_secs()),
         )
+    }
+
+    pub fn http_get(_url: &str) -> Result<String, String> {
+        Err("network requests are only implemented on Windows".to_string())
+    }
+
+    pub fn locale_number_format() -> (char, char) {
+        ('.', ',')
     }
 
     pub struct ClipboardWatcher;

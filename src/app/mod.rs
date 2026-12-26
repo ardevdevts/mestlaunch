@@ -1,3 +1,4 @@
+use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::clipboard::{ClipboardItem, ClipboardKind, ClipboardStore};
@@ -6,9 +7,10 @@ use crate::core::hotkey::{find_conflict, Hotkey, HotkeyBinding, HotkeyTarget};
 use crate::core::ranking::{group_sections, rank_entries, Section};
 use crate::core::settings::Settings;
 use crate::core::{
-    Command, CommandView, Entry, EntryKind, EntryPayload, Feature, FeatureContext,
+    Command, CommandView, CurrencyRates, Entry, EntryKind, EntryPayload, Feature, FeatureContext,
 };
 use crate::features;
+use crate::features::calculator::history::CalculatorHistory;
 use crate::storage;
 
 mod actions;
@@ -35,12 +37,16 @@ pub enum Effect {
     RefreshEntries,
     RefreshClipboard,
     PasteIntoPrevious,
+    SetQuery(String),
+    OpenCalculatorHistory,
 }
 
 pub struct AppCore {
     pub settings: Settings,
     pub features: Vec<Box<dyn Feature>>,
     pub clipboard: ClipboardStore,
+    pub currency: Arc<RwLock<CurrencyRates>>,
+    pub calculator_history: CalculatorHistory,
 }
 
 impl AppCore {
@@ -72,15 +78,60 @@ impl AppCore {
             cleanup_clipboard_files(item);
             clipboard.remove(&item.id);
         }
+        let mut rates = CurrencyRates::fallback();
+        if let Some(cached) = storage::load_currency_rates() {
+            rates.merge(&cached);
+        }
+        let currency = Arc::new(RwLock::new(rates));
+        if !crate::runtime::is_agent() {
+            spawn_currency_refresh(currency.clone());
+        }
+        let mut calculator_history = storage::load_calculator_history();
+        calculator_history.prune(now_secs());
         let core = Self {
             settings,
             features: features::builtin_features(),
             clipboard,
+            currency,
+            calculator_history,
         };
         if !removed.is_empty() || !missing.is_empty() {
             core.save_clipboard();
         }
         core
+    }
+
+    pub fn refresh_currency_rates(&self) {
+        if crate::runtime::is_agent() {
+            return;
+        }
+        spawn_currency_refresh(self.currency.clone());
+    }
+
+    pub fn record_calculation(&mut self, expression: &str, answer: &str, raw: &str) {
+        self.calculator_history
+            .record(expression, answer, raw, now_secs());
+        if let Err(error) = storage::save_calculator_history(&self.calculator_history) {
+            eprintln!("mestlauch: failed to save calculator history: {error}");
+        }
+    }
+
+    pub fn remove_calculator_history(&mut self, index: usize) -> bool {
+        if self.calculator_history.remove(index) {
+            if let Err(error) = storage::save_calculator_history(&self.calculator_history) {
+                eprintln!("mestlauch: failed to save calculator history: {error}");
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn clear_calculator_history(&mut self) {
+        self.calculator_history.clear();
+        if let Err(error) = storage::save_calculator_history(&self.calculator_history) {
+            eprintln!("mestlauch: failed to save calculator history: {error}");
+        }
     }
 
     pub fn bindings(&self) -> Vec<HotkeyBinding> {
@@ -123,6 +174,7 @@ impl AppCore {
         let ctx = FeatureContext {
             settings: &self.settings,
             now: now_secs(),
+            currency: &self.currency,
         };
         let mut entries = Vec::new();
         for command in self.all_commands() {
@@ -226,4 +278,32 @@ impl Default for AppCore {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn spawn_currency_refresh(currency: Arc<RwLock<CurrencyRates>>) {
+    std::thread::spawn(move || {
+        let mut updated = CurrencyRates::default();
+        let mut any = false;
+        if let Ok(json) = crate::platform::http_get("https://open.er-api.com/v6/latest/USD") {
+            if updated.apply_open_er_api_json(&json).is_ok() {
+                any = true;
+            }
+        }
+        if let Ok(json) = crate::platform::http_get(
+            "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,ripple,cardano,dogecoin,litecoin,bitcoin-cash,polkadot,avalanche-2,chainlink,tether,usd-coin&vs_currencies=usd",
+        ) {
+            if updated.apply_coingecko_json(&json).is_ok() {
+                any = true;
+            }
+        }
+        if !any {
+            return;
+        }
+        let snapshot = {
+            let mut guard = currency.write().unwrap_or_else(|error| error.into_inner());
+            guard.merge(&updated);
+            guard.clone()
+        };
+        let _ = crate::storage::save_currency_rates(&snapshot);
+    });
 }

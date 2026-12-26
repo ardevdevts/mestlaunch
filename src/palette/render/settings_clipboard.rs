@@ -7,7 +7,7 @@ use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::*;
 
 use crate::core::Icon as CoreIcon;
-use crate::ui::{PaletteTheme, sp};
+use crate::ui::{PaletteTheme, ROW_HEIGHT, sp};
 
 use super::super::PaletteView;
 use super::super::settings_controls::{settings_select, SettingsSelects};
@@ -160,7 +160,7 @@ impl PaletteView {
                         .gap_3()
                         .px_4()
                         .py_2()
-                        .min_h(sp(40.))
+                        .min_h(sp(ROW_HEIGHT))
                         .child(
                             Label::new(app.clone())
                                 .text_sm()
@@ -184,7 +184,7 @@ impl PaletteView {
         let history_row = settings_row(&theme)
             .child(
                 v_flex()
-                    .gap_0p5()
+                    .gap_1()
                     .flex_1()
                     .min_w_0()
                     .child(
@@ -245,7 +245,7 @@ impl PaletteView {
         let inner = v_flex()
             .w_full()
             .max_w(sp(760.))
-            .gap_5()
+            .gap_3()
             .child(settings_section(
                 CoreIcon::Clipboard,
                 "Clipboard History",
@@ -269,7 +269,7 @@ impl PaletteView {
             .id("settings-clipboard")
             .flex_1()
             .min_h_0()
-            .px_6()
+            .px_4()
             .pb_6()
             .overflow_y_scroll()
             .child(inner)

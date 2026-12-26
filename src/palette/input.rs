@@ -43,6 +43,9 @@ impl PaletteView {
                 },
             ));
             subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+                if crate::runtime::is_agent() {
+                    return;
+                }
                 if window.is_window_active() {
                     this.has_been_active = true;
                 } else if this.visible && this.has_been_active {
@@ -73,6 +76,7 @@ impl PaletteView {
                 }
                 let ctrl = modifiers.control && !modifiers.alt && !modifiers.platform;
                 let shift = modifiers.shift;
+                let ctrl_alt = modifiers.control && modifiers.alt && !modifiers.platform;
                 let mut handled = false;
                 let _ = palette.update(cx, |view, cx| {
                     view.key_intercepted = false;
@@ -207,9 +211,21 @@ impl PaletteView {
                                 view.move_selection(1, cx);
                                 handled = true;
                             }
+                            "enter" if ctrl && shift => {
+                                handled = view.calculator_copy_calculation(window, cx);
+                            }
+                            "enter" if ctrl && !shift => {
+                                handled = view.calculator_put_in_search(window, cx);
+                            }
                             "enter" if !modifiers.modified() => {
                                 view.confirm_selected(window, cx);
                                 handled = true;
+                            }
+                            "c" if ctrl_alt && shift => {
+                                handled = view.calculator_copy_calculation(window, cx);
+                            }
+                            "c" if ctrl_alt && !shift => {
+                                handled = view.calculator_copy_unformatted(window, cx);
                             }
                             "k" if ctrl && !shift => {
                                 view.open_action_panel(window, cx);
@@ -385,6 +401,47 @@ impl PaletteView {
                 }
                 return;
             }
+            ModalState::CalculatorHistory { .. } => {
+                match key {
+                    "escape" => {
+                        self.close_calculator_history(window, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    "up" => {
+                        self.move_calculator_history_selection(-1, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    "down" => {
+                        self.move_calculator_history_selection(1, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    "enter" if modifiers.control && !modifiers.shift => {
+                        self.put_calculator_history_in_search(window, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    "enter" if !modifiers.modified() => {
+                        self.confirm_calculator_history(window, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    "delete" | "backspace" => {
+                        self.delete_calculator_history_entry(window, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    "x" if modifiers.control && modifiers.shift => {
+                        self.clear_calculator_history(window, cx);
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    _ => {}
+                }
+                return;
+            }
         }
     }
 
@@ -396,6 +453,7 @@ impl PaletteView {
     ) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
+        eprintln!("DBG settings key={} mods={:?}", key, modifiers);
 
         if self.modal.is_some() {
             self.handle_modal_key(event, window, cx);
@@ -527,10 +585,34 @@ impl PaletteView {
                 cx.stop_propagation();
                 window.prevent_default();
             }
+            "enter" if modifiers.control && modifiers.shift => {
+                if self.calculator_copy_calculation(window, cx) {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }
+            "enter" if modifiers.control && !modifiers.alt && !modifiers.shift => {
+                if self.calculator_put_in_search(window, cx) {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }
             "enter" if !modifiers.modified() => {
                 self.confirm_selected(window, cx);
                 cx.stop_propagation();
                 window.prevent_default();
+            }
+            "c" if modifiers.control && modifiers.alt && modifiers.shift => {
+                if self.calculator_copy_calculation(window, cx) {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }
+            "c" if modifiers.control && modifiers.alt && !modifiers.shift => {
+                if self.calculator_copy_unformatted(window, cx) {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
             }
             "k" if modifiers.control => {
                 self.open_action_panel(window, cx);

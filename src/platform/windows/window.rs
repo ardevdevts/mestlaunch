@@ -31,6 +31,9 @@ pub fn window_hwnd(window: &gpui_kit::Window) -> Option<isize> {
 }
 
 pub fn show_window(hwnd: isize) {
+    if crate::runtime::is_agent() {
+        return;
+    }
     unsafe {
         ShowWindow(hwnd as HWND, SW_SHOW);
         ShowWindow(hwnd as HWND, SW_RESTORE);
@@ -178,6 +181,9 @@ pub fn foreground_app_name() -> Option<String> {
 }
 
 pub fn paste_to_window(hwnd: isize) -> Result<(), String> {
+    if super::agent_dry_run("paste to window", &format!("hwnd={hwnd}")) {
+        return Ok(());
+    }
     if hwnd != 0 {
         unsafe {
             SetForegroundWindow(hwnd as HWND);

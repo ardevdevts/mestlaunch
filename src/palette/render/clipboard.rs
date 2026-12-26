@@ -14,7 +14,7 @@ use crate::core::clipboard::{
 };
 use crate::core::Icon as CoreIcon;
 use crate::platform;
-use crate::ui::{PaletteTheme, RADIUS_MD, RADIUS_SM, sp};
+use crate::ui::{PaletteTheme, HEADER_HEIGHT, RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp};
 
 use super::super::{ClipboardRow, PaletteView};
 use super::widgets::{
@@ -27,8 +27,8 @@ impl PaletteView {
         h_flex()
             .items_center()
             .gap_2()
-            .h(sp(52.))
-            .px_3()
+            .h(sp(HEADER_HEIGHT))
+            .px_4()
             .flex_shrink_0()
             .border_b_1()
             .border_color(theme.window_border)
@@ -47,7 +47,8 @@ impl PaletteView {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_clipboard_view(window, cx);
                     }))
-                    .child(inline_icon(IconName::ChevronLeft, theme.muted)),
+                    .child(inline_icon(IconName::ChevronLeft, theme.muted))
+                    .test_support(),
             )
             .child(
                 Input::new(&self.search_input)
@@ -63,7 +64,7 @@ impl PaletteView {
                     .gap_2()
                     .w(sp(150.))
                     .px_3()
-                    .py_1p5()
+                    .py_2()
                     .rounded(sp(RADIUS_MD))
                     .flex_shrink_0()
                     .cursor_pointer()
@@ -83,7 +84,8 @@ impl PaletteView {
                             .text_sm()
                             .text_color(theme.foreground),
                     )
-                    .child(inline_icon(IconName::ChevronDown, theme.muted)),
+                    .child(inline_icon(IconName::ChevronDown, theme.muted))
+                    .test_support(),
             )
             .into_any_element()
     }
@@ -101,7 +103,7 @@ impl PaletteView {
                     .justify_between()
                     .gap_2()
                     .px_2()
-                    .py_1p5()
+                    .py_2()
                     .rounded(sp(RADIUS_SM))
                     .cursor_pointer()
                     .whitespace_nowrap()
@@ -118,6 +120,7 @@ impl PaletteView {
                     .when(active, |this| {
                         this.child(inline_icon(IconName::Check, theme.accent))
                     })
+                    .test_support()
                     .into_any_element(),
             );
         }
@@ -144,18 +147,19 @@ impl PaletteView {
                 v_flex()
                     .id("clipboard-filter-dropdown")
                     .absolute()
-                    .top(sp(56.))
-                    .right(sp(12.))
+                    .top(sp(HEADER_HEIGHT))
+                    .right(sp(16.))
                     .w(sp(150.))
                     .p_1()
-                    .gap_0p5()
+                    .gap_1()
                     .rounded(sp(RADIUS_MD))
                     .bg(theme.panel_bg)
                     .border_1()
                     .border_color(theme.window_border)
                     .shadow_lg()
                     .occlude()
-                    .children(items),
+                    .children(items)
+                    .test_support(),
             )
             .into_any_element()
     }
@@ -220,11 +224,11 @@ impl PaletteView {
                         div()
                             .px_2()
                             .pt_3()
-                            .pb_1p5()
+                            .pb_2()
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .text_xs()
-                            .font_medium()
+                            .font_semibold()
                             .text_color(theme.muted)
                             .child(*title)
                             .into_any_element(),
@@ -241,7 +245,7 @@ impl PaletteView {
                             .id(("clipboard-row", index))
                             .items_center()
                             .gap_2()
-                            .h(sp(40.))
+                            .h(sp(ROW_HEIGHT))
                             .px_2()
                             .whitespace_nowrap()
                             .flex_shrink_0()
@@ -274,6 +278,7 @@ impl PaletteView {
                                             .truncate(),
                                     ),
                             )
+                            .test_support()
                             .into_any_element(),
                     );
                 }
@@ -290,12 +295,13 @@ impl PaletteView {
             .px_2()
             .pt_2()
             .pb_2()
-            .gap_0p5()
+            .gap_1()
             .overflow_y_scroll()
             .border_r_1()
             .border_color(theme.window_border)
             .track_scroll(&self.clipboard_scroll_handle)
             .children(rows)
+            .test_support()
             .into_any_element()
     }
 
@@ -355,28 +361,28 @@ impl PaletteView {
             .child(
                 v_flex()
                     .flex_shrink_0()
-                    .gap_1p5()
+                    .gap_2()
                     .px_4()
                     .pt_3()
                     .pb_2()
                     .child(
                         Label::new("Information")
                             .text_xs()
-                            .font_medium()
+                            .font_semibold()
                             .text_color(theme.muted),
                     )
                     .child(clipboard_info_row(
                         "Application",
                         h_flex()
                             .items_center()
-                            .gap_1p5()
+                            .gap_2()
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .size(sp(16.))
-                                    .rounded(sp(4.))
+                                    .rounded(sp(RADIUS_SM))
                                     .bg(theme.tile_bg)
                                     .child(
                                         Icon::new(IconName::AppWindow)
@@ -431,7 +437,7 @@ impl PaletteView {
                     .justify_end()
                     .px_4()
                     .pb_4()
-                    .pt_1()
+                    .pt_2()
                     .child(
                         h_flex()
                             .id("clipboard-primary-split")
@@ -445,7 +451,7 @@ impl PaletteView {
                                 div()
                                     .id("clipboard-primary-action")
                                     .px_3()
-                                    .py_1p5()
+                                    .py_2()
                                     .cursor_pointer()
                                     .whitespace_nowrap()
                                     .hover(|style| style.bg(theme.row_hover))
@@ -456,7 +462,8 @@ impl PaletteView {
                                         Label::new(primary_label)
                                             .text_sm()
                                             .text_color(theme.foreground),
-                                    ),
+                                    )
+                                    .test_support(),
                             )
                             .child(div().w(sp(1.)).h(sp(20.)).bg(theme.window_border))
                             .child(
@@ -466,13 +473,14 @@ impl PaletteView {
                                     .items_center()
                                     .justify_center()
                                     .px_2()
-                                    .py_1p5()
+                                    .py_2()
                                     .cursor_pointer()
                                     .hover(|style| style.bg(theme.row_hover))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_clipboard_action_panel(window, cx);
                                     }))
-                                    .child(inline_icon(IconName::ChevronRight, theme.muted)),
+                                    .child(inline_icon(IconName::ChevronRight, theme.muted))
+                                    .test_support(),
                             ),
                     ),
             )
@@ -523,7 +531,7 @@ impl PaletteView {
                         .rounded_full()
                         .bg(rgba((rgb << 8) | 0xFF))
                         .border_2()
-                        .border_color(rgba(0xFFFFFF26)),
+                        .border_color(theme.window_border),
                 )
                 .child(
                     Label::new(color_hex(rgb))
@@ -606,13 +614,13 @@ impl PaletteView {
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .py_1p5()
+                    .py_2()
                     .rounded(sp(RADIUS_SM))
                     .bg(theme.tile_bg)
                     .child(panel_icon(CoreIcon::FileText, &theme))
                     .child(
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .flex_1()
                             .min_w_0()
                             .child(

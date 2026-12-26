@@ -37,6 +37,53 @@ Normal app chrome stays monochrome and continues to use the bundled Lucide `Icon
 - Adding a new color icon requires the SVG asset, a `ColorIcon` variant, its `svg()` arm, and a `color_icon_for` mapping when it represents a core `Icon`.
 - `cargo test` includes `ui::color_icons::tests::every_color_icon_renders_with_multiple_colors`, which rasterizes every color icon and asserts it renders with more than two opaque colors.
 
+## Design tokens
+
+Keep the UI on a small, fixed token set instead of introducing one-off values.
+
+### Corner radii
+
+- `RADIUS_SM` (`6`) — chips, icon tiles, small rows, sidebar nav items, and compact controls.
+- `RADIUS_MD` (`8`) — cards, list rows, search boxes, dropdowns, and preview surfaces.
+- `RADIUS_LG` (`12`) — floating panels, action panel, and modals.
+- `rounded_full()` — only for genuinely circular or pill-shaped elements (color swatches, round icon buttons, footer pill, toast).
+
+Do not use raw `sp(...)` radii or additional radius values.
+
+### Text sizes
+
+- `text_xs()` — captions, metadata, section headers, chips, and keyboard hints.
+- `text_sm()` — body text, row titles, labels, descriptions, and controls.
+- `text_lg()` — page titles, modal titles, hero titles, and large display values.
+
+Do not use `text_base()`, `text_xl()`, or larger sizes in the UI.
+
+### Font weights
+
+- `font_medium()` — sidebar navigation items and lightweight labels.
+- `font_semibold()` — section headers, titles, emphasis, and display values.
+
+### Icons and row heights
+
+- `ICON_SIZE` (`24`) — panel icons, entry icons, and action icons.
+- `INLINE_ICON_SIZE` (`16`) — inline icons, section header icons, and chrome.
+- `10` logical pixels — micro icon inside a `16`-pixel tile.
+- `ROW_HEIGHT` (`40`) — launcher result rows, action rows, clipboard rows, and settings list rows.
+- `SETTINGS_ROW_HEIGHT` (`56`) — settings form rows.
+- `HEADER_HEIGHT` (`56`) — launcher and clipboard headers.
+- `FOOTER_HEIGHT` (`80`) — launcher footer and the results list's bottom scroll clearance.
+
+### Spacing
+
+Use the shared spacing steps rather than arbitrary values:
+
+- Gaps: `gap_1` (`4`), `gap_2` (`8`), `gap_3` (`12`).
+- Horizontal padding: `px_2` (`8`), `px_3` (`12`), `px_4` (`16`).
+- Vertical padding: `py_1` (`4`), `py_2` (`8`), `py_3` (`12`).
+- Top padding: `pt_2` (`8`), `pt_3` (`12`), `pt_4` (`16`).
+- Bottom padding: `pb_2` (`8`), `pb_4` (`16`), `pb_6` (`24`).
+- Overall padding: `p_1` (`4`), `p_4` (`16`).
+
 ## Settings window
 
 The settings window is a Windows 11-style settings surface, not a launcher panel with tabs. It opens at `900x680` logical pixels (minimum `720x520`), is resizable, and uses the same Mica/Acrylic backdrop and `PaletteTheme::dark()` palette as the launcher.
@@ -44,15 +91,15 @@ The settings window is a Windows 11-style settings surface, not a launcher panel
 ### Layout
 
 - **Sidebar** — fixed `220` logical pixels (`sp(220.0)`), `theme.panel_bg` background, right border in `theme.window_border`. The top shows the app icon and a `Settings` heading. Navigation items use the section's color icon, `SettingsTab::nav_title()` (for example `Shortcuts` while the page title remains `Commands & Shortcuts`), a `36`-pixel row height, `theme.row_selected` when active, `theme.row_hover` on hover, and a `3`-pixel `theme.accent` bar on the left edge of the active item.
-- **Page header** — `SettingsTab::title()` in `text_xl` semibold with `SettingsTab::description()` below in `text_sm` muted. The header is fixed above the scrolling body.
-- **Body** — scrollable, `px_6` horizontal padding, content capped at `760` logical pixels wide. Sections are separated by `gap_5`.
+- **Page header** — `SettingsTab::title()` in `text_lg` semibold with `SettingsTab::description()` below in `text_sm` muted. The header is fixed above the scrolling body.
+- **Body** — scrollable, `px_4` horizontal padding, content capped at `760` logical pixels wide. Sections are separated by `gap_3`.
 - **Footer** — slim `36`-pixel status bar with a top border. The left side reads `Changes are saved automatically` in `theme.subtle`; the right side shows keyboard hints (`Open` + `Enter` on list tabs, `Close` + `Esc` everywhere). Do not use the launcher's floating gradient pill in the settings window.
 
 ### Sections and cards
 
 - Use `settings_section(icon, title, card, theme)` for each section: a color icon + semibold heading above the card.
 - Use `settings_card_rows(rows, theme)` to build a card. Cards use `theme.tile_bg`, a `1`-pixel `theme.window_border`, `RADIUS_MD`, and `overflow_hidden`. Rows are separated by `settings_divider` (`1`-pixel `theme.window_border`, `mx_4`).
-- Use `settings_row(theme)` for a standard row: `px_4`, `py_3`, `min_h(sp(56.0))`, `gap_4`, label/description on the left and the control on the right.
+- Use `settings_row(theme)` for a standard row: `px_4`, `py_3`, `min_h(sp(SETTINGS_ROW_HEIGHT))`, `gap_3`, label/description on the left and the control on the right.
 - Use `settings_row_text(title, description, theme)` for the left column and `settings_row_item(title, description, control, theme)` for simple label/description/control rows.
 - Rows with an icon (launcher hotkey, search visibility, settings file) place `panel_icon` before the text block. Keep the control `flex_shrink_0` so long descriptions truncate or wrap instead of squeezing the control.
 

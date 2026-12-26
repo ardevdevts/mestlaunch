@@ -120,6 +120,228 @@ impl PaletteView {
         }
     }
 
+    pub(super) fn set_search_query(
+        &mut self,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.query = value.clone();
+        self.search_input.update(cx, |state, cx| {
+            state.set_value(value, window, cx);
+            state.focus(window, cx);
+        });
+        self.selected = 0;
+        self.action_panel = None;
+        self.refresh_results();
+        cx.notify();
+    }
+
+    pub(super) fn open_calculator_history(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.action_panel = None;
+        self.modal = Some(ModalState::CalculatorHistory { selected: 0 });
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_calculator_history(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.modal = None;
+        self.focus_search(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn move_calculator_history_selection(
+        &mut self,
+        delta: isize,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.core.calculator_history.entries.len();
+        let Some(ModalState::CalculatorHistory { selected }) = self.modal.as_mut() else {
+            return;
+        };
+        if count == 0 {
+            *selected = 0;
+        } else {
+            *selected = (*selected as isize + delta).clamp(0, count as isize - 1) as usize;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn confirm_calculator_history(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ModalState::CalculatorHistory { selected }) = self.modal.clone() else {
+            return;
+        };
+        let Some(entry) = self.core.calculator_history.entries.get(selected).cloned() else {
+            return;
+        };
+        self.modal = None;
+        let now = now_secs();
+        let effects = self.core.execute(
+            &ActionCommand::CalculatorCopy {
+                expression: entry.expression,
+                answer: entry.answer,
+                raw: entry.raw,
+            },
+            &self.query,
+            now,
+        );
+        self.apply_effects(effects, window, cx);
+        self.focus_search(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn put_calculator_history_in_search(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ModalState::CalculatorHistory { selected }) = self.modal.clone() else {
+            return;
+        };
+        let Some(entry) = self.core.calculator_history.entries.get(selected).cloned() else {
+            return;
+        };
+        self.modal = None;
+        let now = now_secs();
+        let effects = self.core.execute(
+            &ActionCommand::CalculatorPutInSearch {
+                expression: entry.expression,
+                answer: entry.answer,
+                raw: entry.raw,
+            },
+            &self.query,
+            now,
+        );
+        self.apply_effects(effects, window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn clear_calculator_history(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.clear_calculator_history();
+        if let Some(ModalState::CalculatorHistory { selected }) = self.modal.as_mut() {
+            *selected = 0;
+        }
+        self.show_toast("History cleared".to_string(), window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn delete_calculator_history_entry(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ModalState::CalculatorHistory { selected }) = self.modal.clone() else {
+            return;
+        };
+        if self.core.remove_calculator_history(selected) {
+            let count = self.core.calculator_history.entries.len();
+            if let Some(ModalState::CalculatorHistory { selected }) = self.modal.as_mut() {
+                if count == 0 {
+                    *selected = 0;
+                } else if *selected >= count {
+                    *selected = count - 1;
+                }
+            }
+            self.show_toast("Removed from history".to_string(), window, cx);
+        }
+        cx.notify();
+    }
+
+    fn selected_calculator(
+        &self,
+    ) -> Option<(String, String, String, Option<String>, bool)> {
+        let entry = self.flat_entries.get(self.selected)?.entry.clone();
+        match entry.payload {
+            EntryPayload::Calculator {
+                expression,
+                answer,
+                raw,
+                swap_query,
+                can_chain,
+            } => Some((expression, answer, raw, swap_query, can_chain)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn calculator_put_in_search(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((expression, answer, raw, _, can_chain)) = self.selected_calculator() else {
+            return false;
+        };
+        if !can_chain {
+            return false;
+        }
+        self.execute_action(
+            ActionCommand::CalculatorPutInSearch {
+                expression,
+                answer,
+                raw,
+            },
+            window,
+            cx,
+        );
+        true
+    }
+
+    pub(super) fn calculator_copy_calculation(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((expression, answer, raw, _, _)) = self.selected_calculator() else {
+            return false;
+        };
+        self.execute_action(
+            ActionCommand::CalculatorCopyCalculation {
+                expression,
+                answer,
+                raw,
+            },
+            window,
+            cx,
+        );
+        true
+    }
+
+    pub(super) fn calculator_copy_unformatted(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((expression, answer, raw, _, _)) = self.selected_calculator() else {
+            return false;
+        };
+        self.execute_action(
+            ActionCommand::CalculatorCopyUnformatted {
+                expression,
+                answer,
+                raw,
+            },
+            window,
+            cx,
+        );
+        true
+    }
+
     pub(super) fn confirm_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self
             .flat_entries
@@ -302,6 +524,9 @@ impl PaletteView {
                     title,
                 });
                 cx.notify();
+            }
+            ActionCommand::CalculatorShowHistory => {
+                self.open_calculator_history(window, cx);
             }
             ActionCommand::ClipboardRename { id, name } if name.is_empty() => {
                 self.action_panel = None;

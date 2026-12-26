@@ -76,6 +76,9 @@ enum ModalState {
         id: String,
         title: String,
     },
+    CalculatorHistory {
+        selected: usize,
+    },
 }
 
 pub struct PaletteView {
@@ -156,21 +159,32 @@ impl PaletteView {
             InputState::new(window, cx).placeholder("App name, e.g. KeePassXC")
         });
         let focus_handle = cx.focus_handle();
+        let agent = crate::runtime::is_agent();
         let (hotkey_tx, hotkey_rx) = async_channel::unbounded::<u32>();
         let (clipboard_tx, clipboard_rx) = async_channel::unbounded::<()>();
-        let clipboard_watcher = match platform::ClipboardWatcher::start(clipboard_tx) {
-            Ok(watcher) => Some(watcher),
-            Err(error) => {
-                eprintln!("mestlauch: clipboard watcher unavailable: {error}");
-                None
+        let clipboard_watcher = if agent {
+            drop(clipboard_tx);
+            None
+        } else {
+            match platform::ClipboardWatcher::start(clipboard_tx) {
+                Ok(watcher) => Some(watcher),
+                Err(error) => {
+                    eprintln!("mestlauch: clipboard watcher unavailable: {error}");
+                    None
+                }
             }
         };
         let (tray_tx, tray_rx) = async_channel::unbounded::<platform::TrayEvent>();
-        let tray = match platform::TrayIcon::start(tray_tx) {
-            Ok(tray) => Some(tray),
-            Err(error) => {
-                eprintln!("mestlauch: system tray unavailable: {error}");
-                None
+        let tray = if agent {
+            drop(tray_tx);
+            None
+        } else {
+            match platform::TrayIcon::start(tray_tx) {
+                Ok(tray) => Some(tray),
+                Err(error) => {
+                    eprintln!("mestlauch: system tray unavailable: {error}");
+                    None
+                }
             }
         };
         let hwnd = platform::window_hwnd(window);
@@ -246,7 +260,9 @@ impl PaletteView {
         view.install_subscriptions(window, cx);
         view.refresh_results();
         view.refresh_settings_entries();
-        view.reload_hotkeys(cx);
+        if !agent {
+            view.reload_hotkeys(cx);
+        }
         let font_family = view.core.settings.font_family.clone();
         view.font_family_input
             .update(cx, |state, cx| state.set_value(font_family, window, cx));
@@ -256,12 +272,44 @@ impl PaletteView {
 
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(event_id) = hotkey_rx.recv().await {
-                let _ = this.update_in(cx, |view, window, cx| {
+                eprintln!("DBG hotkey task got {event_id}");
+                let result = this.update_in(cx, |view, window, cx| {
                     view.on_hotkey_event(event_id, window, cx);
                 });
+                eprintln!("DBG hotkey task update_in ok={}", result.is_ok());
             }
         })
         .detach();
+
+        if agent {
+            let tx = view.hotkey_tx.clone();
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                let _ = this.update_in(cx, |view, window, cx| {
+                    view.hotkey_targets.insert(0, HotkeyTarget::ToggleLauncher);
+                    view.show(window, cx);
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                let _ = this.update_in(cx, |view, window, cx| {
+                    view.open_settings_window(SettingsTab::General, window, cx);
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                eprintln!("DBG agent trigger send hotkey 0");
+                let _ = tx.try_send(0);
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                eprintln!("DBG agent trigger send hotkey 0 again");
+                let _ = tx.try_send(0);
+            })
+            .detach();
+        }
 
         cx.spawn_in(window, async move |this, cx| {
             while clipboard_rx.recv().await.is_ok() {
@@ -285,7 +333,9 @@ impl PaletteView {
         })
         .detach();
 
-        view.capture_clipboard_now(window, cx);
+        if !agent {
+            view.capture_clipboard_now(window, cx);
+        }
         view
     }
 
@@ -425,11 +475,28 @@ fn suggestion_priority(kind: EntryKind) -> u8 {
         EntryKind::Command => 1,
         EntryKind::SystemAction => 2,
         EntryKind::QueryResult => 3,
+        EntryKind::Calculator => 4,
     }
 }
 
 pub fn open_palette(cx: &mut App) {
+    let agent = crate::runtime::is_agent();
+    if agent {
+        eprintln!(
+            "mestlauch[agent]: profile {} (hotkeys, tray, clipboard capture, focus and platform effects disabled)",
+            crate::runtime::profile_label()
+        );
+    }
     Theme::change(ThemeMode::Dark, None, cx);
+    Theme::update(cx, |theme| {
+        theme.background = transparent_black();
+    });
+    // Theme::change resets the base theme, so the caret policy has to be set
+    // after it. Blinking spawns a timer task that re-enters the App borrow
+    // during input dispatch (gpui-base 1.1.0 blink_cursor) and panics the
+    // process, which takes the global launcher hotkey down with it.
+    gpui_kit::base::Theme::global_mut(cx).cursor_blink =
+        gpui_kit::base::input::CursorBlink::steady();
     let settings = crate::storage::load_settings();
     set_ui_scale(settings.ui_scale);
     let opacity = if settings.background_material == BackgroundMaterial::None {
@@ -466,8 +533,8 @@ pub fn open_palette(cx: &mut App) {
         },
         is_resizable: false,
         is_minimizable: false,
-        focus: true,
-        show: true,
+        focus: !agent,
+        show: !agent,
         window_min_size: Some(size(width, height)),
         ..Default::default()
     };

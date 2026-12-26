@@ -38,14 +38,23 @@ pub(super) fn shell_execute(operation: &str, target: &OsStr, parameters: Option<
 }
 
 pub fn open_path(path: &Path) -> Result<(), String> {
+    if super::agent_dry_run("open path", &path.display().to_string()) {
+        return Ok(());
+    }
     shell_execute("open", path.as_os_str(), None)
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
+    if super::agent_dry_run("open URL", url) {
+        return Ok(());
+    }
     shell_execute("open", OsStr::new(url), None)
 }
 
 pub fn reveal_path(path: &Path) -> Result<(), String> {
+    if super::agent_dry_run("reveal path", &path.display().to_string()) {
+        return Ok(());
+    }
     std::process::Command::new("explorer.exe")
         .arg(format!("/select,{}", path.display()))
         .spawn()
@@ -54,6 +63,9 @@ pub fn reveal_path(path: &Path) -> Result<(), String> {
 }
 
 pub fn run_system_action(kind: SystemActionKind) -> Result<(), String> {
+    if super::agent_dry_run("system action", kind.title()) {
+        return Ok(());
+    }
     match kind {
         SystemActionKind::OpenSettings => open_url("ms-settings:"),
         SystemActionKind::OpenTaskManager => shell_execute("open", OsStr::new("taskmgr.exe"), None),

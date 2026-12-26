@@ -10,7 +10,7 @@ impl Feature for WebSearchFeature {
         "web-search"
     }
 
-    fn entries(&self, query: &str, _ctx: &FeatureContext) -> Vec<Entry> {
+    fn entries(&self, query: &str, ctx: &FeatureContext) -> Vec<Entry> {
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
@@ -30,7 +30,7 @@ impl Feature for WebSearchFeature {
                 .keywords(&["url", "open", "browser"]),
             ];
         }
-        if calculator::evaluate(query).is_some() {
+        if calculator::evaluate_with_context(query, ctx).is_some() {
             return Vec::new();
         }
         vec![

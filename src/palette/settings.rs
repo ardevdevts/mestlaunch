@@ -1,7 +1,7 @@
 use gpui_kit::*;
 
 use crate::app::now_secs;
-use crate::core::settings::BackgroundMaterial;
+use crate::core::settings::{BackgroundMaterial, DecimalSeparator};
 use crate::core::{ActionCommand, EntryKind, SettingsTab};
 use crate::platform;
 use crate::ui::{set_background_opacity as set_global_background_opacity, set_ui_scale, sp};
@@ -88,6 +88,18 @@ impl PaletteView {
         self.apply_appearance(window, cx);
     }
 
+    pub(super) fn set_calculator_decimal_separator(
+        &mut self,
+        separator: DecimalSeparator,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.settings.calculator_decimal_separator = separator;
+        self.core.save();
+        self.refresh_results();
+        cx.notify();
+    }
+
     pub(super) fn set_background_opacity(
         &mut self,
         opacity: f32,
@@ -168,6 +180,7 @@ impl PaletteView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        eprintln!("DBG open_settings_window tab={:?} visible={}", tab, self.visible);
         self.settings_tab = tab;
         self.settings_query.clear();
         self.settings_search_input
@@ -256,6 +269,7 @@ impl PaletteView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        eprintln!("DBG open_settings_window tab={:?} visible={}", tab, self.visible);
         self.settings_tab = tab;
         self.settings_query.clear();
         self.settings_search_input

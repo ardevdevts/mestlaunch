@@ -45,6 +45,7 @@ impl PaletteView {
     }
 
     pub(super) fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        eprintln!("DBG show hwnd={:?}", self.hwnd);
         let foreground = platform::foreground_window();
         if !platform::is_tray_foreground(foreground) {
             self.previous_foreground = foreground;
@@ -52,7 +53,9 @@ impl PaletteView {
         if let Some(hwnd) = self.hwnd {
             platform::show_window(hwnd);
         }
-        window.activate_window();
+        if !crate::runtime::is_agent() {
+            window.activate_window();
+        }
         self.visible = true;
         self.has_been_active = true;
         self.action_panel = None;
@@ -72,6 +75,7 @@ impl PaletteView {
     }
 
     pub(super) fn hide(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        eprintln!("DBG hide");
         self.visible = false;
         if let Some(hwnd) = self.hwnd {
             platform::hide_window(hwnd);
@@ -125,6 +129,12 @@ impl PaletteView {
                         eprintln!("mestlauch: failed to paste: {error}");
                     }
                     return;
+                }
+                Effect::SetQuery(value) => {
+                    self.set_search_query(value, window, cx);
+                }
+                Effect::OpenCalculatorHistory => {
+                    self.open_calculator_history(window, cx);
                 }
             }
         }

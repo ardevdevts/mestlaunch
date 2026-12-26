@@ -3,8 +3,13 @@ use std::path::PathBuf;
 
 use crate::core::clipboard::ClipboardStore;
 use crate::core::settings::Settings;
+use crate::core::CurrencyRates;
+use crate::features::calculator::history::CalculatorHistory;
 
 fn app_data_dir() -> PathBuf {
+    if let Some(dir) = crate::runtime::data_dir() {
+        return dir.clone();
+    }
     if let Some(appdata) = std::env::var_os("APPDATA") {
         return PathBuf::from(appdata).join("Mestlauch");
     }
@@ -15,13 +20,7 @@ fn app_data_dir() -> PathBuf {
 }
 
 pub fn settings_path() -> PathBuf {
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("Mestlauch").join("settings.json");
-    }
-    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        return PathBuf::from(home).join(".mestlauch").join("settings.json");
-    }
-    PathBuf::from("mestlauch-settings.json")
+    app_data_dir().join("settings.json")
 }
 
 pub fn clipboard_path() -> PathBuf {
@@ -30,6 +29,14 @@ pub fn clipboard_path() -> PathBuf {
 
 pub fn clipboard_images_dir() -> PathBuf {
     app_data_dir().join("clipboard")
+}
+
+pub fn currency_rates_path() -> PathBuf {
+    app_data_dir().join("currency_rates.json")
+}
+
+pub fn calculator_history_path() -> PathBuf {
+    app_data_dir().join("calculator_history.json")
 }
 
 pub fn load_settings() -> Settings {
@@ -63,6 +70,34 @@ pub fn load_clipboard() -> ClipboardStore {
 
 pub fn save_clipboard(store: &ClipboardStore) -> Result<(), String> {
     write_json_atomic(&clipboard_path(), store)
+}
+
+pub fn load_currency_rates() -> Option<CurrencyRates> {
+    let path = currency_rates_path();
+    let contents = fs::read_to_string(&path).ok()?;
+    serde_json::from_str(&contents).ok()
+}
+
+pub fn save_currency_rates(rates: &CurrencyRates) -> Result<(), String> {
+    write_json_atomic(&currency_rates_path(), rates)
+}
+
+pub fn load_calculator_history() -> CalculatorHistory {
+    let path = calculator_history_path();
+    match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).unwrap_or_else(|error| {
+            eprintln!(
+                "mestlauch: ignoring invalid calculator history at {}: {error}",
+                path.display()
+            );
+            CalculatorHistory::default()
+        }),
+        Err(_) => CalculatorHistory::default(),
+    }
+}
+
+pub fn save_calculator_history(history: &CalculatorHistory) -> Result<(), String> {
+    write_json_atomic(&calculator_history_path(), history)
 }
 
 fn write_json_atomic<T: serde::Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
@@ -120,7 +155,11 @@ pub fn downloads_dir() -> PathBuf {
 }
 
 pub fn export_clipboard_file(file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let dir = downloads_dir().join("Mestlauch");
+    let dir = if let Some(data_dir) = crate::runtime::data_dir() {
+        data_dir.join("exports")
+    } else {
+        downloads_dir().join("Mestlauch")
+    };
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let path = dir.join(file_name);
     fs::write(&path, bytes).map_err(|error| error.to_string())?;

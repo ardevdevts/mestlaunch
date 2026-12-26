@@ -30,6 +30,20 @@ impl AppCore {
                         }
                     }
                     EntryPayload::QueryResult { action } => self.execute(&action, query, now),
+                    EntryPayload::Calculator {
+                        expression,
+                        answer,
+                        raw,
+                        ..
+                    } => self.execute(
+                        &ActionCommand::CalculatorCopy {
+                            expression,
+                            answer,
+                            raw,
+                        },
+                        query,
+                        now,
+                    ),
                 }
             }
             ActionCommand::RunCommand(command_id) => self.run_command(command_id, query, now),
@@ -255,6 +269,60 @@ impl AppCore {
                 match platform::reveal_path(std::path::Path::new(path)) {
                     Ok(()) => vec![Effect::Toast("Opened in File Explorer".to_string())],
                     Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::CalculatorCopy {
+                expression,
+                answer,
+                raw,
+            } => {
+                self.record_calculation(expression, answer, raw);
+                match platform::copy_to_clipboard(answer) {
+                    Ok(()) => vec![Effect::Toast("Copied to clipboard".to_string())],
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::CalculatorPutInSearch {
+                expression,
+                answer,
+                raw,
+            } => {
+                self.record_calculation(expression, answer, raw);
+                vec![Effect::SetQuery(answer.clone())]
+            }
+            ActionCommand::CalculatorCopyCalculation {
+                expression,
+                answer,
+                raw,
+            } => {
+                self.record_calculation(expression, answer, raw);
+                let text = format!("{expression} = {answer}");
+                match platform::copy_to_clipboard(&text) {
+                    Ok(()) => vec![Effect::Toast("Copied calculation".to_string())],
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::CalculatorCopyUnformatted {
+                expression,
+                answer,
+                raw,
+            } => {
+                self.record_calculation(expression, answer, raw);
+                match platform::copy_to_clipboard(raw) {
+                    Ok(()) => vec![Effect::Toast("Copied unformatted answer".to_string())],
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::CalculatorSwapUnits { query } => vec![Effect::SetQuery(query.clone())],
+            ActionCommand::CalculatorShowHistory => vec![Effect::OpenCalculatorHistory],
+            ActionCommand::CalculatorRefreshCurrencies => {
+                if crate::runtime::is_agent() {
+                    vec![Effect::Toast(
+                        "Currency refresh is disabled in agent mode".to_string(),
+                    )]
+                } else {
+                    self.refresh_currency_rates();
+                    vec![Effect::Toast("Refreshing currency rates…".to_string())]
                 }
             }
             ActionCommand::ClosePalette => vec![Effect::ClosePalette],
