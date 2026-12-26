@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9E4FF"/></linearGradient>
+    <linearGradient id="nose" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6FD0FF"/><stop offset="1" stop-color="#0067C0"/></linearGradient>
+    <linearGradient id="fin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8A80"/><stop offset="1" stop-color="#E81123"/></linearGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE082"/><stop offset="1" stop-color="#F7630C"/></linearGradient>
+  </defs>
+  <g transform="rotate(45 32 32)">
+    <path d="M32 54c-5-4-7-9-6-14h12c1 5-1 10-6 14z" fill="url(#flame)"/>
+    <path d="M32 8c8 6 12 15 12 26v10H20V34c0-11 4-20 12-26z" fill="url(#body)"/>
+    <path d="M32 8c4 3 7 7 9 12H23c2-5 5-9 9-12z" fill="url(#nose)"/>
+    <circle cx="32" cy="28" r="5" fill="#6FD0FF" stroke="#FFFFFF" stroke-width="2"/>
+    <path d="M20 38c-5 3-7 8-7 14l7-4V38z" fill="url(#fin)"/>
+    <path d="M44 38c5 3 7 8 7 14l-7-4V38z" fill="url(#fin)"/>
+  </g>
+</svg>

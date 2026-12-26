@@ -18,8 +18,7 @@ use crate::ui::{PaletteTheme, RADIUS_MD, RADIUS_SM, sp};
 
 use super::super::{ClipboardRow, PaletteView};
 use super::widgets::{
-    clipboard_filter_title, clipboard_info_row, clipboard_row_icon, icon_tile, inline_core_icon,
-    inline_icon,
+    clipboard_filter_title, clipboard_info_row, clipboard_row_icon, inline_icon, panel_icon,
 };
 
 impl PaletteView {
@@ -200,7 +199,7 @@ impl PaletteView {
                 .p_4()
                 .border_r_1()
                 .border_color(theme.window_border)
-                .child(inline_core_icon(CoreIcon::ClipboardList, theme.subtle))
+                .child(panel_icon(CoreIcon::ClipboardList, &theme))
                 .child(
                     Label::new(empty_title)
                         .text_sm()
@@ -312,7 +311,7 @@ impl PaletteView {
                 .justify_center()
                 .gap_2()
                 .p_4()
-                .child(inline_core_icon(CoreIcon::Clipboard, theme.subtle))
+                .child(panel_icon(CoreIcon::Clipboard, &theme))
                 .child(
                     Label::new("Select an item to preview")
                         .text_sm()
@@ -610,7 +609,7 @@ impl PaletteView {
                     .py_1p5()
                     .rounded(sp(RADIUS_SM))
                     .bg(theme.tile_bg)
-                    .child(icon_tile(CoreIcon::FileText, theme.muted, theme.search_bg))
+                    .child(panel_icon(CoreIcon::FileText, &theme))
                     .child(
                         v_flex()
                             .gap_0p5()

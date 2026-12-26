@@ -6,6 +6,9 @@ use gpui_kit::{px, rgba, Hsla, Pixels};
 use crate::core::clipboard::ClipboardKind;
 use crate::core::{Entry, EntryKind, Icon};
 
+mod color_icons;
+pub use color_icons::ColorIcon;
+
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 
@@ -95,6 +98,69 @@ pub fn icon_name(icon: Icon) -> IconName {
         Icon::Hash => IconName::Hash,
         Icon::Mail => IconName::Mail,
     }
+}
+
+pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
+    Some(match icon {
+        Icon::App => ColorIcon::App,
+        Icon::Command => ColorIcon::Command,
+        Icon::Settings => ColorIcon::Settings,
+        Icon::Globe => ColorIcon::Globe,
+        Icon::Calculator => ColorIcon::Calculator,
+        Icon::Terminal => ColorIcon::Terminal,
+        Icon::Power => ColorIcon::Power,
+        Icon::Lock => ColorIcon::Lock,
+        Icon::Folder => ColorIcon::Folder,
+        Icon::Star => ColorIcon::Star,
+        Icon::Keyboard => ColorIcon::Keyboard,
+        Icon::Info => ColorIcon::Info,
+        Icon::Search => ColorIcon::Search,
+        Icon::Sparkles => ColorIcon::Sparkles,
+        Icon::Monitor => ColorIcon::Monitor,
+        Icon::Clipboard => ColorIcon::Clipboard,
+        Icon::Rocket => ColorIcon::Rocket,
+        Icon::Sliders => ColorIcon::Sliders,
+        Icon::Tag => ColorIcon::Tag,
+        Icon::Trash => ColorIcon::Trash,
+        Icon::Eye => ColorIcon::Eye,
+        Icon::EyeOff => ColorIcon::EyeOff,
+        Icon::RotateCcw => ColorIcon::RotateCcw,
+        Icon::Play => ColorIcon::Play,
+        Icon::Copy => ColorIcon::Copy,
+        Icon::ExternalLink => ColorIcon::ExternalLink,
+        Icon::StarOff => ColorIcon::StarOff,
+        Icon::FolderOpen => ColorIcon::FolderOpen,
+        Icon::Pencil => ColorIcon::Pencil,
+        Icon::Pin => ColorIcon::Pin,
+        Icon::PinOff => ColorIcon::PinOff,
+        Icon::Image => ColorIcon::Image,
+        Icon::FileText => ColorIcon::FileText,
+        Icon::Files => ColorIcon::Files,
+        Icon::Link => ColorIcon::Link,
+        Icon::Palette => ColorIcon::Palette,
+        Icon::Type => ColorIcon::Type,
+        Icon::Save => ColorIcon::Save,
+        Icon::ClipboardPaste => ColorIcon::ClipboardPaste,
+        Icon::ClipboardCopy => ColorIcon::ClipboardCopy,
+        Icon::ClipboardList => ColorIcon::ClipboardList,
+        Icon::Eraser => ColorIcon::Eraser,
+        Icon::Mail => ColorIcon::Mail,
+        Icon::AlertTriangle
+        | Icon::Check
+        | Icon::X
+        | Icon::RefreshCw
+        | Icon::ArrowLeft
+        | Icon::File
+        | Icon::Clock
+        | Icon::Hash => return None,
+    })
+}
+
+pub fn entry_color_icon(entry: &Entry) -> Option<ColorIcon> {
+    if entry.kind == EntryKind::Application {
+        return None;
+    }
+    color_icon_for(entry.icon)
 }
 
 #[derive(Clone, Copy)]

@@ -12,8 +12,8 @@ use crate::ui::{PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp};
 
 use super::super::{ModalState, PaletteRow, PaletteView};
 use super::widgets::{
-    action_section_icon, entry_icon, icon_tile, inline_core_icon, inline_icon, kbd_chip,
-    search_box, section_icon,
+    action_icon, action_section_icon, color_or_inline_core_icon, entry_icon, inline_icon, kbd_chip,
+    panel_icon, search_box, section_header_icon,
 };
 
 impl PaletteView {
@@ -48,7 +48,7 @@ impl PaletteView {
                             .pb_1()
                             .whitespace_nowrap()
                             .flex_shrink_0()
-                            .child(inline_icon(section_icon(title), theme.muted))
+                            .child(section_header_icon(title, &theme))
                             .child(
                                 div()
                                     .text_xs()
@@ -178,7 +178,7 @@ impl PaletteView {
                     .pb_1()
                     .whitespace_nowrap()
                     .flex_shrink_0()
-                    .child(inline_core_icon(
+                    .child(color_or_inline_core_icon(
                         action_section_icon(&section.title),
                         theme.muted,
                     ))
@@ -212,12 +212,6 @@ impl PaletteView {
                 } else {
                     theme.foreground
                 };
-                let icon_color = if danger { theme.danger } else { theme.muted };
-                let icon_bg = if danger {
-                    theme.danger_soft
-                } else {
-                    theme.tile_bg
-                };
                 children.push(
                     div()
                         .id(("action-row", index))
@@ -239,7 +233,7 @@ impl PaletteView {
                             }
                             this.confirm_action_panel(window, cx);
                         }))
-                        .child(icon_tile(action.icon, icon_color, icon_bg))
+                        .child(action_icon(action.icon, danger, &theme))
                         .child(
                             Label::new(action.title.clone())
                                 .text_sm()
@@ -389,7 +383,7 @@ impl PaletteView {
                         h_flex()
                             .items_center()
                             .gap_3()
-                            .child(icon_tile(CoreIcon::Keyboard, theme.accent, theme.accent_soft))
+                            .child(panel_icon(CoreIcon::Keyboard, &theme))
                             .child(
                                 Label::new(title)
                                     .text_base()
@@ -455,7 +449,7 @@ impl PaletteView {
                         h_flex()
                             .items_center()
                             .gap_3()
-                            .child(icon_tile(CoreIcon::Tag, theme.accent, theme.accent_soft))
+                            .child(panel_icon(CoreIcon::Tag, &theme))
                             .child(
                                 Label::new(format!("Set Alias — {title}"))
                                     .text_base()
@@ -504,7 +498,7 @@ impl PaletteView {
                         h_flex()
                             .items_center()
                             .gap_3()
-                            .child(icon_tile(CoreIcon::Pencil, theme.accent, theme.accent_soft))
+                            .child(panel_icon(CoreIcon::Pencil, &theme))
                             .child(
                                 Label::new(format!("Rename Entry — {title}"))
                                     .text_base()

@@ -16,8 +16,8 @@ use crate::ui::{PaletteTheme, RADIUS_MD, sp};
 
 use super::super::PaletteView;
 use super::widgets::{
-    icon_tile, inline_core_icon, inline_icon, kbd_chip, option_chip, setting_field,
-    settings_card, settings_card_row, settings_section,
+    color_or_inline_core_icon, inline_core_icon, inline_icon, kbd_chip, option_chip, panel_icon,
+    setting_field, settings_card, settings_card_row, settings_section,
 };
 
 impl PaletteView {
@@ -49,7 +49,7 @@ impl PaletteView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_settings_tab(tab, window, cx);
                     }))
-                    .child(inline_core_icon(
+                    .child(color_or_inline_core_icon(
                         tab.icon(),
                         if active { theme.foreground } else { theme.muted },
                     ))
@@ -128,11 +128,7 @@ impl PaletteView {
                         .gap_3()
                         .flex_1()
                         .min_w_0()
-                        .child(icon_tile(
-                            CoreIcon::Keyboard,
-                            theme.accent,
-                            theme.accent_soft,
-                        ))
+                        .child(panel_icon(CoreIcon::Keyboard, &theme))
                         .child(
                             v_flex()
                                 .gap_0p5()
@@ -407,7 +403,7 @@ impl PaletteView {
             CoreIcon::Folder,
             "Settings file",
             settings_card_row(&theme)
-                .child(icon_tile(CoreIcon::Folder, theme.muted, theme.tile_bg))
+                .child(panel_icon(CoreIcon::Folder, &theme))
                 .child(
                     Label::new(settings_path)
                         .text_xs()
@@ -456,7 +452,7 @@ impl PaletteView {
                     .gap_3()
                     .flex_1()
                     .min_w_0()
-                    .child(icon_tile(icon, theme.muted, theme.tile_bg))
+                    .child(panel_icon(icon, &theme))
                     .child(
                         v_flex()
                             .gap_0p5()

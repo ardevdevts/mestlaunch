@@ -11,7 +11,8 @@ use gpui_kit::*;
 use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
 use crate::core::{Entry, Icon as CoreIcon};
 use crate::ui::{
-    icon_name, icon_tint, PaletteTheme, ICON_SIZE, INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, sp,
+    color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme, ICON_SIZE,
+    INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, sp,
 };
 
 pub(super) fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
@@ -24,6 +25,48 @@ pub(super) fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
 
 pub(super) fn inline_core_icon(icon: CoreIcon, color: Hsla) -> AnyElement {
     inline_icon(icon_name(icon), color)
+}
+
+pub(super) fn color_icon(icon: ColorIcon, size: f32) -> AnyElement {
+    img(icon.image())
+        .size(sp(size))
+        .flex_shrink_0()
+        .into_any_element()
+}
+
+pub(super) fn color_or_inline_core_icon(icon: CoreIcon, color: Hsla) -> AnyElement {
+    match color_icon_for(icon) {
+        Some(color) => color_icon(color, INLINE_ICON_SIZE),
+        None => inline_core_icon(icon, color),
+    }
+}
+
+pub(super) fn panel_icon(icon: CoreIcon, theme: &PaletteTheme) -> AnyElement {
+    match color_icon_for(icon) {
+        Some(color) => color_icon(color, ICON_SIZE),
+        None => icon_tile(icon, theme.muted, theme.tile_bg),
+    }
+}
+
+pub(super) fn action_icon(icon: CoreIcon, danger: bool, theme: &PaletteTheme) -> AnyElement {
+    match color_icon_for(icon) {
+        Some(color) if danger => div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(sp(ICON_SIZE))
+            .rounded(sp(RADIUS_SM))
+            .flex_shrink_0()
+            .bg(theme.danger_soft)
+            .child(color_icon(color, ICON_SIZE * 0.8))
+            .into_any_element(),
+        Some(color) => color_icon(color, ICON_SIZE),
+        None => icon_tile(
+            icon,
+            if danger { theme.danger } else { theme.muted },
+            if danger { theme.danger_soft } else { theme.tile_bg },
+        ),
+    }
 }
 
 pub(super) fn clipboard_filter_title(filter: ClipboardFilter) -> &'static str {
@@ -56,11 +99,11 @@ pub(super) fn clipboard_row_icon(item: &ClipboardItem, theme: &PaletteTheme) -> 
                 .border_color(rgba(0xFFFFFF26))
                 .into_any_element()
         }
-        ClipboardKind::Text => inline_core_icon(CoreIcon::FileText, theme.muted),
-        ClipboardKind::Link => inline_core_icon(CoreIcon::Link, theme.muted),
-        ClipboardKind::Email => inline_core_icon(CoreIcon::Mail, theme.muted),
-        ClipboardKind::Image => inline_core_icon(CoreIcon::Image, theme.muted),
-        ClipboardKind::Files => inline_core_icon(CoreIcon::Files, theme.muted),
+        ClipboardKind::Text => color_or_inline_core_icon(CoreIcon::FileText, theme.muted),
+        ClipboardKind::Link => color_or_inline_core_icon(CoreIcon::Link, theme.muted),
+        ClipboardKind::Email => color_or_inline_core_icon(CoreIcon::Mail, theme.muted),
+        ClipboardKind::Image => color_or_inline_core_icon(CoreIcon::Image, theme.muted),
+        ClipboardKind::Files => color_or_inline_core_icon(CoreIcon::Files, theme.muted),
     }
 }
 
@@ -132,7 +175,7 @@ pub(super) fn section_heading(icon: CoreIcon, title: &'static str, theme: &Palet
     h_flex()
         .items_center()
         .gap_2()
-        .child(inline_core_icon(icon, theme.muted))
+        .child(color_or_inline_core_icon(icon, theme.muted))
         .child(
             Label::new(title)
                 .text_sm()
@@ -163,6 +206,21 @@ pub(super) fn section_icon(title: &str) -> IconName {
     }
 }
 
+pub(super) fn section_header_icon(title: &str, theme: &PaletteTheme) -> AnyElement {
+    let color = match title {
+        "Favorites" => Some(ColorIcon::Star),
+        "Suggestions" => Some(ColorIcon::Sparkles),
+        "Applications" => Some(ColorIcon::App),
+        "Commands" => Some(ColorIcon::Command),
+        "System Actions" => Some(ColorIcon::Monitor),
+        "Results" => Some(ColorIcon::Search),
+        _ => None,
+    };
+    match color {
+        Some(icon) => color_icon(icon, INLINE_ICON_SIZE),
+        None => inline_icon(section_icon(title), theme.muted),
+    }
+}
 
 pub(super) fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement {
     div()
@@ -193,6 +251,8 @@ pub(super) fn entry_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
         .rounded(sp(RADIUS_SM))
         .flex_shrink_0()
         .into_any_element()
+    } else if let Some(color) = entry_color_icon(entry) {
+        color_icon(color, ICON_SIZE)
     } else {
         icon_tile(entry.icon, icon_tint(entry), theme.tile_bg)
     }
