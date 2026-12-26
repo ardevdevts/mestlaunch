@@ -26,6 +26,7 @@ mod input;
 mod lifecycle;
 mod render;
 mod settings;
+mod settings_controls;
 mod settings_window;
 
 #[derive(Clone)]

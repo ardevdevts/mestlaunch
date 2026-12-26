@@ -5,7 +5,6 @@ use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::{h_flex, v_flex, Icon};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
@@ -122,38 +121,6 @@ pub(super) fn clipboard_info_row(label: &'static str, value: AnyElement, theme: 
         .into_any_element()
 }
 
-pub(super) fn option_chip(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    selected: bool,
-    theme: &PaletteTheme,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    div()
-        .id(id)
-        .px_3()
-        .py_1p5()
-        .rounded_full()
-        .cursor_pointer()
-        .text_xs()
-        .when(selected, |this| {
-            this.bg(theme.accent_soft)
-                .text_color(theme.accent)
-                .border_1()
-                .border_color(theme.accent)
-        })
-        .when(!selected, |this| {
-            this.bg(theme.search_bg)
-                .text_color(theme.muted)
-                .border_1()
-                .border_color(theme.window_border)
-                .hover(|style| style.bg(theme.row_hover).text_color(theme.foreground))
-        })
-        .on_click(on_click)
-        .child(label.into())
-        .into_any_element()
-}
-
 pub(super) fn icon_tile(icon: CoreIcon, color: Hsla, bg: Hsla) -> AnyElement {
     div()
         .flex()
@@ -188,6 +155,7 @@ pub(super) fn section_heading(icon: CoreIcon, title: &'static str, theme: &Palet
 pub(super) fn action_section_icon(title: &str) -> CoreIcon {
     match title {
         "Actions" => CoreIcon::Play,
+        "Calculator" => CoreIcon::Calculator,
         "Configure" => CoreIcon::Sliders,
         "Manage" => CoreIcon::Settings,
         _ => CoreIcon::Info,
@@ -202,6 +170,7 @@ pub(super) fn section_icon(title: &str) -> IconName {
         "Commands" => IconName::Command,
         "System Actions" => IconName::Monitor,
         "Results" => IconName::Search,
+        "Calculator" => IconName::Calculator,
         _ => IconName::List,
     }
 }
@@ -282,33 +251,32 @@ pub(super) fn search_box(input: &Entity<InputState>, theme: &PaletteTheme) -> An
 
 pub(super) fn settings_card(theme: &PaletteTheme) -> Div {
     v_flex()
-        .gap_4()
-        .p_3()
         .rounded(sp(RADIUS_MD))
-        .bg(theme.search_bg)
+        .bg(theme.tile_bg)
         .border_1()
         .border_color(theme.window_border)
+        .overflow_hidden()
 }
 
-pub(super) fn settings_card_row(theme: &PaletteTheme) -> Div {
+pub(super) fn settings_row(_theme: &PaletteTheme) -> Div {
     h_flex()
         .items_center()
-        .gap_3()
-        .p_3()
-        .rounded(sp(RADIUS_MD))
-        .bg(theme.search_bg)
-        .border_1()
-        .border_color(theme.window_border)
+        .justify_between()
+        .gap_4()
+        .px_4()
+        .py_3()
+        .min_h(sp(56.))
 }
 
-pub(super) fn setting_field(
+pub(super) fn settings_row_text(
     title: &'static str,
     description: &'static str,
-    control: impl IntoElement,
     theme: &PaletteTheme,
 ) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_0p5()
+        .flex_1()
+        .min_w_0()
         .child(
             Label::new(title)
                 .text_sm()
@@ -319,8 +287,38 @@ pub(super) fn setting_field(
                 .text_xs()
                 .text_color(theme.muted),
         )
+        .into_any_element()
+}
+
+pub(super) fn settings_row_item(
+    title: &'static str,
+    description: &'static str,
+    control: impl IntoElement,
+    theme: &PaletteTheme,
+) -> AnyElement {
+    settings_row(theme)
+        .child(settings_row_text(title, description, theme))
         .child(control)
         .into_any_element()
+}
+
+pub(super) fn settings_divider(theme: &PaletteTheme) -> AnyElement {
+    div()
+        .h(sp(1.))
+        .mx_4()
+        .bg(theme.window_border)
+        .into_any_element()
+}
+
+pub(super) fn settings_card_rows(rows: Vec<AnyElement>, theme: &PaletteTheme) -> AnyElement {
+    let mut card = settings_card(theme);
+    for (index, row) in rows.into_iter().enumerate() {
+        if index > 0 {
+            card = card.child(settings_divider(theme));
+        }
+        card = card.child(row);
+    }
+    card.into_any_element()
 }
 
 pub(super) fn settings_section(

@@ -1,10 +1,14 @@
 use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::select::SelectEvent;
+use gpui_kit::component::v_flex;
 
+use super::settings_controls::{ChoiceDelegate, SettingsSelects};
 use super::*;
 
 pub struct SettingsView {
     palette: Entity<PaletteView>,
     focus_handle: FocusHandle,
+    selects: SettingsSelects,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -17,6 +21,9 @@ impl SettingsView {
         let focus_handle = cx.focus_handle();
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.observe(&palette, |_, _, cx| cx.notify()));
+
+        let settings = palette.read(cx).core.settings.clone();
+        let selects = SettingsSelects::new(window, cx, &settings);
 
         let settings_search_input = palette.read(cx).settings_search_input.clone();
         subscriptions.push(cx.subscribe_in(
@@ -49,6 +56,131 @@ impl SettingsView {
             },
         ));
 
+        let clipboard_ignore_input = palette.read(cx).clipboard_ignore_input.clone();
+        subscriptions.push(cx.subscribe_in(
+            &clipboard_ignore_input,
+            window,
+            |this: &mut Self, _state, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.add_ignored_app(window, cx);
+                    });
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &selects.ui_scale,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<f32>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_ui_scale(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.font_size,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<f32>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_font_size(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.font_weight,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<u16>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_font_weight(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.background_material,
+            window,
+            |this: &mut Self,
+             _,
+             event: &SelectEvent<ChoiceDelegate<crate::core::settings::BackgroundMaterial>>,
+             window,
+             cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_background_material(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.background_opacity,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<f32>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_background_opacity(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.decimal_separator,
+            window,
+            |this: &mut Self,
+             _,
+             event: &SelectEvent<ChoiceDelegate<crate::core::settings::DecimalSeparator>>,
+             window,
+             cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_calculator_decimal_separator(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.clipboard_retention,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<u32>>, _window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_clipboard_retention(*value, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.clipboard_max_items,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<usize>>, _window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_clipboard_max_items(*value, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.clipboard_primary_action,
+            window,
+            |this: &mut Self,
+             _,
+             event: &SelectEvent<ChoiceDelegate<crate::core::settings::ClipboardPrimaryAction>>,
+             _window,
+             cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_clipboard_primary_action(*value, cx);
+                    });
+                }
+            },
+        ));
+
         palette.update(cx, |palette, _| {
             palette.settings_focus_handle = Some(focus_handle.clone());
         });
@@ -56,6 +188,7 @@ impl SettingsView {
         let view = Self {
             palette,
             focus_handle,
+            selects,
             _subscriptions: subscriptions,
         };
 
@@ -89,12 +222,16 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = PaletteTheme::dark();
-        let header = self
+        let sidebar = self
             .palette
-            .update(cx, |palette, cx| palette.render_settings_header(cx));
+            .update(cx, |palette, cx| palette.render_settings_sidebar(cx));
+        let page_header = self
+            .palette
+            .update(cx, |palette, _| palette.render_settings_page_header());
+        let selects = self.selects.clone();
         let body = self
             .palette
-            .update(cx, |palette, cx| palette.render_settings_body(cx));
+            .update(cx, |palette, cx| palette.render_settings_body(&selects, cx));
         let footer = self
             .palette
             .update(cx, |palette, cx| palette.render_settings_footer(cx));
@@ -106,7 +243,7 @@ impl Render for SettingsView {
         div()
             .relative()
             .flex()
-            .flex_col()
+            .flex_row()
             .size_full()
             .overflow_hidden()
             .bg(theme.window_bg)
@@ -115,9 +252,16 @@ impl Render for SettingsView {
             .font_weight(font_weight)
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::on_key_down))
-            .child(header)
-            .child(body)
-            .child(footer)
+            .child(sidebar)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(page_header)
+                    .child(body)
+                    .child(footer),
+            )
             .when_some(toast, |this, (message, _)| {
                 this.child(
                     self.palette

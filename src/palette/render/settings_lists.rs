@@ -11,7 +11,7 @@ use crate::core::{ActionCommand, EntryKind};
 use crate::ui::{PaletteTheme, RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp};
 
 use super::super::PaletteView;
-use super::widgets::{entry_icon, kbd_chip, search_box};
+use super::widgets::{entry_icon, inline_icon, kbd_chip, search_box};
 
 impl PaletteView {
     pub(super) fn render_settings_shortcuts(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -42,10 +42,10 @@ impl PaletteView {
                 .items_center()
                 .gap_3()
                 .h(sp(ROW_HEIGHT))
-                .px_2()
+                .px_3()
                 .whitespace_nowrap()
                 .flex_shrink_0()
-                .rounded(sp(RADIUS_MD))
+                .rounded(sp(RADIUS_SM))
                 .when(selected, |this| this.bg(theme.row_selected))
                 .hover(|style| style.bg(theme.row_hover))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -225,13 +225,17 @@ impl PaletteView {
         }
         if self.settings_entries.is_empty() {
             rows.push(
-                div()
-                    .p_4()
-                    .flex()
+                v_flex()
+                    .items_center()
                     .justify_center()
-                    .text_sm()
-                    .text_color(theme.muted)
-                    .child("No entries match your search")
+                    .gap_2()
+                    .py_8()
+                    .child(inline_icon(IconName::Search, theme.subtle))
+                    .child(
+                        Label::new("No entries match your search")
+                            .text_sm()
+                            .text_color(theme.muted),
+                    )
                     .into_any_element(),
             );
         }
@@ -240,22 +244,32 @@ impl PaletteView {
             .flex_1()
             .min_h_0()
             .gap_3()
-            .px_4()
-            .py_3()
+            .px_6()
+            .pb_6()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
-                div()
-                    .id("settings-list")
-                    .flex()
-                    .flex_col()
-                    .px_1()
-                    .py_1()
-                    .gap_0p5()
+                v_flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.settings_scroll_handle)
-                    .children(rows),
+                    .rounded(sp(RADIUS_MD))
+                    .bg(theme.tile_bg)
+                    .border_1()
+                    .border_color(theme.window_border)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .id("settings-list")
+                            .flex()
+                            .flex_col()
+                            .p_1()
+                            .gap_0p5()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.settings_scroll_handle)
+                            .children(rows)
+                            .test_support(),
+                    ),
             )
             .into_any_element()
     }
@@ -297,10 +311,10 @@ impl PaletteView {
                 .items_center()
                 .gap_3()
                 .h(sp(ROW_HEIGHT))
-                .px_2()
+                .px_3()
                 .whitespace_nowrap()
                 .flex_shrink_0()
-                .rounded(sp(RADIUS_MD))
+                .rounded(sp(RADIUS_SM))
                 .when(selected, |this| this.bg(theme.row_selected))
                 .hover(|style| style.bg(theme.row_hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -309,20 +323,24 @@ impl PaletteView {
                 }))
                 .child(entry_icon(entry, &theme))
                 .child(
-                    Label::new(entry.name.clone())
-                        .text_sm()
-                        .text_color(theme.foreground)
+                    v_flex()
+                        .gap_0p5()
                         .flex_1()
                         .min_w_0()
-                        .truncate(),
-                )
-                .child(
-                    Label::new(entry.subtitle.clone().unwrap_or_default())
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .max_w(sp(160.))
-                        .truncate()
-                        .flex_shrink_0(),
+                        .child(
+                            Label::new(entry.name.clone())
+                                .text_sm()
+                                .text_color(theme.foreground)
+                                .truncate(),
+                        )
+                        .when_some(entry.subtitle.clone(), |this, subtitle| {
+                            this.child(
+                                Label::new(subtitle)
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .truncate(),
+                            )
+                        }),
                 );
             if let Some(alias) = alias {
                 row = row.child(
@@ -385,13 +403,17 @@ impl PaletteView {
         }
         if self.settings_entries.is_empty() {
             rows.push(
-                div()
-                    .p_4()
-                    .flex()
+                v_flex()
+                    .items_center()
                     .justify_center()
-                    .text_sm()
-                    .text_color(theme.muted)
-                    .child("No applications match your search")
+                    .gap_2()
+                    .py_8()
+                    .child(inline_icon(IconName::Search, theme.subtle))
+                    .child(
+                        Label::new("No applications match your search")
+                            .text_sm()
+                            .text_color(theme.muted),
+                    )
                     .into_any_element(),
             );
         }
@@ -400,22 +422,32 @@ impl PaletteView {
             .flex_1()
             .min_h_0()
             .gap_3()
-            .px_4()
-            .py_3()
+            .px_6()
+            .pb_6()
             .child(search_box(&self.settings_search_input, &theme))
             .child(
-                div()
-                    .id("app-settings-list")
-                    .flex()
-                    .flex_col()
-                    .px_1()
-                    .py_1()
-                    .gap_0p5()
+                v_flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.settings_scroll_handle)
-                    .children(rows),
+                    .rounded(sp(RADIUS_MD))
+                    .bg(theme.tile_bg)
+                    .border_1()
+                    .border_color(theme.window_border)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .id("app-settings-list")
+                            .flex()
+                            .flex_col()
+                            .p_1()
+                            .gap_0p5()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.settings_scroll_handle)
+                            .children(rows)
+                            .test_support(),
+                    ),
             )
             .into_any_element()
     }

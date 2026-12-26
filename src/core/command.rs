@@ -79,6 +79,23 @@ impl SettingsTab {
         }
     }
 
+    pub fn nav_title(self) -> &'static str {
+        match self {
+            SettingsTab::Shortcuts => "Shortcuts",
+            _ => self.title(),
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            SettingsTab::General => "Launcher, appearance, calculator, and search visibility",
+            SettingsTab::Clipboard => "History, retention, and privacy",
+            SettingsTab::Shortcuts => "Aliases, hotkeys, and favorites for commands and system actions",
+            SettingsTab::Applications => "Visibility, favorites, aliases, and hotkeys for installed apps",
+            SettingsTab::About => "Version and application information",
+        }
+    }
+
     pub fn icon(self) -> Icon {
         match self {
             SettingsTab::General => Icon::Sliders,

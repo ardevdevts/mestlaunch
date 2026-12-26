@@ -6,68 +6,94 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex, Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::core::settings::BackgroundMaterial;
 use crate::core::{EntryKind, Icon as CoreIcon, SettingsTab};
-use crate::ui::{PaletteTheme, RADIUS_MD, sp};
+use crate::ui::{PaletteTheme, RADIUS_MD, RADIUS_SM, sp};
 
 use super::super::PaletteView;
+use super::super::settings_controls::{
+    settings_select, settings_select_with_disabled, SettingsSelects,
+};
 use super::widgets::{
-    color_or_inline_core_icon, inline_core_icon, inline_icon, kbd_chip, option_chip, panel_icon,
-    setting_field, settings_card, settings_card_row, settings_section,
+    color_or_inline_core_icon, inline_icon, kbd_chip, panel_icon, settings_card_rows,
+    settings_row, settings_row_item, settings_row_text, settings_section,
 };
 
 impl PaletteView {
-    pub(in crate::palette) fn render_settings_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::palette) fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = PaletteTheme::dark();
-        let mut tabs = h_flex().gap_1();
+        let mut nav = v_flex().px_2().gap_0p5();
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = tab == self.settings_tab;
-            tabs = tabs.child(
+            nav = nav.child(
                 h_flex()
                     .id(("settings-tab", index))
+                    .relative()
                     .items_center()
-                    .gap_1p5()
+                    .gap_2p5()
+                    .h(sp(36.))
                     .px_3()
-                    .py_1p5()
-                    .whitespace_nowrap()
-                    .flex_shrink_0()
-                    .rounded_full()
+                    .rounded(sp(RADIUS_SM))
                     .cursor_pointer()
-                    .text_xs()
-                    .font_medium()
-                    .when(active, |this| {
-                        this.bg(theme.row_selected).text_color(theme.foreground)
-                    })
+                    .when(active, |this| this.bg(theme.row_selected))
                     .when(!active, |this| {
-                        this.text_color(theme.muted)
-                            .hover(|style| style.bg(theme.row_hover).text_color(theme.foreground))
+                        this.hover(|style| style.bg(theme.row_hover))
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_settings_tab(tab, window, cx);
                     }))
+                    .when(active, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(sp(8.))
+                                .bottom(sp(8.))
+                                .w(sp(3.))
+                                .rounded_full()
+                                .bg(theme.accent),
+                        )
+                    })
                     .child(color_or_inline_core_icon(
                         tab.icon(),
                         if active { theme.foreground } else { theme.muted },
                     ))
-                    .child(tab.title()),
+                    .child(
+                        Label::new(tab.nav_title())
+                            .text_sm()
+                            .font_medium()
+                            .whitespace_nowrap()
+                            .text_color(if active { theme.foreground } else { theme.muted }),
+                    )
+                    .test_support(),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .border_b_1()
+        v_flex()
+            .w(sp(220.))
+            .h_full()
+            .flex_shrink_0()
+            .bg(theme.panel_bg)
+            .border_r_1()
             .border_color(theme.window_border)
             .child(
                 h_flex()
                     .items_center()
-                    .gap_2()
+                    .gap_2p5()
+                    .px_4()
+                    .pt_5()
+                    .pb_4()
+                    .child(
+                        img(Arc::new(Image::from_bytes(
+                            ImageFormat::Png,
+                            include_bytes!("../../../assets/icon.png").to_vec(),
+                        )))
+                        .size(sp(24.))
+                        .flex_shrink_0(),
+                    )
                     .child(
                         Label::new("Settings")
                             .text_lg()
@@ -75,21 +101,52 @@ impl PaletteView {
                             .text_color(theme.foreground),
                     ),
             )
-            .child(tabs)
+            .child(nav)
             .into_any_element()
     }
 
-    pub(in crate::palette) fn render_settings_body(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::palette) fn render_settings_page_header(&self) -> AnyElement {
+        let theme = PaletteTheme::dark();
+        let tab = self.settings_tab;
+        v_flex()
+            .flex_shrink_0()
+            .gap_1()
+            .px_6()
+            .pt_5()
+            .pb_3()
+            .child(
+                Label::new(tab.title())
+                    .text_xl()
+                    .font_semibold()
+                    .text_color(theme.foreground),
+            )
+            .child(
+                Label::new(tab.description())
+                    .text_sm()
+                    .text_color(theme.muted),
+            )
+            .into_any_element()
+    }
+
+    pub(in crate::palette) fn render_settings_body(
+        &self,
+        selects: &SettingsSelects,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match self.settings_tab {
-            SettingsTab::General => self.render_settings_general(cx),
-            SettingsTab::Clipboard => self.render_settings_clipboard(cx),
+            SettingsTab::General => self.render_settings_general(selects, cx),
+            SettingsTab::Clipboard => self.render_settings_clipboard(selects, cx),
             SettingsTab::Shortcuts => self.render_settings_shortcuts(cx),
             SettingsTab::Applications => self.render_settings_applications(cx),
             SettingsTab::About => self.render_settings_about(cx),
         }
     }
 
-    pub(super) fn render_settings_general(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_settings_general(
+        &self,
+        selects: &SettingsSelects,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = PaletteTheme::dark();
         let launcher_hotkey = self.core.settings.launcher_hotkey.display();
         let apps_enabled = !self
@@ -109,247 +166,254 @@ impl PaletteView {
             .contains(&EntryKind::SystemAction);
         let settings_path = crate::storage::settings_path().display().to_string();
 
-        let mut content = v_flex()
-            .id("settings-general")
-            .flex_1()
-            .min_h_0()
-            .px_4()
-            .py_3()
-            .gap_4()
-            .overflow_y_scroll();
-        content = content.child(settings_section(
+        let launcher_row = settings_row(&theme)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
+                    .child(panel_icon(CoreIcon::Keyboard, &theme))
+                    .child(settings_row_text(
+                        "Open Mestlauch",
+                        "Global shortcut that shows or hides the launcher",
+                        &theme,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(kbd_chip(launcher_hotkey, &theme))
+                    .child(
+                        Button::new("record-launcher-hotkey")
+                            .small()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .outline()
+                            .icon(IconName::Pencil)
+                            .label("Record")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_launcher_hotkey_recorder(cx);
+                            })),
+                    ),
+            )
+            .into_any_element();
+
+        let current_family = self.core.settings.font_family.clone();
+        let typed_family = self.font_family_input.read(cx).value().trim().to_string();
+        let family_dirty = !typed_family.eq_ignore_ascii_case(&current_family);
+        let font_family_row = settings_row(&theme)
+            .child(settings_row_text(
+                "Font family",
+                "Type an installed font family and press Enter",
+                &theme,
+            ))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .w(sp(200.))
+                            .child(
+                                Input::new(&self.font_family_input)
+                                    .id("font-family-input")
+                                    .small()
+                                    .cleanable(false)
+                                    .aria_label("Font family"),
+                            ),
+                    )
+                    .child(
+                        Button::new("apply-font-family")
+                            .small()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .outline()
+                            .disabled(!family_dirty)
+                            .label("Apply")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let family =
+                                    this.font_family_input.read(cx).value().trim().to_string();
+                                this.set_font_family(family, window, cx);
+                            })),
+                    ),
+            )
+            .into_any_element();
+
+        let appearance_rows = vec![
+            settings_row_item(
+                "Interface scale",
+                "Scale the entire launcher layout and text",
+                settings_select(&selects.ui_scale, 180.0, "Interface scale"),
+                &theme,
+            ),
+            settings_row_item(
+                "Font size",
+                "Base text size used throughout the launcher",
+                settings_select(&selects.font_size, 180.0, "Font size"),
+                &theme,
+            ),
+            settings_row_item(
+                "Font weight",
+                "Weight used for body text",
+                settings_select(&selects.font_weight, 180.0, "Font weight"),
+                &theme,
+            ),
+            font_family_row,
+            settings_row_item(
+                "Background material",
+                "Window backdrop material",
+                settings_select(&selects.background_material, 180.0, "Background material"),
+                &theme,
+            ),
+            settings_row_item(
+                "Background opacity",
+                "Transparency for Mica and Acrylic materials",
+                settings_select_with_disabled(
+                    &selects.background_opacity,
+                    180.0,
+                    "Background opacity",
+                    self.core.settings.background_material == BackgroundMaterial::None,
+                ),
+                &theme,
+            ),
+        ];
+
+        let calculator_rows = vec![
+            settings_row_item(
+                "Decimal separator",
+                "Number formatting for calculator answers",
+                settings_select(&selects.decimal_separator, 180.0, "Decimal separator"),
+                &theme,
+            ),
+            settings_row(&theme)
+                .child(settings_row_text(
+                    "Currency rates",
+                    "Rates refresh in the background; refresh now if a conversion looks stale",
+                    &theme,
+                ))
+                .child(
+                    Button::new("refresh-currency-rates")
+                        .small()
+                        .whitespace_nowrap()
+                        .flex_shrink_0()
+                        .outline()
+                        .icon(IconName::RefreshCw)
+                        .label("Refresh")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let now = crate::app::now_secs();
+                            let effects = this.core.execute(
+                                &crate::core::ActionCommand::CalculatorRefreshCurrencies,
+                                "",
+                                now,
+                            );
+                            this.apply_effects(effects, window, cx);
+                        })),
+                )
+                .into_any_element(),
+        ];
+
+        let visibility_rows = vec![
+            self.render_kind_switch(
+                "Applications",
+                "Show applications in Root Search and keep their hotkeys active",
+                EntryKind::Application,
+                apps_enabled,
+                cx,
+            ),
+            self.render_kind_switch(
+                "Commands",
+                "Show built-in commands in Root Search",
+                EntryKind::Command,
+                commands_enabled,
+                cx,
+            ),
+            self.render_kind_switch(
+                "System Actions",
+                "Show system actions in Root Search",
+                EntryKind::SystemAction,
+                system_enabled,
+                cx,
+            ),
+        ];
+
+        let settings_file_row = settings_row(&theme)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
+                    .child(panel_icon(CoreIcon::Folder, &theme))
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Label::new("Settings file")
+                                    .text_sm()
+                                    .text_color(theme.foreground),
+                            )
+                            .child(
+                                Label::new(settings_path.clone())
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .truncate(),
+                            ),
+                    ),
+            )
+            .child(
+                Button::new("reveal-settings-file")
+                    .small()
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
+                    .outline()
+                    .icon(IconName::FolderOpen)
+                    .label("Show in Folder")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let path = crate::storage::settings_path();
+                        let now = crate::app::now_secs();
+                        let effects = this.core.execute(
+                            &crate::core::ActionCommand::RevealPath(path),
+                            "",
+                            now,
+                        );
+                        this.apply_effects(effects, window, cx);
+                    })),
+            )
+            .into_any_element();
+
+        let mut inner = v_flex().w_full().max_w(sp(760.)).gap_5();
+        inner = inner.child(settings_section(
             CoreIcon::Rocket,
             "Launcher",
-            settings_card_row(&theme)
-                .justify_between()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_3()
-                        .flex_1()
-                        .min_w_0()
-                        .child(panel_icon(CoreIcon::Keyboard, &theme))
-                        .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(
-                                    Label::new("Open Mestlauch")
-                                        .text_sm()
-                                        .text_color(theme.foreground),
-                                )
-                                .child(
-                                    Label::new(
-                                        "Global shortcut that shows or hides the launcher",
-                                    )
-                                    .text_xs()
-                                    .text_color(theme.muted),
-                                ),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(kbd_chip(launcher_hotkey, &theme))
-                        .child(
-                            Button::new("record-launcher-hotkey")
-                                .small()
-                                .whitespace_nowrap()
-                                .flex_shrink_0()
-                                .icon(IconName::Pencil)
-                                .label("Record")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.open_launcher_hotkey_recorder(cx);
-                                })),
-                        ),
-                ),
+            settings_card_rows(vec![launcher_row], &theme),
             &theme,
         ));
-        let mut scale_chips = h_flex().gap_1p5().flex_wrap();
-        for (index, scale) in [0.8f32, 0.9, 1.0, 1.1, 1.2, 1.3].into_iter().enumerate() {
-            let selected = (self.core.settings.ui_scale - scale).abs() < 0.01;
-            scale_chips = scale_chips.child(option_chip(
-                ("scale-chip", index),
-                format!("{}%", (scale * 100.0).round() as i32),
-                selected,
-                &theme,
-                cx.listener(move |this, _, window, cx| {
-                    this.set_ui_scale(scale, window, cx);
-                }),
-            ));
-        }
-        let mut size_chips = h_flex().gap_1p5().flex_wrap();
-        for (index, size) in [12.0f32, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0]
-            .into_iter()
-            .enumerate()
-        {
-            let selected = (self.core.settings.font_size - size).abs() < 0.01;
-            size_chips = size_chips.child(option_chip(
-                ("font-size-chip", index),
-                format!("{}", size as i32),
-                selected,
-                &theme,
-                cx.listener(move |this, _, window, cx| {
-                    this.set_font_size(size, window, cx);
-                }),
-            ));
-        }
-        let mut weight_chips = h_flex().gap_1p5().flex_wrap();
-        for (index, (label, weight)) in [
-            ("Regular", 400u16),
-            ("Medium", 500),
-            ("Semibold", 600),
-            ("Bold", 700),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let selected = self.core.settings.font_weight == weight;
-            weight_chips = weight_chips.child(option_chip(
-                ("font-weight-chip", index),
-                label,
-                selected,
-                &theme,
-                cx.listener(move |this, _, window, cx| {
-                    this.set_font_weight(weight, window, cx);
-                }),
-            ));
-        }
-        let mut family_chips = h_flex().gap_1p5().flex_wrap();
-        for (index, family) in [
-            "Segoe UI",
-            "Inter",
-            "Arial",
-            "Consolas",
-            "Cascadia Code",
-            "JetBrains Mono",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let selected = self
-                .core
-                .settings
-                .font_family
-                .eq_ignore_ascii_case(family);
-            family_chips = family_chips.child(option_chip(
-                ("font-family-chip", index),
-                family,
-                selected,
-                &theme,
-                cx.listener(move |this, _, window, cx| {
-                    this.set_font_family(family.to_string(), window, cx);
-                }),
-            ));
-        }
-        let mut material_chips = h_flex().gap_1p5().flex_wrap();
-        for (index, material) in BackgroundMaterial::ALL.into_iter().enumerate() {
-            let selected = self.core.settings.background_material == material;
-            material_chips = material_chips.child(option_chip(
-                ("background-material-chip", index),
-                material.label(),
-                selected,
-                &theme,
-                cx.listener(move |this, _, window, cx| {
-                    this.set_background_material(material, window, cx);
-                }),
-            ));
-        }
-        let mut opacity_chips = h_flex().gap_1p5().flex_wrap();
-        for (index, opacity) in [0.4f32, 0.55, 0.7, 0.85, 1.0].into_iter().enumerate() {
-            let selected = (self.core.settings.background_opacity - opacity).abs() < 0.01;
-            opacity_chips = opacity_chips.child(option_chip(
-                ("background-opacity-chip", index),
-                format!("{}%", (opacity * 100.0).round() as i32),
-                selected,
-                &theme,
-                cx.listener(move |this, _, window, cx| {
-                    this.set_background_opacity(opacity, window, cx);
-                }),
-            ));
-        }
-        content = content.child(settings_section(
+        inner = inner.child(settings_section(
             CoreIcon::Sliders,
             "Appearance",
-            settings_card(&theme)
-                .child(setting_field(
-                    "Interface scale",
-                    "Scale the entire launcher layout and text",
-                    scale_chips,
-                    &theme,
-                ))
-                .child(setting_field(
-                    "Font size",
-                    "Base text size in logical pixels",
-                    size_chips,
-                    &theme,
-                ))
-                .child(setting_field(
-                    "Font weight",
-                    "Weight used for body text",
-                    weight_chips,
-                    &theme,
-                ))
-                .child(setting_field(
-                    "Font family",
-                    "Type a font family and press Enter, or pick a preset",
-                    v_flex()
-                        .gap_1p5()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(
-                                            Input::new(&self.font_family_input)
-                                                .cleanable(false),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("apply-font-family")
-                                        .small()
-                                        .whitespace_nowrap()
-                                        .flex_shrink_0()
-                                        .label("Apply")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            let family = this
-                                                .font_family_input
-                                                .read(cx)
-                                                .value()
-                                                .trim()
-                                                .to_string();
-                                            this.set_font_family(family, window, cx);
-                                        })),
-                                ),
-                        )
-                        .child(family_chips),
-                    &theme,
-                ))
-                .child(setting_field(
-                    "Background material",
-                    "Window backdrop material",
-                    material_chips,
-                    &theme,
-                ))
-                .child(setting_field(
-                    "Background opacity",
-                    "Transparency for Mica and Acrylic materials",
-                    opacity_chips,
-                    &theme,
-                )),
+            settings_card_rows(appearance_rows, &theme),
+            &theme,
+        ));
+        inner = inner.child(settings_section(
+            CoreIcon::Calculator,
+            "Calculator",
+            settings_card_rows(calculator_rows, &theme),
             &theme,
         ));
         if !self.hotkey_errors.is_empty() {
-            content = content.child(
+            inner = inner.child(
                 v_flex()
                     .gap_1()
                     .p_3()
                     .flex_shrink_0()
                     .rounded(sp(RADIUS_MD))
-                    .bg(theme.search_bg)
+                    .bg(theme.danger_soft)
                     .border_1()
                     .border_color(theme.danger)
                     .child(
@@ -371,49 +435,29 @@ impl PaletteView {
                     })),
             );
         }
-        content = content.child(settings_section(
+        inner = inner.child(settings_section(
             CoreIcon::Eye,
             "Search visibility",
-            v_flex()
-                .gap_2()
-                .child(self.render_kind_switch(
-                    "Applications",
-                    "Show applications in Root Search and keep their hotkeys active",
-                    EntryKind::Application,
-                    apps_enabled,
-                    cx,
-                ))
-                .child(self.render_kind_switch(
-                    "Commands",
-                    "Show built-in commands in Root Search",
-                    EntryKind::Command,
-                    commands_enabled,
-                    cx,
-                ))
-                .child(self.render_kind_switch(
-                    "System Actions",
-                    "Show system actions in Root Search",
-                    EntryKind::SystemAction,
-                    system_enabled,
-                    cx,
-                )),
+            settings_card_rows(visibility_rows, &theme),
             &theme,
         ));
-        content = content.child(settings_section(
+        inner = inner.child(settings_section(
             CoreIcon::Folder,
             "Settings file",
-            settings_card_row(&theme)
-                .child(panel_icon(CoreIcon::Folder, &theme))
-                .child(
-                    Label::new(settings_path)
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .flex_1()
-                        .min_w_0(),
-                ),
+            settings_card_rows(vec![settings_file_row], &theme),
             &theme,
         ));
-        content.into_any_element()
+
+        v_flex()
+            .id("settings-general")
+            .flex_1()
+            .min_h_0()
+            .px_6()
+            .pb_6()
+            .overflow_y_scroll()
+            .child(inner)
+            .test_support()
+            .into_any_element()
     }
 
     pub(super) fn render_kind_switch(
@@ -430,22 +474,16 @@ impl PaletteView {
             EntryKind::Command => "command",
             EntryKind::SystemAction => "system-action",
             EntryKind::QueryResult => "query-result",
+            EntryKind::Calculator => "calculator",
         };
         let icon = match kind {
             EntryKind::Application => CoreIcon::App,
             EntryKind::Command => CoreIcon::Command,
             EntryKind::SystemAction => CoreIcon::Monitor,
             EntryKind::QueryResult => CoreIcon::Search,
+            EntryKind::Calculator => CoreIcon::Calculator,
         };
-        h_flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .p_3()
-            .rounded(sp(RADIUS_MD))
-            .bg(theme.search_bg)
-            .border_1()
-            .border_color(theme.window_border)
+        settings_row(&theme)
             .child(
                 h_flex()
                     .items_center()
@@ -453,21 +491,7 @@ impl PaletteView {
                     .flex_1()
                     .min_w_0()
                     .child(panel_icon(icon, &theme))
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .child(
-                                Label::new(title)
-                                    .text_sm()
-                                    .text_color(theme.foreground)
-                                    .truncate(),
-                            )
-                            .child(
-                                Label::new(description)
-                                    .text_xs()
-                                    .text_color(theme.muted),
-                            ),
-                    ),
+                    .child(settings_row_text(title, description, &theme)),
             )
             .child(
                 Switch::new(format!("kind-switch-{slug}"))
@@ -481,44 +505,78 @@ impl PaletteView {
 
     pub(super) fn render_settings_about(&self, _cx: &mut Context<Self>) -> AnyElement {
         let theme = PaletteTheme::dark();
+        let settings_path = crate::storage::settings_path().display().to_string();
+        let hotkey = self.core.settings.launcher_hotkey.display();
+        let inner = v_flex()
+            .w_full()
+            .max_w(sp(760.))
+            .gap_5()
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap_2()
+                    .pt_4()
+                    .child(
+                        img(Arc::new(Image::from_bytes(
+                            ImageFormat::Png,
+                            include_bytes!("../../../assets/icon.png").to_vec(),
+                        )))
+                        .size(sp(72.))
+                        .flex_shrink_0(),
+                    )
+                    .child(
+                        Label::new("Mestlauch")
+                            .text_xl()
+                            .font_semibold()
+                            .text_color(theme.foreground),
+                    )
+                    .child(
+                        Label::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                            .text_sm()
+                            .text_color(theme.muted),
+                    )
+                    .child(
+                        Label::new("A fast, keyboard-first launcher built with GPUI Kit.")
+                            .text_sm()
+                            .text_color(theme.muted),
+                    ),
+            )
+            .child(settings_section(
+                CoreIcon::Info,
+                "Details",
+                settings_card_rows(
+                    vec![
+                        settings_row_item(
+                            "Launcher hotkey",
+                            "Press this shortcut to open Mestlauch from anywhere",
+                            kbd_chip(hotkey, &theme),
+                            &theme,
+                        ),
+                        settings_row_item(
+                            "Settings file",
+                            "Changes are saved automatically to this file",
+                            Label::new(settings_path)
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .max_w(sp(260.))
+                                .truncate()
+                                .into_any_element(),
+                            &theme,
+                        ),
+                    ],
+                    &theme,
+                ),
+                &theme,
+            ));
         v_flex()
+            .id("settings-about")
             .flex_1()
-            .p_4()
-            .gap_3()
-            .items_center()
-            .justify_center()
-            .child(
-                img(Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    include_bytes!("../../../assets/icon.png").to_vec(),
-                )))
-                .size(sp(72.))
-                .flex_shrink_0(),
-            )
-            .child(
-                Label::new("Mestlauch")
-                    .text_lg()
-                    .font_semibold()
-                    .text_color(theme.foreground),
-            )
-            .child(
-                Label::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
-                    .text_sm()
-                    .text_color(theme.muted),
-            )
-            .child(
-                Label::new("A fast, keyboard-first launcher built with GPUI Kit.")
-                    .text_sm()
-                    .text_color(theme.muted),
-            )
-            .child(
-                Label::new(format!(
-                    "Press {} to open Mestlauch from anywhere.",
-                    self.core.settings.launcher_hotkey.display()
-                ))
-                .text_xs()
-                .text_color(theme.muted),
-            )
+            .min_h_0()
+            .px_6()
+            .pb_6()
+            .overflow_y_scroll()
+            .child(inner)
+            .test_support()
             .into_any_element()
     }
 
@@ -528,46 +586,37 @@ impl PaletteView {
             self.settings_tab,
             SettingsTab::Shortcuts | SettingsTab::Applications
         );
-        let mut pill = h_flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .whitespace_nowrap()
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(theme.pill_bg)
-            .border_1()
-            .border_color(theme.pill_border);
+        let mut hints = h_flex().items_center().gap_3();
         if show_open {
-            pill = pill
-                .child(inline_core_icon(CoreIcon::Play, theme.muted))
-                .child(Label::new("Open").text_xs().text_color(theme.muted))
-                .child(kbd_chip("Enter", &theme))
-                .child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
+            hints = hints.child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(Label::new("Open").text_xs().text_color(theme.muted))
+                    .child(kbd_chip("Enter", &theme)),
+            );
         }
-        pill = pill
-            .child(inline_core_icon(CoreIcon::X, theme.muted))
-            .child(Label::new("Close").text_xs().text_color(theme.muted))
-            .child(kbd_chip("Esc", &theme));
-        div()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .h(sp(80.))
-            .flex()
-            .flex_row()
-            .items_end()
-            .justify_end()
-            .px_4()
-            .pb_4()
-            .bg(linear_gradient(
-                180.0,
-                linear_color_stop(theme.fade, 0.0),
-                linear_color_stop(theme.window_bg, 1.0),
-            ))
-            .child(pill)
+        hints = hints.child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .child(Label::new("Close").text_xs().text_color(theme.muted))
+                .child(kbd_chip("Esc", &theme)),
+        );
+        h_flex()
+            .flex_shrink_0()
+            .h(sp(36.))
+            .px_6()
+            .items_center()
+            .justify_between()
+            .border_t_1()
+            .border_color(theme.window_border)
+            .child(
+                Label::new("Changes are saved automatically")
+                    .text_xs()
+                    .text_color(theme.subtle),
+            )
+            .child(hints)
             .into_any_element()
     }
 }
