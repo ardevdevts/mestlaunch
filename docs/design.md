@@ -18,7 +18,7 @@ Color icons are used for:
 Normal app chrome stays monochrome and continues to use the bundled Lucide `IconName` set:
 
 - Search, chevrons, close/check/menu, favorite indicators, footer hints, and button icons.
-- **Action panel (more actions menu)** — the header icon for built-in entries, section headers (Actions, Configure, Manage), and action rows. Dangerous actions keep the red title and `danger_soft` tile behind a monochrome danger icon.
+- **Action panel (more actions menu)** — the header icon for built-in entries and action rows use `ACTION_ICON_SIZE` (`20`) monochrome icons; section headers (Actions, Configure, Manage) use `INLINE_ICON_SIZE` (`16`). Dangerous actions keep the red title and `danger_soft` tile behind a monochrome danger icon.
 - Application icons extracted from executables (or the monochrome fallback tile when no icon is available).
 
 ### Assets and rendering
@@ -67,7 +67,8 @@ Do not use `text_base()`, `text_xl()`, or larger sizes in the UI.
 
 ### Icons and row heights
 
-- `ICON_SIZE` (`24`) — panel icons, entry icons, and action icons.
+- `ICON_SIZE` (`24`) — panel icons and entry icons.
+- `ACTION_ICON_SIZE` (`20`) — action panel header and action row icons.
 - `INLINE_ICON_SIZE` (`16`) — inline icons, section header icons, and chrome.
 - `10` logical pixels — micro icon inside a `16`-pixel tile.
 - `ROW_HEIGHT` (`40`) — launcher result rows, action rows, clipboard rows, and settings list rows.

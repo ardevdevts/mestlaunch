@@ -13,6 +13,7 @@ static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 
 pub const ICON_SIZE: f32 = 24.0;
+pub const ACTION_ICON_SIZE: f32 = 20.0;
 pub const INLINE_ICON_SIZE: f32 = 16.0;
 pub const ROW_HEIGHT: f32 = 40.0;
 pub const HEADER_HEIGHT: f32 = 56.0;

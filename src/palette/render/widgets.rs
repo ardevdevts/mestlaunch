@@ -10,8 +10,8 @@ use gpui_kit::*;
 use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
 use crate::core::{Entry, EntryKind, Icon as CoreIcon};
 use crate::ui::{
-    color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme, ICON_SIZE,
-    INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, SETTINGS_ROW_HEIGHT, sp,
+    color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme,
+    ACTION_ICON_SIZE, ICON_SIZE, INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, SETTINGS_ROW_HEIGHT, sp,
 };
 
 pub(super) fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
@@ -57,17 +57,17 @@ pub(super) fn panel_icon(icon: CoreIcon, theme: &PaletteTheme) -> AnyElement {
 
 pub(super) fn action_icon(icon: CoreIcon, danger: bool, theme: &PaletteTheme) -> AnyElement {
     if danger {
-        icon_tile(icon, theme.danger, theme.danger_soft)
+        icon_tile_sized(icon, theme.danger, theme.danger_soft, ACTION_ICON_SIZE)
     } else {
-        mono_core_icon(icon, ICON_SIZE, theme.muted)
+        mono_core_icon(icon, ACTION_ICON_SIZE, theme.muted)
     }
 }
 
 pub(super) fn action_panel_header_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
     if entry.kind == EntryKind::Application {
-        entry_icon(entry, theme)
+        entry_icon_sized(entry, ACTION_ICON_SIZE, theme)
     } else {
-        mono_core_icon(entry.icon, ICON_SIZE, theme.muted)
+        mono_core_icon(entry.icon, ACTION_ICON_SIZE, theme.muted)
     }
 }
 
@@ -125,17 +125,21 @@ pub(super) fn clipboard_info_row(label: &'static str, value: AnyElement, theme: 
 }
 
 pub(super) fn icon_tile(icon: CoreIcon, color: Hsla, bg: Hsla) -> AnyElement {
+    icon_tile_sized(icon, color, bg, ICON_SIZE)
+}
+
+pub(super) fn icon_tile_sized(icon: CoreIcon, color: Hsla, bg: Hsla, size: f32) -> AnyElement {
     div()
         .flex()
         .items_center()
         .justify_center()
-        .size(sp(ICON_SIZE))
+        .size(sp(size))
         .rounded(sp(RADIUS_SM))
         .flex_shrink_0()
         .bg(bg)
         .child(
             Icon::new(icon_name(icon))
-                .size(sp(ICON_SIZE * 0.6))
+                .size(sp(size * 0.6))
                 .text_color(color),
         )
         .into_any_element()
@@ -214,19 +218,23 @@ pub(super) fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> 
 }
 
 pub(super) fn entry_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
+    entry_icon_sized(entry, ICON_SIZE, theme)
+}
+
+pub(super) fn entry_icon_sized(entry: &Entry, size: f32, theme: &PaletteTheme) -> AnyElement {
     if let Some(png) = &entry.icon_png {
         img(Arc::new(Image::from_bytes(
             ImageFormat::Png,
             png.as_ref().clone(),
         )))
-        .size(sp(ICON_SIZE))
+        .size(sp(size))
         .rounded(sp(RADIUS_SM))
         .flex_shrink_0()
         .into_any_element()
     } else if let Some(color) = entry_color_icon(entry) {
-        color_icon(color, ICON_SIZE)
+        color_icon(color, size)
     } else {
-        icon_tile(entry.icon, icon_tint(entry), theme.tile_bg)
+        icon_tile_sized(entry.icon, icon_tint(entry), theme.tile_bg, size)
     }
 }
 
