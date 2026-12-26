@@ -9,7 +9,6 @@ Built-in commands, actions, and panels use multi-color, Windows 11-style SVG ico
 Color icons are used for:
 
 - **Built-in commands and results** — Settings, Applications, Clipboard History, Clipboard Settings, About Mestlauch, Refresh Applications, Quit Mestlauch, system actions (Windows Settings, Task Manager, File Explorer, Terminal, Lock Screen), calculator results, and web search results.
-- **Action panel** — action rows and section headers (Actions, Configure, Manage). Dangerous actions keep the red title and `danger_soft` tile behind the color icon.
 - **Settings panel** — sidebar navigation items, section headings, launcher and settings-file rows, kind switches, and modals (hotkey recorder, alias, rename).
 - **Clipboard panel** — clipboard type icons (text, link, email, image, files), empty states, and file preview rows.
 - **Results section headers** — Favorites, Suggestions, Applications, Commands, System Actions, and Results.
@@ -19,6 +18,7 @@ Color icons are used for:
 Normal app chrome stays monochrome and continues to use the bundled Lucide `IconName` set:
 
 - Search, chevrons, close/check/menu, favorite indicators, footer hints, and button icons.
+- **Action panel (more actions menu)** — the header icon for built-in entries, section headers (Actions, Configure, Manage), and action rows. Dangerous actions keep the red title and `danger_soft` tile behind a monochrome danger icon.
 - Application icons extracted from executables (or the monochrome fallback tile when no icon is available).
 
 ### Assets and rendering
@@ -31,8 +31,10 @@ Normal app chrome stays monochrome and continues to use the bundled Lucide `Icon
 - `src/palette/render/widgets.rs` renders color icons through GPUI's SVG image path (`img(Image::from_bytes(ImageFormat::Svg, ...))`) and provides the shared helpers:
   - `color_icon` — render a `ColorIcon` at a given size.
   - `color_or_inline_core_icon` — color icon for panel headings and settings sidebar navigation items, with a monochrome fallback.
+  - `mono_core_icon` — monochrome `IconName` glyph for app chrome such as the action panel.
   - `panel_icon` — color icon for panel rows and modals, with a monochrome tile fallback.
-  - `action_icon` — color icon for action rows; dangerous actions get a `danger_soft` tile.
+  - `action_icon` — monochrome icon for action rows; dangerous actions get a `danger_soft` tile.
+  - `action_panel_header_icon` — monochrome header icon for built-in entries in the action panel; application entries keep their own icon.
   - `section_header_icon` — color icon for results section headers, with a monochrome fallback.
 - Adding a new color icon requires the SVG asset, a `ColorIcon` variant, its `svg()` arm, and a `color_icon_for` mapping when it represents a core `Icon`.
 - `cargo test` includes `ui::color_icons::tests::every_color_icon_renders_with_multiple_colors`, which rasterizes every color icon and asserts it renders with more than two opaque colors.

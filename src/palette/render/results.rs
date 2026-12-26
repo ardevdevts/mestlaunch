@@ -12,8 +12,8 @@ use crate::ui::{FOOTER_HEIGHT, PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, RO
 
 use super::super::{ModalState, PaletteRow, PaletteView};
 use super::widgets::{
-    action_icon, action_section_icon, color_or_inline_core_icon, entry_icon, inline_icon, kbd_chip,
-    panel_icon, search_box, section_header_icon,
+    action_icon, action_panel_header_icon, action_section_icon, entry_icon, inline_core_icon,
+    inline_icon, kbd_chip, panel_icon, search_box, section_header_icon,
 };
 
 impl PaletteView {
@@ -221,7 +221,7 @@ impl PaletteView {
                     .pb_2()
                     .whitespace_nowrap()
                     .flex_shrink_0()
-                    .child(color_or_inline_core_icon(
+                    .child(inline_core_icon(
                         action_section_icon(&section.title),
                         theme.muted,
                     ))
@@ -340,7 +340,7 @@ impl PaletteView {
                                     .gap_2()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(entry_icon(&panel.entry, &theme))
+                                    .child(action_panel_header_icon(&panel.entry, &theme))
                                     .child(
                                         Label::new(panel.current_level().title.clone())
                                             .text_sm()

@@ -8,7 +8,7 @@ use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::*;
 
 use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
-use crate::core::{Entry, Icon as CoreIcon};
+use crate::core::{Entry, EntryKind, Icon as CoreIcon};
 use crate::ui::{
     color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme, ICON_SIZE,
     INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, SETTINGS_ROW_HEIGHT, sp,
@@ -24,6 +24,14 @@ pub(super) fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
 
 pub(super) fn inline_core_icon(icon: CoreIcon, color: Hsla) -> AnyElement {
     inline_icon(icon_name(icon), color)
+}
+
+pub(super) fn mono_core_icon(icon: CoreIcon, size: f32, color: Hsla) -> AnyElement {
+    Icon::new(icon_name(icon))
+        .size(sp(size))
+        .text_color(color)
+        .flex_shrink_0()
+        .into_any_element()
 }
 
 pub(super) fn color_icon(icon: ColorIcon, size: f32) -> AnyElement {
@@ -48,23 +56,18 @@ pub(super) fn panel_icon(icon: CoreIcon, theme: &PaletteTheme) -> AnyElement {
 }
 
 pub(super) fn action_icon(icon: CoreIcon, danger: bool, theme: &PaletteTheme) -> AnyElement {
-    match color_icon_for(icon) {
-        Some(color) if danger => div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(sp(ICON_SIZE))
-            .rounded(sp(RADIUS_SM))
-            .flex_shrink_0()
-            .bg(theme.danger_soft)
-            .child(color_icon(color, ICON_SIZE * 0.8))
-            .into_any_element(),
-        Some(color) => color_icon(color, ICON_SIZE),
-        None => icon_tile(
-            icon,
-            if danger { theme.danger } else { theme.muted },
-            if danger { theme.danger_soft } else { theme.tile_bg },
-        ),
+    if danger {
+        icon_tile(icon, theme.danger, theme.danger_soft)
+    } else {
+        mono_core_icon(icon, ICON_SIZE, theme.muted)
+    }
+}
+
+pub(super) fn action_panel_header_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
+    if entry.kind == EntryKind::Application {
+        entry_icon(entry, theme)
+    } else {
+        mono_core_icon(entry.icon, ICON_SIZE, theme.muted)
     }
 }
 
