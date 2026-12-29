@@ -10,7 +10,7 @@ use crate::core::Icon as CoreIcon;
 use crate::ui::{PaletteTheme, FOOTER_HEIGHT, HEADER_HEIGHT, sp};
 
 use super::PaletteView;
-use widgets::{inline_core_icon, inline_icon, kbd_chip};
+use widgets::{inline_core_icon, inline_icon, kbd_symbol_chip, shortcut_symbol};
 
 mod clipboard;
 mod results;
@@ -32,8 +32,9 @@ impl PaletteView {
             .gap_3()
             .h(sp(HEADER_HEIGHT))
             .px_4()
-            .border_b_1()
-            .border_color(theme.window_border)
+            .when(!self.compact_empty_state(), |this| {
+                this.border_b_1().border_color(theme.window_border)
+            })
             .child(inline_icon(IconName::Search, theme.muted))
             .child(
                 div()
@@ -120,9 +121,9 @@ impl PaletteView {
                 h_flex()
                     .id("primary-action")
                     .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.row_hover))
                     .on_click(primary_click)
@@ -132,7 +133,7 @@ impl PaletteView {
                             .text_xs()
                             .text_color(theme.muted),
                     )
-                    .child(kbd_chip(primary_key, &theme))
+                    .child(kbd_symbol_chip(shortcut_symbol(primary_key), &theme))
                     .test_support(),
             );
         if let Some((label, keys, icon)) = secondary {
@@ -141,15 +142,18 @@ impl PaletteView {
                 h_flex()
                     .id("actions-button")
                     .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.row_hover))
                     .on_click(secondary_click)
                     .child(inline_core_icon(icon, theme.muted))
                     .child(Label::new(label).text_xs().text_color(theme.muted))
-                    .children(keys.into_iter().map(|key| kbd_chip(key, &theme)))
+                    .children(
+                        keys.into_iter()
+                            .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
+                    )
                     .test_support(),
             );
         }
@@ -165,19 +169,15 @@ impl PaletteView {
             .items_end()
             .justify_between()
             .px_4()
-            .pb_4()
-            .bg(linear_gradient(
-                180.0,
-                linear_color_stop(theme.fade, 0.0),
-                linear_color_stop(theme.window_bg, 1.0),
-            ))
+            .pb_3()
+            .bg(theme.footer_bg)
             .child(
                 div()
                     .id("menu-button")
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(sp(36.))
+                    .size(sp(32.))
                     .rounded_full()
                     .flex_shrink_0()
                     .cursor_pointer()
@@ -199,7 +199,7 @@ impl PaletteView {
         let theme = PaletteTheme::dark();
         div()
             .absolute()
-            .bottom(sp(84.))
+            .bottom(sp(FOOTER_HEIGHT + 8.0))
             .left_0()
             .right_0()
             .flex()
@@ -229,9 +229,18 @@ impl PaletteView {
 impl Render for PaletteView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = PaletteTheme::dark();
+        let compact = self.compact_empty_state();
         let header = self.render_header(cx);
-        let body = self.render_body(cx);
-        let footer = self.render_footer(cx);
+        let body = if compact {
+            None
+        } else {
+            Some(self.render_body(cx))
+        };
+        let footer = if compact {
+            None
+        } else {
+            Some(self.render_footer(cx))
+        };
         let modal = self.modal.clone();
         let toast = self.toast.clone();
         let font_family = self.core.settings.font_family.clone();
@@ -250,8 +259,8 @@ impl Render for PaletteView {
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::on_key_down))
             .child(header)
-            .child(body)
-            .child(footer)
+            .children(body)
+            .children(footer)
             .when(self.clipboard_open && self.clipboard_filter_open, |this| {
                 this.child(self.render_clipboard_filter_dropdown(cx))
             })

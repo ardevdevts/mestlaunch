@@ -108,7 +108,6 @@ impl PaletteView {
     }
 
     pub(super) fn on_hotkey_event(&mut self, event_id: u32, window: &mut Window, cx: &mut Context<Self>) {
-        eprintln!("DBG on_hotkey_event id={} visible={} active={}", event_id, self.visible, window.is_window_active());
         let Some(target) = self.hotkey_targets.get(&event_id).cloned() else {
             return;
         };

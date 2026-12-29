@@ -13,11 +13,13 @@ static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 
 pub const ICON_SIZE: f32 = 24.0;
-pub const ACTION_ICON_SIZE: f32 = 20.0;
+pub const ACTION_ICON_SIZE: f32 = 16.0;
 pub const INLINE_ICON_SIZE: f32 = 16.0;
 pub const ROW_HEIGHT: f32 = 40.0;
+pub const ACTION_ROW_HEIGHT: f32 = 36.0;
 pub const HEADER_HEIGHT: f32 = 56.0;
-pub const FOOTER_HEIGHT: f32 = 80.0;
+pub const FOOTER_HEIGHT: f32 = 64.0;
+pub const ACTION_PANEL_BOTTOM: f32 = 52.0;
 pub const SETTINGS_ROW_HEIGHT: f32 = 56.0;
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 8.0;
@@ -191,7 +193,8 @@ pub struct PaletteTheme {
     pub success: Hsla,
     pub overlay: Hsla,
     pub panel_bg: Hsla,
-    pub fade: Hsla,
+    pub action_panel_bg: Hsla,
+    pub footer_bg: Hsla,
 }
 
 impl PaletteTheme {
@@ -199,28 +202,29 @@ impl PaletteTheme {
         let opacity = background_opacity();
         Self {
             window_bg: rgba_with_opacity(0x18181A, opacity),
-            window_border: rgba(0xFFFFFF1A).into(),
+            window_border: rgba(0x343639FF).into(),
             foreground: rgba(0xF4F5F7FF).into(),
             muted: rgba(0x9BA1AEFF).into(),
             subtle: rgba(0x6F7582FF).into(),
-            row_selected: rgba(0xFFFFFF1C).into(),
-            row_hover: rgba(0xFFFFFF0D).into(),
-            tile_bg: rgba(0xFFFFFF12).into(),
-            search_bg: rgba(0xFFFFFF0A).into(),
-            search_border: rgba(0xFFFFFF14).into(),
-            pill_bg: rgba(0x202022E6).into(),
-            pill_border: rgba(0xFFFFFF1F).into(),
-            kbd_bg: rgba(0xFFFFFF14).into(),
+            row_selected: rgba(0x3A3B3EFF).into(),
+            row_hover: rgba(0x2E2F32FF).into(),
+            tile_bg: rgba(0x2A2B2DFF).into(),
+            search_bg: rgba(0x232426FF).into(),
+            search_border: rgba(0x313337FF).into(),
+            pill_bg: rgba(0x202022FF).into(),
+            pill_border: rgba(0x37383BFF).into(),
+            kbd_bg: rgba(0x303134FF).into(),
             kbd_fg: rgba(0xD7DBE3FF).into(),
             accent: rgba(0x8B9CFFFF).into(),
-            accent_soft: rgba(0x8B9CFF2E).into(),
+            accent_soft: rgba(0x32364AFF).into(),
             danger: rgba(0xFF6B6BFF).into(),
-            danger_soft: rgba(0xFF6B6B24).into(),
+            danger_soft: rgba(0x3D2A2BFF).into(),
             warning: rgba(0xF6C453FF).into(),
             success: rgba(0x5BD68AFF).into(),
-            overlay: rgba(0x00000080).into(),
-            panel_bg: rgba_with_opacity(0x1C1C1E, (opacity + 0.12).min(1.0)),
-            fade: rgba_with_opacity(0x18181A, 0.0),
+            overlay: rgba(0x0E0E10FF).into(),
+            panel_bg: rgba(0x1C1C1EFF).into(),
+            action_panel_bg: rgba(0x1C1C1EFF).into(),
+            footer_bg: rgba(0x18181AFF).into(),
         }
     }
 }

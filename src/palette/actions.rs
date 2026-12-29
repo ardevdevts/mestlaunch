@@ -134,6 +134,7 @@ impl PaletteView {
         self.selected = 0;
         self.action_panel = None;
         self.refresh_results();
+        self.sync_compact_layout(window, cx);
         cx.notify();
     }
 
@@ -144,6 +145,7 @@ impl PaletteView {
     ) {
         self.action_panel = None;
         self.modal = Some(ModalState::CalculatorHistory { selected: 0 });
+        self.sync_compact_layout(window, cx);
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -154,6 +156,7 @@ impl PaletteView {
         cx: &mut Context<Self>,
     ) {
         self.modal = None;
+        self.sync_compact_layout(window, cx);
         self.focus_search(window, cx);
         cx.notify();
     }
@@ -385,9 +388,11 @@ impl PaletteView {
         };
         let mut child_index = 0usize;
         let mut seen_actions = 0usize;
-        for section in panel.filtered_sections() {
-            child_index += 1;
-            for _ in &section.actions {
+        for (section_index, section) in panel.filtered_sections().into_iter().enumerate() {
+            if section_index > 0 {
+                child_index += 1;
+            }
+            for _ in section.actions {
                 if seen_actions == action_index {
                     return child_index;
                 }
@@ -410,8 +415,6 @@ impl PaletteView {
         let actions = self.core.actions_for(&entry, now);
         let sections = sections_from_actions(actions);
         self.action_panel = Some(ActionPanelState {
-            entry: entry.clone(),
-            kind_label: entry.kind.descriptor().label.to_string(),
             levels: vec![ActionLevel {
                 title: entry.name.clone(),
                 sections,

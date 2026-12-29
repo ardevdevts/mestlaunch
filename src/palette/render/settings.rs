@@ -192,6 +192,7 @@ impl PaletteView {
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .outline()
+                            .bg(theme.search_bg)
                             .icon(IconName::Pencil)
                             .label("Record")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -223,6 +224,8 @@ impl PaletteView {
                                     .id("font-family-input")
                                     .small()
                                     .cleanable(false)
+                                    .bg(theme.search_bg)
+                                    .border_color(theme.search_border)
                                     .aria_label("Font family"),
                             ),
                     )
@@ -232,6 +235,7 @@ impl PaletteView {
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .outline()
+                            .bg(theme.search_bg)
                             .disabled(!family_dirty)
                             .label("Apply")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -280,6 +284,28 @@ impl PaletteView {
                 ),
                 &theme,
             ),
+            settings_row_item(
+                "Window width",
+                "Width of the launcher window",
+                settings_select(&selects.window_width, 180.0, "Window width"),
+                &theme,
+            ),
+            settings_row_item(
+                "Window height",
+                "Height of the launcher window when results are visible",
+                settings_select(&selects.window_height, 180.0, "Window height"),
+                &theme,
+            ),
+            settings_row_item(
+                "Compact empty state",
+                "Show only the search bar when there is no query",
+                Switch::new("compact-empty-state-switch")
+                    .checked(self.core.settings.compact_empty_state)
+                    .on_change(cx.listener(|this, value, window, cx| {
+                        this.set_compact_empty_state(*value, window, cx);
+                    })),
+                &theme,
+            ),
         ];
 
         let calculator_rows = vec![
@@ -301,6 +327,7 @@ impl PaletteView {
                         .whitespace_nowrap()
                         .flex_shrink_0()
                         .outline()
+                        .bg(theme.search_bg)
                         .icon(IconName::RefreshCw)
                         .label("Refresh")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -372,6 +399,7 @@ impl PaletteView {
                     .whitespace_nowrap()
                     .flex_shrink_0()
                     .outline()
+                    .bg(theme.search_bg)
                     .icon(IconName::FolderOpen)
                     .label("Show in Folder")
                     .on_click(cx.listener(|this, _, window, cx| {

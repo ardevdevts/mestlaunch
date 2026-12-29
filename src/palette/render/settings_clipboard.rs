@@ -121,6 +121,8 @@ impl PaletteView {
                                         .id("clipboard-ignore-input")
                                         .small()
                                         .cleanable(false)
+                                        .bg(theme.search_bg)
+                                        .border_color(theme.search_border)
                                         .aria_label("Ignored app name"),
                                 ),
                         )
@@ -130,6 +132,7 @@ impl PaletteView {
                                 .whitespace_nowrap()
                                 .flex_shrink_0()
                                 .outline()
+                                .bg(theme.search_bg)
                                 .label("Add")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.add_ignored_app(window, cx);
@@ -214,6 +217,7 @@ impl PaletteView {
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .outline()
+                            .bg(theme.search_bg)
                             .icon(IconName::FolderOpen)
                             .label("Show in Folder")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -233,6 +237,7 @@ impl PaletteView {
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .outline()
+                            .bg(theme.search_bg)
                             .icon(IconName::Trash)
                             .label("Clear History")
                             .on_click(cx.listener(|this, _, window, cx| {

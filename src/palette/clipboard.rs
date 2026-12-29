@@ -6,7 +6,7 @@ use gpui_kit::*;
 use crate::app::now_secs;
 use crate::core::clipboard::{ClipboardFilter, ClipboardItem, ClipboardKind};
 use crate::core::settings::ClipboardPrimaryAction;
-use crate::core::{ActionCommand, Entry, EntryKind, EntryPayload};
+use crate::core::ActionCommand;
 use crate::platform;
 
 use super::actions::sections_from_actions;
@@ -30,6 +30,7 @@ impl PaletteView {
         window.set_window_title("Clipboard History");
         self.clipboard_selected = 0;
         self.refresh_clipboard_items();
+        self.sync_compact_layout(window, cx);
         self.focus_search(window, cx);
         cx.notify();
     }
@@ -45,6 +46,7 @@ impl PaletteView {
         window.set_window_title("Mestlauch");
         self.selected = 0;
         self.refresh_results();
+        self.sync_compact_layout(window, cx);
         self.focus_search(window, cx);
         cx.notify();
     }
@@ -314,24 +316,7 @@ impl PaletteView {
         };
         let actions = self.core.clipboard_actions_for(&item);
         let sections = sections_from_actions(actions);
-        let thumb = item
-            .thumb_file
-            .as_deref()
-            .and_then(|file| self.clipboard_thumbs.get(file).cloned());
-        let entry = Entry::new(
-            format!("clip:{}", item.id),
-            item.display_title(),
-            EntryKind::Command,
-            item.icon(),
-            EntryPayload::Command {
-                command_id: String::new(),
-            },
-        )
-        .subtitle(item.preview_text())
-        .icon_png(thumb.map(|bytes| bytes.as_ref().clone()));
         self.action_panel = Some(ActionPanelState {
-            entry,
-            kind_label: item.kind_label().to_string(),
             levels: vec![ActionLevel {
                 title: item.display_title(),
                 sections,

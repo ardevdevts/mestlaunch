@@ -8,7 +8,7 @@ use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::*;
 
 use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
-use crate::core::{Entry, EntryKind, Icon as CoreIcon};
+use crate::core::{Entry, Icon as CoreIcon};
 use crate::ui::{
     color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme,
     ACTION_ICON_SIZE, ICON_SIZE, INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, SETTINGS_ROW_HEIGHT, sp,
@@ -56,19 +56,12 @@ pub(super) fn panel_icon(icon: CoreIcon, theme: &PaletteTheme) -> AnyElement {
 }
 
 pub(super) fn action_icon(icon: CoreIcon, danger: bool, theme: &PaletteTheme) -> AnyElement {
-    if danger {
-        icon_tile_sized(icon, theme.danger, theme.danger_soft, ACTION_ICON_SIZE)
+    let color = if danger {
+        theme.danger
     } else {
-        mono_core_icon(icon, ACTION_ICON_SIZE, theme.muted)
-    }
-}
-
-pub(super) fn action_panel_header_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
-    if entry.kind == EntryKind::Application {
-        entry_icon_sized(entry, ACTION_ICON_SIZE, theme)
-    } else {
-        mono_core_icon(entry.icon, ACTION_ICON_SIZE, theme.muted)
-    }
+        theme.foreground
+    };
+    mono_core_icon(icon, ACTION_ICON_SIZE, color)
 }
 
 pub(super) fn clipboard_filter_title(filter: ClipboardFilter) -> &'static str {
@@ -159,16 +152,6 @@ pub(super) fn section_heading(icon: CoreIcon, title: &'static str, theme: &Palet
         .into_any_element()
 }
 
-pub(super) fn action_section_icon(title: &str) -> CoreIcon {
-    match title {
-        "Actions" => CoreIcon::Play,
-        "Calculator" => CoreIcon::Calculator,
-        "Configure" => CoreIcon::Sliders,
-        "Manage" => CoreIcon::Settings,
-        _ => CoreIcon::Info,
-    }
-}
-
 pub(super) fn section_icon(title: &str) -> IconName {
     match title {
         "Favorites" => IconName::Star,
@@ -214,6 +197,47 @@ pub(super) fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> 
         .text_xs()
         .text_color(theme.kbd_fg)
         .child(label.into())
+        .into_any_element()
+}
+
+pub(super) fn shortcut_symbol(token: &str) -> &str {
+    match token {
+        "Ctrl" | "Control" => "⌃",
+        "Alt" | "Option" => "⌥",
+        "Shift" => "⇧",
+        "Win" | "Super" | "Cmd" | "Meta" => "⊞",
+        "Enter" | "Return" => "↵",
+        "Esc" | "Escape" => "⎋",
+        "Tab" => "⇥",
+        "Backspace" => "⌫",
+        "Delete" | "Del" => "⌦",
+        "Space" => "␣",
+        "Up" => "↑",
+        "Down" => "↓",
+        "Left" => "←",
+        "Right" => "→",
+        other => other,
+    }
+}
+
+pub(super) fn kbd_symbol_chip(symbol: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(sp(16.))
+        .h(sp(16.))
+        .px_1()
+        .rounded(sp(RADIUS_SM))
+        .whitespace_nowrap()
+        .flex_shrink_0()
+        .bg(theme.kbd_bg)
+        .border_1()
+        .border_color(theme.window_border)
+        .text_xs()
+        .line_height(sp(14.))
+        .text_color(theme.kbd_fg)
+        .child(symbol.into())
         .into_any_element()
 }
 

@@ -6,7 +6,7 @@ use gpui_kit::*;
 use crate::core::settings::{
     BackgroundMaterial, ClipboardPrimaryAction, DecimalSeparator, Settings,
 };
-use crate::ui::sp;
+use crate::ui::{PaletteTheme, sp};
 
 #[derive(Clone)]
 pub(super) struct Choice<T> {
@@ -45,6 +45,8 @@ pub(super) struct SettingsSelects {
     pub font_weight: ChoiceSelect<u16>,
     pub background_material: ChoiceSelect<BackgroundMaterial>,
     pub background_opacity: ChoiceSelect<f32>,
+    pub window_width: ChoiceSelect<f32>,
+    pub window_height: ChoiceSelect<f32>,
     pub decimal_separator: ChoiceSelect<DecimalSeparator>,
     pub clipboard_retention: ChoiceSelect<u32>,
     pub clipboard_max_items: ChoiceSelect<usize>,
@@ -106,6 +108,20 @@ impl SettingsSelects {
             format_percent,
         );
 
+        let width_options = [600.0f32, 680.0, 760.0, 860.0, 960.0, 1080.0, 1200.0]
+            .into_iter()
+            .map(|width| Choice::new(format_pixels(width), width))
+            .collect();
+        let (width_options, width_selected) =
+            with_current_f32(width_options, settings.window_width, format_pixels);
+
+        let height_options = [360.0f32, 420.0, 480.0, 540.0, 600.0, 680.0, 760.0]
+            .into_iter()
+            .map(|height| Choice::new(format_pixels(height), height))
+            .collect();
+        let (height_options, height_selected) =
+            with_current_f32(height_options, settings.window_height, format_pixels);
+
         let separator_options = DecimalSeparator::ALL
             .into_iter()
             .map(|separator| Choice::new(separator.label(), separator))
@@ -164,6 +180,8 @@ impl SettingsSelects {
             font_weight: new_select(weight_options, weight_selected, window, cx),
             background_material: new_select(material_options, material_selected, window, cx),
             background_opacity: new_select(opacity_options, opacity_selected, window, cx),
+            window_width: new_select(width_options, width_selected, window, cx),
+            window_height: new_select(height_options, height_selected, window, cx),
             decimal_separator: new_select(separator_options, separator_selected, window, cx),
             clipboard_retention: new_select(retention_options, retention_selected, window, cx),
             clipboard_max_items: new_select(max_items_options, max_items_selected, window, cx),
@@ -223,10 +241,14 @@ fn format_percent(value: f32) -> String {
 }
 
 fn format_font_size(size: f32) -> String {
-    if (size - size.round()).abs() < 0.01 {
-        format!("{} px", size.round() as i32)
+    format_pixels(size)
+}
+
+fn format_pixels(value: f32) -> String {
+    if (value - value.round()).abs() < 0.01 {
+        format!("{} px", value.round() as i32)
     } else {
-        format!("{size:.1} px")
+        format!("{value:.1} px")
     }
 }
 
@@ -248,6 +270,7 @@ pub(super) fn settings_select_with_disabled<T: Clone + PartialEq + 'static>(
         "settings-select-{}",
         label.to_lowercase().replace(' ', "-")
     );
+    let theme = PaletteTheme::dark();
     div()
         .w(sp(width))
         .flex_shrink_0()
@@ -255,6 +278,8 @@ pub(super) fn settings_select_with_disabled<T: Clone + PartialEq + 'static>(
             Select::new(state)
                 .id(id)
                 .small()
+                .bg(theme.search_bg)
+                .border_color(theme.search_border)
                 .accessibility_label(label)
                 .disabled(disabled),
         )

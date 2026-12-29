@@ -109,6 +109,12 @@ pub struct Settings {
     pub background_material: BackgroundMaterial,
     #[serde(default = "default_background_opacity")]
     pub background_opacity: f32,
+    #[serde(default = "default_window_width")]
+    pub window_width: f32,
+    #[serde(default = "default_window_height")]
+    pub window_height: f32,
+    #[serde(default)]
+    pub compact_empty_state: bool,
     #[serde(default = "default_true")]
     pub clipboard_enabled: bool,
     #[serde(default = "default_clipboard_max_items")]
@@ -155,6 +161,14 @@ fn default_background_opacity() -> f32 {
     0.7
 }
 
+fn default_window_width() -> f32 {
+    860.0
+}
+
+fn default_window_height() -> f32 {
+    600.0
+}
+
 fn default_true() -> bool {
     true
 }
@@ -179,6 +193,9 @@ impl Default for Settings {
             font_family: default_font_family(),
             background_material: BackgroundMaterial::default(),
             background_opacity: default_background_opacity(),
+            window_width: default_window_width(),
+            window_height: default_window_height(),
+            compact_empty_state: false,
             clipboard_enabled: default_true(),
             clipboard_max_items: default_clipboard_max_items(),
             clipboard_retention_days: 0,
@@ -202,6 +219,8 @@ impl Settings {
             self.font_family = default_font_family();
         }
         self.background_opacity = self.background_opacity.clamp(0.3, 1.0);
+        self.window_width = self.window_width.clamp(480.0, 1600.0);
+        self.window_height = self.window_height.clamp(240.0, 1200.0);
         self.clipboard_max_items = self.clipboard_max_items.clamp(10, 2000);
         self.clipboard_retention_days = self.clipboard_retention_days.min(3650);
         self.clipboard_ignored_apps = self

@@ -16,9 +16,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, LoadImageW, SendMessageW,
-    SetForegroundWindow, ShowWindow, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON,
-    SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, WM_SETICON,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowThreadProcessId, LoadImageW,
+    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    GWL_EXSTYLE, GWL_STYLE, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON,
+    SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, WM_SETICON, WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW, WS_SYSMENU,
 };
 
 
@@ -44,6 +47,24 @@ pub fn show_window(hwnd: isize) {
 pub fn hide_window(hwnd: isize) {
     unsafe {
         ShowWindow(hwnd as HWND, SW_HIDE);
+    }
+}
+
+pub fn hide_from_taskbar(hwnd: isize) {
+    let hwnd = hwnd as HWND;
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let style = (style & !(WS_EX_APPWINDOW as isize)) | (WS_EX_TOOLWINDOW as isize);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 
@@ -101,6 +122,24 @@ pub fn apply_window_effects(hwnd: isize, material: crate::core::settings::Backgr
             }
         };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        // DWM draws its own caption buttons over an extended frame when the
+        // window has WS_SYSMENU, even though GPUI hides the title bar.
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        let style = if material == BackgroundMaterial::None {
+            style | (WS_SYSMENU as isize)
+        } else {
+            style & !(WS_SYSMENU as isize)
+        };
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 

@@ -129,6 +129,28 @@ impl SettingsView {
             },
         ));
         subscriptions.push(cx.subscribe_in(
+            &selects.window_width,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<f32>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_window_width(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &selects.window_height,
+            window,
+            |this: &mut Self, _, event: &SelectEvent<ChoiceDelegate<f32>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.palette.update(cx, |palette, cx| {
+                        palette.set_window_height(*value, window, cx);
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
             &selects.decimal_separator,
             window,
             |this: &mut Self,

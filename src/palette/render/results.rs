@@ -2,18 +2,21 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::label::Label;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::core::hotkey::HotkeyTarget;
 use crate::core::{EntryPayload, Icon as CoreIcon};
-use crate::ui::{FOOTER_HEIGHT, PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp};
+use crate::ui::{
+    ACTION_PANEL_BOTTOM, ACTION_ROW_HEIGHT, FOOTER_HEIGHT, HEADER_HEIGHT, PaletteTheme, RADIUS_LG,
+    RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp,
+};
 
 use super::super::{ModalState, PaletteRow, PaletteView};
 use super::widgets::{
-    action_icon, action_panel_header_icon, action_section_icon, entry_icon, inline_core_icon,
-    inline_icon, kbd_chip, panel_icon, search_box, section_header_icon,
+    action_icon, entry_icon, inline_icon, kbd_chip, kbd_symbol_chip, panel_icon,
+    section_header_icon, shortcut_symbol,
 };
 
 impl PaletteView {
@@ -191,7 +194,17 @@ impl PaletteView {
             );
         }
         if let Some(hotkey) = hotkey {
-            row = row.child(kbd_chip(hotkey, &theme));
+            row = row.child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .children(
+                        hotkey
+                            .split('+')
+                            .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
+                    ),
+            );
         }
         row = row.child(
             Label::new(entry.kind.descriptor().label)
@@ -211,45 +224,24 @@ impl PaletteView {
         let sections = panel.filtered_sections();
         let mut action_index = 0usize;
         let mut children: Vec<AnyElement> = Vec::new();
-        for section in sections {
-            children.push(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .pt_2()
-                    .pb_2()
-                    .whitespace_nowrap()
-                    .flex_shrink_0()
-                    .child(inline_core_icon(
-                        action_section_icon(&section.title),
-                        theme.muted,
-                    ))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(theme.muted)
-                            .child(section.title),
-                    )
-                    .into_any_element(),
-            );
+        for (section_index, section) in sections.into_iter().enumerate() {
+            if section_index > 0 {
+                children.push(
+                    div()
+                        .h(sp(1.))
+                        .mt_2()
+                        .mb_1()
+                        .flex_shrink_0()
+                        .bg(theme.window_border)
+                        .into_any_element(),
+                );
+            }
             for action in section.actions {
                 let index = action_index;
                 action_index += 1;
                 let selected = index == panel.selected;
                 let has_children = !action.children.is_empty();
                 let danger = action.dangerous;
-                let selected_bg = if danger {
-                    theme.danger_soft
-                } else {
-                    theme.row_selected
-                };
-                let hover_bg = if danger {
-                    theme.danger_soft
-                } else {
-                    theme.row_hover
-                };
                 let title_color = if danger {
                     theme.danger
                 } else {
@@ -261,15 +253,15 @@ impl PaletteView {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap_3()
-                        .h(sp(ROW_HEIGHT))
+                        .gap_2()
+                        .h(sp(ACTION_ROW_HEIGHT))
                         .px_2()
                         .whitespace_nowrap()
                         .flex_shrink_0()
                         .rounded(sp(RADIUS_MD))
                         .cursor_pointer()
-                        .when(selected, |this| this.bg(selected_bg))
-                        .hover(|style| style.bg(hover_bg))
+                        .when(selected, |this| this.bg(theme.row_selected))
+                        .hover(|style| style.bg(theme.row_hover))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(panel) = this.action_panel.as_mut() {
                                 panel.selected = index;
@@ -286,7 +278,17 @@ impl PaletteView {
                                 .truncate(),
                         )
                         .when_some(action.shortcut.clone(), |this, shortcut| {
-                            this.child(kbd_chip(shortcut, &theme))
+                            this.child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .flex_shrink_0()
+                                    .children(
+                                        shortcut
+                                            .split('+')
+                                            .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
+                                    ),
+                            )
                         })
                         .when(has_children, |this| {
                             this.child(inline_icon(IconName::ChevronRight, theme.muted))
@@ -307,64 +309,50 @@ impl PaletteView {
             );
         }
 
+        let panel_width = (self.core.settings.window_width * 0.4).clamp(200.0, 280.0);
+        let panel_max_height = (self.core.settings.window_height
+            - HEADER_HEIGHT
+            - ACTION_PANEL_BOTTOM
+            - 8.0)
+            .max(120.0);
         div()
             .absolute()
             .right_4()
-            .bottom(sp(64.))
-            .w(sp(320.))
-            .max_h(sp(360.))
+            .bottom(sp(ACTION_PANEL_BOTTOM))
+            .w(sp(panel_width))
+            .max_h(sp(panel_max_height))
             .flex()
             .flex_col()
             .rounded(sp(RADIUS_LG))
-            .bg(theme.panel_bg)
+            .bg(theme.action_panel_bg)
             .border_1()
             .border_color(theme.window_border)
             .shadow_lg()
             .overflow_hidden()
             .child(
-                v_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_2()
+                h_flex()
                     .flex_shrink_0()
-                    .border_b_1()
-                    .border_color(theme.window_border)
+                    .px_4()
+                    .pt_2()
+                    .pb_2()
                     .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(action_panel_header_icon(&panel.entry, &theme))
-                                    .child(
-                                        Label::new(panel.current_level().title.clone())
-                                            .text_sm()
-                                            .font_semibold()
-                                            .text_color(theme.foreground)
-                                            .flex_1()
-                                            .min_w_0(),
-                                    ),
-                            )
-                            .child(
-                                Label::new(panel.kind_label.clone())
-                                    .text_xs()
-                                    .text_color(theme.muted),
-                            ),
-                    )
-                    .child(search_box(&self.action_search_input, &theme)),
+                        Label::new(panel.current_level().title.clone())
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(theme.muted)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    ),
             )
             .child(
                 div()
                     .id("action-list")
                     .flex()
                     .flex_col()
-                    .p_1()
-                    .gap_1()
+                    .px_2()
+                    .pt_1()
+                    .pb_2()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -374,17 +362,18 @@ impl PaletteView {
             )
             .child(
                 h_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_3()
-                    .whitespace_nowrap()
                     .flex_shrink_0()
                     .border_t_1()
                     .border_color(theme.window_border)
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child("Enter to run")
-                    .child("Esc to close"),
+                    .px_2()
+                    .py_1()
+                    .child(
+                        Input::new(&self.action_search_input)
+                            .appearance(false)
+                            .cleanable(false)
+                            .small()
+                            .flex_1(),
+                    ),
             )
             .into_any_element()
     }
@@ -516,7 +505,12 @@ impl PaletteView {
                                 .text_color(theme.muted),
                         )
                     })
-                    .child(Input::new(&self.alias_input).cleanable(true))
+                    .child(
+                        Input::new(&self.alias_input)
+                            .cleanable(true)
+                            .bg(theme.search_bg)
+                            .border_color(theme.search_border),
+                    )
                     .child(
                         Label::new("Esc cancels")
                             .text_xs()
@@ -565,7 +559,12 @@ impl PaletteView {
                                 .text_color(theme.muted),
                         )
                     })
-                    .child(Input::new(&self.clipboard_rename_input).cleanable(true))
+                    .child(
+                        Input::new(&self.clipboard_rename_input)
+                            .cleanable(true)
+                            .bg(theme.search_bg)
+                            .border_color(theme.search_border),
+                    )
                     .child(
                         Label::new("Esc cancels")
                             .text_xs()

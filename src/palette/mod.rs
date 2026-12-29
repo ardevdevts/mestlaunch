@@ -16,7 +16,8 @@ use crate::core::settings::BackgroundMaterial;
 use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
 use crate::platform::{self, GlobalHotkey};
 use crate::ui::{
-    set_background_opacity as set_global_background_opacity, set_ui_scale, sp, PaletteTheme,
+    set_background_opacity as set_global_background_opacity, set_ui_scale, sp, HEADER_HEIGHT,
+    PaletteTheme,
 };
 
 mod actions;
@@ -54,8 +55,6 @@ struct ActionLevel {
 }
 
 struct ActionPanelState {
-    entry: Entry,
-    kind_label: String,
     levels: Vec<ActionLevel>,
     selected: usize,
     query: String,
@@ -126,6 +125,7 @@ pub struct PaletteView {
     settings_focus_handle: Option<FocusHandle>,
     visible: bool,
     has_been_active: bool,
+    compact_layout: bool,
     hotkeys: Vec<GlobalHotkey>,
     hotkey_targets: HashMap<u32, HotkeyTarget>,
     hotkey_errors: Vec<String>,
@@ -203,8 +203,10 @@ impl PaletteView {
         if let Some(hwnd) = hwnd {
             platform::apply_window_effects(hwnd, material);
             platform::apply_window_icon(hwnd);
+            platform::hide_from_taskbar(hwnd);
         }
 
+        let compact_layout = core.settings.compact_empty_state;
         let mut view = Self {
             core,
             focus_handle,
@@ -250,6 +252,7 @@ impl PaletteView {
             settings_focus_handle: None,
             visible: true,
             has_been_active: window.is_window_active(),
+            compact_layout,
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
             hotkey_errors: Vec::new(),
@@ -272,11 +275,9 @@ impl PaletteView {
 
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(event_id) = hotkey_rx.recv().await {
-                eprintln!("DBG hotkey task got {event_id}");
-                let result = this.update_in(cx, |view, window, cx| {
+                update_palette_window(&this, cx, |view, window, cx| {
                     view.on_hotkey_event(event_id, window, cx);
                 });
-                eprintln!("DBG hotkey task update_in ok={}", result.is_ok());
             }
         })
         .detach();
@@ -287,25 +288,23 @@ impl PaletteView {
                 cx.background_executor()
                     .timer(Duration::from_millis(1500))
                     .await;
-                let _ = this.update_in(cx, |view, window, cx| {
+                update_palette_window(&this, cx, |view, window, cx| {
                     view.hotkey_targets.insert(0, HotkeyTarget::ToggleLauncher);
                     view.show(window, cx);
                 });
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                let _ = this.update_in(cx, |view, window, cx| {
+                update_palette_window(&this, cx, |view, window, cx| {
                     view.open_settings_window(SettingsTab::General, window, cx);
                 });
                 cx.background_executor()
                     .timer(Duration::from_millis(1500))
                     .await;
-                eprintln!("DBG agent trigger send hotkey 0");
                 let _ = tx.try_send(0);
                 cx.background_executor()
                     .timer(Duration::from_millis(1500))
                     .await;
-                eprintln!("DBG agent trigger send hotkey 0 again");
                 let _ = tx.try_send(0);
             })
             .detach();
@@ -317,7 +316,7 @@ impl PaletteView {
                     .timer(Duration::from_millis(90))
                     .await;
                 while clipboard_rx.try_recv().is_ok() {}
-                let _ = this.update_in(cx, |view, window, cx| {
+                update_palette_window(&this, cx, |view, window, cx| {
                     view.capture_clipboard_now(window, cx);
                 });
             }
@@ -326,7 +325,7 @@ impl PaletteView {
 
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = tray_rx.recv().await {
-                let _ = this.update_in(cx, |view, window, cx| {
+                update_palette_window(&this, cx, |view, window, cx| {
                     view.on_tray_event(event, window, cx);
                 });
             }
@@ -342,6 +341,37 @@ impl PaletteView {
     fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_input
             .update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    pub(super) fn compact_empty_state(&self) -> bool {
+        self.core.settings.compact_empty_state
+            && self.query.trim().is_empty()
+            && !self.clipboard_open
+            && self.action_panel.is_none()
+            && self.modal.is_none()
+    }
+
+    pub(super) fn sync_compact_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let compact = self.compact_empty_state();
+        if compact == self.compact_layout {
+            return;
+        }
+        self.compact_layout = compact;
+        let width = self.core.settings.window_width;
+        let height = if compact {
+            HEADER_HEIGHT
+        } else {
+            self.core.settings.window_height
+        };
+        let target = size(sp(width), sp(height));
+        if window.window_handle() == self.window_handle {
+            window.resize(target);
+        } else {
+            let _ = self
+                .window_handle
+                .update(cx, |_, window, _| window.resize(target));
+        }
+        cx.notify();
     }
 
     fn refresh_results(&mut self) {
@@ -469,6 +499,16 @@ impl PaletteView {
 
 }
 
+fn update_palette_window(
+    this: &WeakEntity<PaletteView>,
+    cx: &mut AsyncWindowContext,
+    update: impl FnOnce(&mut PaletteView, &mut Window, &mut Context<PaletteView>),
+) {
+    let _ = cx.update(|window, cx| {
+        let _ = this.update(cx, |view, cx| update(view, window, cx));
+    });
+}
+
 fn suggestion_priority(kind: EntryKind) -> u8 {
     match kind {
         EntryKind::Application => 0,
@@ -489,7 +529,7 @@ pub fn open_palette(cx: &mut App) {
     }
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |theme| {
-        theme.background = transparent_black();
+        theme.background = rgba(0x18181AFF).into();
     });
     // Theme::change resets the base theme, so the caret policy has to be set
     // after it. Blinking spawns a timer task that re-enters the App borrow
@@ -505,14 +545,21 @@ pub fn open_palette(cx: &mut App) {
         settings.background_opacity
     };
     set_global_background_opacity(opacity);
-    let width = sp(860.0);
-    let height = sp(600.0);
+    let width = sp(settings.window_width);
+    let height = if settings.compact_empty_state {
+        sp(HEADER_HEIGHT)
+    } else {
+        sp(settings.window_height)
+    };
     let (x, y) = cx
         .primary_display()
         .map(|display| {
             let bounds = display.visible_bounds();
             let x = bounds.origin.x + (bounds.size.width - width) / 2.0;
-            let y = bounds.origin.y + sp(120.0);
+            let max_y = bounds.origin.y + bounds.size.height - height - sp(24.0);
+            let y = (bounds.origin.y + sp(120.0))
+                .min(max_y)
+                .max(bounds.origin.y);
             (x, y)
         })
         .unwrap_or((sp(100.0), sp(100.0)));

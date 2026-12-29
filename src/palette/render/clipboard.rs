@@ -436,7 +436,7 @@ impl PaletteView {
                     .flex_shrink_0()
                     .justify_end()
                     .px_4()
-                    .pb_4()
+                    .pb_3()
                     .pt_2()
                     .child(
                         h_flex()
@@ -450,8 +450,8 @@ impl PaletteView {
                             .child(
                                 div()
                                     .id("clipboard-primary-action")
-                                    .px_3()
-                                    .py_2()
+                                    .px_2()
+                                    .py_1()
                                     .cursor_pointer()
                                     .whitespace_nowrap()
                                     .hover(|style| style.bg(theme.row_hover))
@@ -465,7 +465,7 @@ impl PaletteView {
                                     )
                                     .test_support(),
                             )
-                            .child(div().w(sp(1.)).h(sp(20.)).bg(theme.window_border))
+                            .child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border))
                             .child(
                                 div()
                                     .id("clipboard-primary-actions")
@@ -473,7 +473,7 @@ impl PaletteView {
                                     .items_center()
                                     .justify_center()
                                     .px_2()
-                                    .py_2()
+                                    .py_1()
                                     .cursor_pointer()
                                     .hover(|style| style.bg(theme.row_hover))
                                     .on_click(cx.listener(|this, _, window, cx| {

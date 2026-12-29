@@ -116,7 +116,6 @@ impl GlobalHotkey {
                     break;
                 }
                 if message.message == WM_HOTKEY {
-                    eprintln!("DBG WM_HOTKEY id={}", event_id);
                     let _ = sender.try_send(event_id);
                 }
             }

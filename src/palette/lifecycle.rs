@@ -45,7 +45,6 @@ impl PaletteView {
     }
 
     pub(super) fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        eprintln!("DBG show hwnd={:?}", self.hwnd);
         let foreground = platform::foreground_window();
         if !platform::is_tray_foreground(foreground) {
             self.previous_foreground = foreground;
@@ -70,12 +69,12 @@ impl PaletteView {
         window.set_window_title("Mestlauch");
         self.selected = 0;
         self.refresh_results();
+        self.sync_compact_layout(window, cx);
         self.focus_search(window, cx);
         cx.notify();
     }
 
     pub(super) fn hide(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        eprintln!("DBG hide");
         self.visible = false;
         if let Some(hwnd) = self.hwnd {
             platform::hide_window(hwnd);
@@ -145,7 +144,7 @@ impl PaletteView {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update_in(cx, |view, _, cx| {
+            let _ = this.update(cx, |view, cx| {
                 if view
                     .toast
                     .as_ref()

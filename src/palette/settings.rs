@@ -4,7 +4,9 @@ use crate::app::now_secs;
 use crate::core::settings::{BackgroundMaterial, DecimalSeparator};
 use crate::core::{ActionCommand, EntryKind, SettingsTab};
 use crate::platform;
-use crate::ui::{set_background_opacity as set_global_background_opacity, set_ui_scale, sp};
+use crate::ui::{
+    set_background_opacity as set_global_background_opacity, set_ui_scale, sp, HEADER_HEIGHT,
+};
 
 use super::settings_window::SettingsView;
 use super::PaletteView;
@@ -111,6 +113,40 @@ impl PaletteView {
         self.apply_appearance(window, cx);
     }
 
+    pub(super) fn set_window_width(
+        &mut self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.settings.window_width = width.clamp(480.0, 1600.0);
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
+    pub(super) fn set_window_height(
+        &mut self,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.settings.window_height = height.clamp(240.0, 1200.0);
+        self.core.save();
+        self.apply_appearance(window, cx);
+    }
+
+    pub(super) fn set_compact_empty_state(
+        &mut self,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.core.settings.compact_empty_state = enabled;
+        self.core.save();
+        self.sync_compact_layout(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &self.core.settings;
         set_ui_scale(settings.ui_scale);
@@ -122,6 +158,12 @@ impl PaletteView {
         set_global_background_opacity(opacity);
         let rem = settings.font_size * settings.ui_scale;
         let material = settings.background_material;
+        let palette_width = settings.window_width;
+        let palette_height = if self.compact_empty_state() {
+            HEADER_HEIGHT
+        } else {
+            settings.window_height
+        };
         let background = if material == BackgroundMaterial::None {
             WindowBackgroundAppearance::Opaque
         } else {
@@ -134,7 +176,7 @@ impl PaletteView {
                 platform::apply_window_effects(hwnd, material);
             }
             if resize_palette {
-                window.resize(size(sp(860.0), sp(600.0)));
+                window.resize(size(sp(palette_width), sp(palette_height)));
             }
         };
         let current = window.window_handle();
@@ -180,7 +222,6 @@ impl PaletteView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        eprintln!("DBG open_settings_window tab={:?} visible={}", tab, self.visible);
         self.settings_tab = tab;
         self.settings_query.clear();
         self.settings_search_input
@@ -269,7 +310,6 @@ impl PaletteView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        eprintln!("DBG open_settings_window tab={:?} visible={}", tab, self.visible);
         self.settings_tab = tab;
         self.settings_query.clear();
         self.settings_search_input

@@ -36,6 +36,8 @@ mod fallback {
 
     pub fn apply_window_icon(_hwnd: isize) {}
 
+    pub fn hide_from_taskbar(_hwnd: isize) {}
+
     pub fn extract_icon_png(_path: &Path) -> Option<Vec<u8>> {
         None
     }

@@ -14,7 +14,7 @@ impl PaletteView {
             subscriptions.push(cx.subscribe_in(
                 &self.search_input,
                 window,
-                |this: &mut Self, state, event: &InputEvent, _window, cx| {
+                |this: &mut Self, state, event: &InputEvent, window, cx| {
                     if matches!(event, InputEvent::Change) {
                         this.query = state.read(cx).value().to_string();
                         if this.clipboard_open {
@@ -24,6 +24,7 @@ impl PaletteView {
                             this.selected = 0;
                             this.refresh_results();
                         }
+                        this.sync_compact_layout(window, cx);
                         cx.notify();
                     }
                 },
@@ -189,6 +190,7 @@ impl PaletteView {
                             }
                         }
                     } else {
+                        let compact = view.compact_empty_state();
                         match key {
                             "escape" => {
                                 if !view.query.is_empty() {
@@ -197,17 +199,18 @@ impl PaletteView {
                                         .update(cx, |state, cx| state.set_value("", window, cx));
                                     view.selected = 0;
                                     view.refresh_results();
+                                    view.sync_compact_layout(window, cx);
                                     cx.notify();
                                 } else {
                                     view.hide(window, cx);
                                 }
                                 handled = true;
                             }
-                            "up" => {
+                            "up" if !compact => {
                                 view.move_selection(-1, cx);
                                 handled = true;
                             }
-                            "down" => {
+                            "down" if !compact => {
                                 view.move_selection(1, cx);
                                 handled = true;
                             }
@@ -217,7 +220,7 @@ impl PaletteView {
                             "enter" if ctrl && !shift => {
                                 handled = view.calculator_put_in_search(window, cx);
                             }
-                            "enter" if !modifiers.modified() => {
+                            "enter" if !modifiers.modified() && !compact => {
                                 view.confirm_selected(window, cx);
                                 handled = true;
                             }
@@ -227,11 +230,11 @@ impl PaletteView {
                             "c" if ctrl_alt && !shift => {
                                 handled = view.calculator_copy_unformatted(window, cx);
                             }
-                            "k" if ctrl && !shift => {
+                            "k" if ctrl && !shift && !compact => {
                                 view.open_action_panel(window, cx);
                                 handled = true;
                             }
-                            "f" if ctrl && !shift => {
+                            "f" if ctrl && !shift && !compact => {
                                 view.toggle_favorite_selection(window, cx);
                                 handled = true;
                             }
@@ -239,7 +242,7 @@ impl PaletteView {
                                 view.open_settings_window(SettingsTab::General, window, cx);
                                 handled = true;
                             }
-                            "o" if ctrl && shift => {
+                            "o" if ctrl && shift && !compact => {
                                 view.reveal_selected_application(window, cx);
                                 handled = true;
                             }
@@ -453,7 +456,6 @@ impl PaletteView {
     ) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
-        eprintln!("DBG settings key={} mods={:?}", key, modifiers);
 
         if self.modal.is_some() {
             self.handle_modal_key(event, window, cx);
@@ -560,6 +562,7 @@ impl PaletteView {
             return;
         }
 
+        let compact = self.compact_empty_state();
         match key {
             "escape" => {
                 if !self.query.is_empty() {
@@ -568,6 +571,7 @@ impl PaletteView {
                         .update(cx, |state, cx| state.set_value("", window, cx));
                     self.selected = 0;
                     self.refresh_results();
+                    self.sync_compact_layout(window, cx);
                     cx.notify();
                 } else {
                     self.hide(window, cx);
@@ -575,12 +579,12 @@ impl PaletteView {
                 cx.stop_propagation();
                 window.prevent_default();
             }
-            "up" => {
+            "up" if !compact => {
                 self.move_selection(-1, cx);
                 cx.stop_propagation();
                 window.prevent_default();
             }
-            "down" => {
+            "down" if !compact => {
                 self.move_selection(1, cx);
                 cx.stop_propagation();
                 window.prevent_default();
@@ -597,7 +601,7 @@ impl PaletteView {
                     window.prevent_default();
                 }
             }
-            "enter" if !modifiers.modified() => {
+            "enter" if !modifiers.modified() && !compact => {
                 self.confirm_selected(window, cx);
                 cx.stop_propagation();
                 window.prevent_default();
@@ -614,12 +618,12 @@ impl PaletteView {
                     window.prevent_default();
                 }
             }
-            "k" if modifiers.control => {
+            "k" if modifiers.control && !compact => {
                 self.open_action_panel(window, cx);
                 cx.stop_propagation();
                 window.prevent_default();
             }
-            "f" if modifiers.control => {
+            "f" if modifiers.control && !compact => {
                 if let Some(entry) = self
                     .flat_entries
                     .get(self.selected)
@@ -642,7 +646,7 @@ impl PaletteView {
                 cx.stop_propagation();
                 window.prevent_default();
             }
-            "o" if modifiers.control && modifiers.shift => {
+            "o" if modifiers.control && modifiers.shift && !compact => {
                 if let Some(entry) = self
                     .flat_entries
                     .get(self.selected)
