@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMSBT_NONE,
     DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
@@ -13,15 +13,17 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
+    ReleaseCapture, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    VK_CONTROL, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowThreadProcessId, LoadImageW,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    GWL_EXSTYLE, GWL_STYLE, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON,
-    SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, WM_SETICON, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW, WS_SYSMENU,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, LoadImageW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HTCAPTION, ICON_BIG, ICON_SMALL,
+    IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+    SW_RESTORE, SW_SHOW, WM_NCLBUTTONDOWN, WM_SETICON, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WS_SYSMENU,
 };
 
 
@@ -53,6 +55,59 @@ pub fn hide_window(window: &gpui_kit::Window) {
     };
     unsafe {
         ShowWindow(hwnd as HWND, SW_HIDE);
+    }
+}
+
+pub fn move_window(window: &gpui_kit::Window, origin: gpui_kit::Point<gpui_kit::Pixels>) {
+    if crate::runtime::is_agent() {
+        return;
+    }
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
+    let current = window.bounds().origin;
+    let scale = window.scale_factor();
+    let dx = ((origin.x.as_f32() - current.x.as_f32()) * scale).round() as i32;
+    let dy = ((origin.y.as_f32() - current.y.as_f32()) * scale).round() as i32;
+    if dx == 0 && dy == 0 {
+        return;
+    }
+    unsafe {
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd as HWND, &mut rect) != 0 {
+            SetWindowPos(
+                hwnd as HWND,
+                std::ptr::null_mut(),
+                rect.left + dx,
+                rect.top + dy,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+pub fn start_window_move(window: &gpui_kit::Window) {
+    if crate::runtime::is_agent() {
+        return;
+    }
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
+    unsafe {
+        let _ = ReleaseCapture();
+        SendMessageW(
+            hwnd as HWND,
+            WM_NCLBUTTONDOWN,
+            HTCAPTION as WPARAM,
+            0,
+        );
     }
 }
 

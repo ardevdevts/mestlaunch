@@ -25,7 +25,7 @@ pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use tray::{TrayIcon, is_tray_foreground, take_tray_foreground};
 pub use window::{
     apply_window_effects, apply_window_icon, foreground_app_name, foreground_window,
-    hide_from_taskbar, hide_window, paste_to_window, show_window, window_hwnd,
+    hide_from_taskbar, hide_window, move_window, paste_to_window, show_window, window_hwnd,
 };
 
 use std::ffi::OsString;

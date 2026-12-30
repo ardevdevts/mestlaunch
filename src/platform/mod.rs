@@ -89,6 +89,12 @@ mod fallback {
 
     pub fn hide_from_taskbar(_hwnd: isize) {}
 
+    pub fn move_window(
+        _window: &gpui_kit::Window,
+        _origin: gpui_kit::Point<gpui_kit::Pixels>,
+    ) {
+    }
+
     pub fn extract_icon_png(_path: &Path) -> Option<Vec<u8>> {
         None
     }

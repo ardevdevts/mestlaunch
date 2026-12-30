@@ -17,9 +17,9 @@ pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use tray::{is_tray_foreground, take_tray_foreground, TrayIcon};
 pub use window::{
-    apply_window_effects, apply_window_icon, foreground_app_name, foreground_window, hide_from_taskbar,
-    hide_window,
-    paste_to_window, show_window, window_hwnd,
+    apply_window_effects, apply_window_icon, foreground_app_name, foreground_window,
+    hide_from_taskbar, hide_window, move_window, paste_to_window, show_window, start_window_move,
+    window_hwnd,
 };
 
 use std::ffi::OsStr;

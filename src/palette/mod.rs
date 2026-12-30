@@ -121,6 +121,9 @@ pub struct PaletteView {
     has_been_active: bool,
     compact_layout: bool,
     window_animation_generation: u64,
+    window_origin: Option<Point<Pixels>>,
+    window_position_save_generation: u64,
+    window_drag_armed: bool,
     hotkeys: Vec<GlobalHotkey>,
     hotkey_targets: HashMap<u32, HotkeyTarget>,
     hotkey_errors: Vec<String>,
@@ -202,6 +205,7 @@ impl PaletteView {
         }
 
         let compact_layout = core.settings.compact_empty_state;
+        let window_origin = window.bounds().origin;
         let mut view = Self {
             core,
             focus_handle,
@@ -249,6 +253,9 @@ impl PaletteView {
             has_been_active: window.is_window_active(),
             compact_layout,
             window_animation_generation: 0,
+            window_origin: Some(window_origin),
+            window_position_save_generation: 0,
+            window_drag_armed: false,
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
             hotkey_errors: Vec::new(),
@@ -385,6 +392,36 @@ impl PaletteView {
             });
         }
         cx.notify();
+    }
+
+    pub(super) fn begin_window_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.window_drag_armed = false;
+        cx.stop_active_drag(window);
+        #[cfg(target_os = "windows")]
+        platform::start_window_move(window);
+        #[cfg(not(target_os = "windows"))]
+        window.start_window_move();
+    }
+
+    pub(super) fn schedule_window_position_save(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.window_position_save_generation =
+            self.window_position_save_generation.wrapping_add(1);
+        let generation = self.window_position_save_generation;
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let _ = this.update(cx, |view, _| {
+                if view.window_position_save_generation == generation {
+                    view.core.save();
+                }
+            });
+        })
+        .detach();
     }
 
     fn animate_palette_window_size(
@@ -634,22 +671,42 @@ pub fn open_palette(cx: &mut App) {
     };
     let outer_width = width + shadow_padding;
     let outer_height = height + shadow_padding;
-    let (x, y) = cx
-        .primary_display()
-        .map(|display| {
-            let bounds = display.visible_bounds();
-            let x = bounds.origin.x + (bounds.size.width - outer_width) / 2.0;
-            let max_y = bounds.origin.y + bounds.size.height - outer_height - sp(24.0);
-            let y = (bounds.origin.y + sp(120.0))
-                .min(max_y)
-                .max(bounds.origin.y);
-            (x, y)
-        })
-        .unwrap_or((sp(100.0), sp(100.0)));
+    let window_size = size(outer_width, outer_height);
+    let saved_origin = settings.window_position.and_then(|[x, y]| {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let origin = point(px(x), px(y));
+        let window_bounds = Bounds::new(origin, window_size);
+        let visible = cx.displays().iter().any(|display| {
+            let display_bounds = display.visible_bounds();
+            window_bounds.origin.x < display_bounds.origin.x + display_bounds.size.width
+                && window_bounds.origin.x + window_bounds.size.width > display_bounds.origin.x
+                && window_bounds.origin.y < display_bounds.origin.y + display_bounds.size.height
+                && window_bounds.origin.y + window_bounds.size.height > display_bounds.origin.y
+        });
+        visible.then_some(origin)
+    });
+    let (x, y) = saved_origin
+        .map(|origin| (origin.x, origin.y))
+        .unwrap_or_else(|| {
+            cx.primary_display()
+                .map(|display| {
+                    let bounds = display.visible_bounds();
+                    let x = bounds.origin.x + (bounds.size.width - outer_width) / 2.0;
+                    let max_y = bounds.origin.y + bounds.size.height - outer_height - sp(24.0);
+                    let y = (bounds.origin.y + sp(120.0))
+                        .min(max_y)
+                        .max(bounds.origin.y);
+                    (x, y)
+                })
+                .unwrap_or((sp(100.0), sp(100.0)))
+        });
+    let initial_origin = point(x, y);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(x, y),
-            size: size(outer_width, outer_height),
+            origin: initial_origin,
+            size: window_size,
         })),
         titlebar: Some(TitlebarOptions {
             title: Some("Mestlauch".into()),
@@ -669,6 +726,7 @@ pub fn open_palette(cx: &mut App) {
     };
     open_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| PaletteView::new(window, cx));
+        platform::move_window(window, initial_origin);
         if agent
             && cfg!(target_os = "linux")
             && std::env::var_os("GPUI_KIT_DRIVER").is_none()
@@ -676,6 +734,7 @@ pub fn open_palette(cx: &mut App) {
             platform::hide_window(window);
         } else if !agent && cfg!(target_os = "linux") && platform::uses_x11_window() {
             platform::show_window(window);
+            platform::move_window(window, initial_origin);
         }
         let palette = view.clone();
         window.on_window_should_close(cx, move |window, cx| {

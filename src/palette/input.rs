@@ -53,6 +53,19 @@ impl PaletteView {
                     this.hide(window, cx);
                 }
             }));
+            subscriptions.push(cx.observe_window_bounds(window, |this, window, cx| {
+                let origin = window.bounds().origin;
+                if this.window_origin == Some(origin) {
+                    return;
+                }
+                let moved = this.window_origin.is_some();
+                this.window_origin = Some(origin);
+                if moved {
+                    this.core.settings.window_position =
+                        Some([origin.x.as_f32(), origin.y.as_f32()]);
+                    this.schedule_window_position_save(window, cx);
+                }
+            }));
             let palette = cx.entity();
             let palette_window = window.window_handle();
             subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {

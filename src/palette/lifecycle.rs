@@ -49,7 +49,13 @@ impl PaletteView {
         if !platform::is_tray_foreground(foreground) {
             self.previous_foreground = foreground;
         }
+        if let Some(origin) = self.window_origin {
+            platform::move_window(window, origin);
+        }
         platform::show_window(window);
+        if let Some(origin) = self.window_origin {
+            platform::move_window(window, origin);
+        }
         self.visible = true;
         self.has_been_active = true;
         self.action_panel = None;
@@ -70,6 +76,11 @@ impl PaletteView {
     }
 
     pub(super) fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let origin = window.bounds().origin;
+        self.window_origin = Some(origin);
+        self.core.settings.window_position = Some([origin.x.as_f32(), origin.y.as_f32()]);
+        self.core.save();
+        self.window_position_save_generation = self.window_position_save_generation.wrapping_add(1);
         self.visible = false;
         platform::hide_window(window);
         self.action_panel = None;

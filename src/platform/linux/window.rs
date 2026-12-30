@@ -125,6 +125,25 @@ pub fn hide_window(window: &gpui_kit::Window) {
     window.minimize_window();
 }
 
+pub fn move_window(window: &gpui_kit::Window, origin: gpui_kit::Point<gpui_kit::Pixels>) {
+    if crate::runtime::is_agent() {
+        return;
+    }
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
+    let scale = window.scale_factor();
+    let x = (origin.x.as_f32() * scale).round() as i32;
+    let y = (origin.y.as_f32() * scale).round() as i32;
+    if let Ok(conn) = x11::connect() {
+        let _ = conn.configure_window(
+            hwnd as XWindow,
+            &ConfigureWindowAux::new().x(x).y(y),
+        );
+        let _ = conn.flush();
+    }
+}
+
 pub fn hide_from_taskbar(hwnd: isize) {
     if hwnd == 0 {
         return;

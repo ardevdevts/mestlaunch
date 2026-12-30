@@ -25,11 +25,31 @@ impl PaletteView {
     pub(super) fn render_clipboard_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = PaletteTheme::dark();
         h_flex()
+            .id("clipboard-header")
             .items_center()
             .gap_2()
             .h(sp(HEADER_HEIGHT))
             .px_4()
             .flex_shrink_0()
+            .cursor(CursorStyle::OpenHand)
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, _| {
+                this.window_drag_armed = !window.default_prevented();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
+                this.window_drag_armed = false;
+            }))
+            .on_mouse_down_out(cx.listener(|this, _, _, _| {
+                this.window_drag_armed = false;
+            }))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.window_drag_armed = false;
+                    return;
+                }
+                if this.window_drag_armed {
+                    this.begin_window_drag(window, cx);
+                }
+            }))
             .border_b_1()
             .border_color(theme.window_border)
             .child(

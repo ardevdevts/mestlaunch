@@ -26,12 +26,32 @@ impl PaletteView {
         }
         let theme = PaletteTheme::dark();
         div()
+            .id("palette-header")
             .flex()
             .flex_row()
             .items_center()
             .gap_3()
             .h(sp(HEADER_HEIGHT))
             .px_4()
+            .cursor(CursorStyle::OpenHand)
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, _| {
+                this.window_drag_armed = !window.default_prevented();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
+                this.window_drag_armed = false;
+            }))
+            .on_mouse_down_out(cx.listener(|this, _, _, _| {
+                this.window_drag_armed = false;
+            }))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.window_drag_armed = false;
+                    return;
+                }
+                if this.window_drag_armed {
+                    this.begin_window_drag(window, cx);
+                }
+            }))
             .when(!self.compact_empty_state(), |this| {
                 this.border_b_1().border_color(theme.window_border)
             })
