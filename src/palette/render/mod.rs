@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::core::SettingsTab;
 use crate::core::Icon as CoreIcon;
-use crate::ui::{PaletteTheme, FOOTER_HEIGHT, HEADER_HEIGHT, sp};
+use crate::ui::{PaletteTheme, FOOTER_HEIGHT, HEADER_HEIGHT, sp, window_surface_radii};
 
 use super::PaletteView;
 use widgets::{inline_core_icon, inline_icon, kbd_symbol_chip, shortcut_symbol};
@@ -71,11 +71,12 @@ impl PaletteView {
         body.into_any_element()
     }
 
-    pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_footer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.clipboard_open {
             return div().into_any_element();
         }
         let theme = PaletteTheme::dark();
+        let radii = window_surface_radii(window);
         let (primary_label, primary_key) = if self.action_panel.is_some() {
             ("Run".to_string(), "Enter")
         } else if let Some(ranked) = self.flat_entries.get(self.selected) {
@@ -171,6 +172,8 @@ impl PaletteView {
             .px_4()
             .pb_3()
             .bg(theme.footer_bg)
+            .rounded_bl(radii.bottom_left)
+            .rounded_br(radii.bottom_right)
             .child(
                 div()
                     .id("menu-button")
@@ -227,7 +230,7 @@ impl PaletteView {
 }
 
 impl Render for PaletteView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = PaletteTheme::dark();
         let compact = self.compact_empty_state();
         let header = self.render_header(cx);
@@ -239,12 +242,13 @@ impl Render for PaletteView {
         let footer = if compact {
             None
         } else {
-            Some(self.render_footer(cx))
+            Some(self.render_footer(window, cx))
         };
         let modal = self.modal.clone();
         let toast = self.toast.clone();
         let font_family = self.core.settings.font_family.clone();
         let font_weight = FontWeight(self.core.settings.font_weight as f32);
+        let radii = window_surface_radii(window);
 
         div()
             .relative()
@@ -252,6 +256,10 @@ impl Render for PaletteView {
             .flex_col()
             .size_full()
             .overflow_hidden()
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
+            .rounded_bl(radii.bottom_left)
+            .rounded_br(radii.bottom_right)
             .bg(theme.window_bg)
             .text_color(theme.foreground)
             .font_family(font_family)

@@ -16,8 +16,8 @@ use crate::core::settings::BackgroundMaterial;
 use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
 use crate::platform::{self, GlobalHotkey};
 use crate::ui::{
-    set_background_opacity as set_global_background_opacity, set_ui_scale, sp, HEADER_HEIGHT,
-    PaletteTheme,
+    set_background_opacity as set_global_background_opacity, set_ui_scale,
+    sync_component_window_theme, sp, HEADER_HEIGHT, PaletteTheme,
 };
 
 mod actions;
@@ -539,6 +539,7 @@ pub fn open_palette(cx: &mut App) {
         gpui_kit::base::input::CursorBlink::steady();
     let settings = crate::storage::load_settings();
     set_ui_scale(settings.ui_scale);
+    sync_component_window_theme(cx);
     let opacity = if settings.background_material == BackgroundMaterial::None {
         1.0
     } else {
@@ -576,11 +577,7 @@ pub fn open_palette(cx: &mut App) {
         window_background: platform::window_background(settings.background_material),
         app_id: Some("mestlauch".to_string()),
         kind: WindowKind::Normal,
-        window_decorations: if cfg!(target_os = "linux") {
-            Some(WindowDecorations::Client)
-        } else {
-            None
-        },
+        window_decorations: Some(WindowDecorations::Client),
         is_resizable: false,
         is_minimizable: false,
         focus: !agent,

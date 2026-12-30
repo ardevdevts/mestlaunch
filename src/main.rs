@@ -40,6 +40,7 @@ fn main() {
         .with_assets(assets::AllAssets)
         .run(|cx| {
             init(cx);
+            ui::init_decorations(cx);
             palette::open_palette(cx);
         });
 }

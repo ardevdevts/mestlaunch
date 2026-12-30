@@ -2,6 +2,8 @@ use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::component::v_flex;
 
+use crate::ui::window_surface_radii;
+
 use super::settings_controls::{ChoiceDelegate, SettingsSelects};
 use super::*;
 
@@ -245,11 +247,12 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = PaletteTheme::dark();
+        let radii = window_surface_radii(window);
         let sidebar = self
             .palette
-            .update(cx, |palette, cx| palette.render_settings_sidebar(cx));
+            .update(cx, |palette, cx| palette.render_settings_sidebar(window, cx));
         let page_header = self
             .palette
             .update(cx, |palette, _| palette.render_settings_page_header());
@@ -271,6 +274,10 @@ impl Render for SettingsView {
             .flex_row()
             .size_full()
             .overflow_hidden()
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
+            .rounded_bl(radii.bottom_left)
+            .rounded_br(radii.bottom_right)
             .bg(theme.window_bg)
             .text_color(theme.foreground)
             .font_family(font_family)

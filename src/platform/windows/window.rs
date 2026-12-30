@@ -5,7 +5,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMSBT_NONE,
     DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWA_COLOR_NONE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
@@ -93,7 +93,9 @@ pub fn apply_window_effects(hwnd: isize, material: crate::core::settings::Backgr
             &corner as *const _ as *const _,
             std::mem::size_of_val(&corner) as u32,
         );
-        let border: u32 = 0x00303030;
+        // Custom decorations own the hairline border; DWM only clips the
+        // window to rounded corners and draws the system backdrop.
+        let border: u32 = DWMWA_COLOR_NONE;
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR as u32,

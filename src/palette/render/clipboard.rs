@@ -43,6 +43,8 @@ impl PaletteView {
                     .flex_shrink_0()
                     .cursor_pointer()
                     .bg(theme.search_bg)
+                    .border_1()
+                    .border_color(theme.search_border)
                     .hover(|style| style.bg(theme.row_hover))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_clipboard_view(window, cx);
@@ -357,7 +359,7 @@ impl PaletteView {
                     .overflow_hidden()
                     .child(content),
             )
-            .child(div().h(sp(1.)).w_full().bg(theme.window_border))
+            .child(div().h(sp(1.)).mx_4().bg(theme.window_border))
             .child(
                 v_flex()
                     .flex_shrink_0()
@@ -530,7 +532,7 @@ impl PaletteView {
                         .size(sp(84.))
                         .rounded_full()
                         .bg(rgba((rgb << 8) | 0xFF))
-                        .border_2()
+                        .border_1()
                         .border_color(theme.window_border),
                 )
                 .child(
@@ -591,6 +593,8 @@ impl PaletteView {
                 .w(sp(width.max(1.0)))
                 .h(sp(height.max(1.0)))
                 .rounded(sp(RADIUS_MD))
+                .border_1()
+                .border_color(theme.window_border)
                 .object_fit(ObjectFit::Contain),
             )
             .into_any_element()
@@ -617,6 +621,8 @@ impl PaletteView {
                     .py_2()
                     .rounded(sp(RADIUS_SM))
                     .bg(theme.tile_bg)
+                    .border_1()
+                    .border_color(theme.window_border)
                     .child(panel_icon(CoreIcon::FileText, &theme))
                     .child(
                         v_flex()

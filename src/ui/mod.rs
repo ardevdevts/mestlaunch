@@ -8,6 +8,8 @@ use crate::core::{Entry, EntryKind, Icon};
 
 mod color_icons;
 pub use color_icons::ColorIcon;
+mod decorations;
+pub use decorations::{init as init_decorations, sync_component_window_theme, window_surface_radii};
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
@@ -24,6 +26,15 @@ pub const SETTINGS_ROW_HEIGHT: f32 = 56.0;
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 8.0;
 pub const RADIUS_LG: f32 = 12.0;
+
+/// 1-pixel hairline used by every structural border, divider, and the custom
+/// window frame.
+pub const BORDER_WIDTH: f32 = 1.0;
+/// Apple HIG concentric window corner radius (the outermost curve).
+pub const WINDOW_RADIUS: f32 = RADIUS_LG;
+/// Corner radius of surfaces directly inside the custom 1px window frame:
+/// `WINDOW_RADIUS - BORDER_WIDTH`, so `RADIUS_MD` / `RADIUS_SM` nest at 4/6px insets.
+pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
 
 pub fn set_ui_scale(scale: f32) {
     UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);

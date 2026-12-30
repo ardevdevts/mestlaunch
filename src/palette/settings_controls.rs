@@ -279,6 +279,7 @@ pub(super) fn settings_select_with_disabled<T: Clone + PartialEq + 'static>(
                 .id(id)
                 .small()
                 .bg(theme.search_bg)
+                .border_1()
                 .border_color(theme.search_border)
                 .accessibility_label(label)
                 .disabled(disabled),

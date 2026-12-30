@@ -122,6 +122,7 @@ impl PaletteView {
                                         .small()
                                         .cleanable(false)
                                         .bg(theme.search_bg)
+                                        .border_1()
                                         .border_color(theme.search_border)
                                         .aria_label("Ignored app name"),
                                 ),

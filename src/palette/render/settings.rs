@@ -12,7 +12,7 @@ use gpui_kit::*;
 
 use crate::core::settings::BackgroundMaterial;
 use crate::core::{EntryKind, Icon as CoreIcon, SettingsTab};
-use crate::ui::{PaletteTheme, RADIUS_MD, RADIUS_SM, sp};
+use crate::ui::{PaletteTheme, RADIUS_MD, RADIUS_SM, sp, window_surface_radii};
 
 use super::super::PaletteView;
 use super::super::settings_controls::{
@@ -24,8 +24,13 @@ use super::widgets::{
 };
 
 impl PaletteView {
-    pub(in crate::palette) fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::palette) fn render_settings_sidebar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = PaletteTheme::dark();
+        let radii = window_surface_radii(window);
         let mut nav = v_flex().px_2().gap_1();
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = tab == self.settings_tab;
@@ -76,6 +81,11 @@ impl PaletteView {
             .w(sp(220.))
             .h_full()
             .flex_shrink_0()
+            // GPUI only clips children to a rectangular mask, so the sidebar
+            // rounds its own left corners inside the 1px custom window frame.
+            // Its right hairline sits well clear of the window's corner curves.
+            .rounded_tl(radii.top_left)
+            .rounded_bl(radii.bottom_left)
             .bg(theme.panel_bg)
             .border_r_1()
             .border_color(theme.window_border)
@@ -225,6 +235,7 @@ impl PaletteView {
                                     .small()
                                     .cleanable(false)
                                     .bg(theme.search_bg)
+                                    .border_1()
                                     .border_color(theme.search_border)
                                     .aria_label("Font family"),
                             ),

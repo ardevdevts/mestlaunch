@@ -361,18 +361,20 @@ impl PaletteView {
                     .test_support(),
             )
             .child(
-                h_flex()
+                v_flex()
                     .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(theme.window_border)
-                    .px_2()
-                    .py_1()
+                    .child(div().h(sp(1.)).mx_2().bg(theme.window_border))
                     .child(
-                        Input::new(&self.action_search_input)
-                            .appearance(false)
-                            .cleanable(false)
-                            .small()
-                            .flex_1(),
+                        h_flex()
+                            .px_2()
+                            .py_1()
+                            .child(
+                                Input::new(&self.action_search_input)
+                                    .appearance(false)
+                                    .cleanable(false)
+                                    .small()
+                                    .flex_1(),
+                            ),
                     ),
             )
             .into_any_element()
@@ -412,6 +414,7 @@ impl PaletteView {
                     .border_1()
                     .border_color(theme.window_border)
                     .shadow_lg()
+                    .overflow_hidden()
                     .child(
                         h_flex()
                             .items_center()
@@ -478,6 +481,7 @@ impl PaletteView {
                     .border_1()
                     .border_color(theme.window_border)
                     .shadow_lg()
+                    .overflow_hidden()
                     .child(
                         h_flex()
                             .items_center()
@@ -508,7 +512,9 @@ impl PaletteView {
                     .child(
                         Input::new(&self.alias_input)
                             .cleanable(true)
+                            .rounded(sp(RADIUS_MD))
                             .bg(theme.search_bg)
+                            .border_1()
                             .border_color(theme.search_border),
                     )
                     .child(
@@ -532,6 +538,7 @@ impl PaletteView {
                     .border_1()
                     .border_color(theme.window_border)
                     .shadow_lg()
+                    .overflow_hidden()
                     .child(
                         h_flex()
                             .items_center()
@@ -562,7 +569,9 @@ impl PaletteView {
                     .child(
                         Input::new(&self.clipboard_rename_input)
                             .cleanable(true)
+                            .rounded(sp(RADIUS_MD))
                             .bg(theme.search_bg)
+                            .border_1()
                             .border_color(theme.search_border),
                     )
                     .child(
@@ -640,6 +649,7 @@ impl PaletteView {
                     .border_1()
                     .border_color(theme.window_border)
                     .shadow_lg()
+                    .overflow_hidden()
                     .child(
                         h_flex()
                             .items_center()

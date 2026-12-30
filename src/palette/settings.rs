@@ -5,7 +5,8 @@ use crate::core::settings::{BackgroundMaterial, DecimalSeparator};
 use crate::core::{ActionCommand, EntryKind, SettingsTab};
 use crate::platform;
 use crate::ui::{
-    set_background_opacity as set_global_background_opacity, set_ui_scale, sp, HEADER_HEIGHT,
+    set_background_opacity as set_global_background_opacity, set_ui_scale,
+    sync_component_window_theme, sp, HEADER_HEIGHT,
 };
 
 use super::settings_window::SettingsView;
@@ -154,6 +155,7 @@ impl PaletteView {
     pub(super) fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &self.core.settings;
         set_ui_scale(settings.ui_scale);
+        sync_component_window_theme(cx);
         let opacity = if settings.background_material == BackgroundMaterial::None {
             1.0
         } else {
@@ -284,6 +286,7 @@ impl PaletteView {
             focus: true,
             show: true,
             window_min_size: Some(size(sp(720.0), sp(520.0))),
+            window_decorations: Some(WindowDecorations::Client),
             ..Default::default()
         };
         let task = open_window(options, cx, move |window, cx| {
