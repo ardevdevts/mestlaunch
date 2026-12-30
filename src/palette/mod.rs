@@ -120,6 +120,7 @@ pub struct PaletteView {
     visible: bool,
     has_been_active: bool,
     compact_layout: bool,
+    window_animation_generation: u64,
     hotkeys: Vec<GlobalHotkey>,
     hotkey_targets: HashMap<u32, HotkeyTarget>,
     hotkey_errors: Vec<String>,
@@ -247,6 +248,7 @@ impl PaletteView {
             visible: true,
             has_been_active: window.is_window_active(),
             compact_layout,
+            window_animation_generation: 0,
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
             hotkey_errors: Vec::new(),
@@ -329,6 +331,22 @@ impl PaletteView {
         if !agent {
             view.capture_clipboard_now(window, cx);
         }
+        let desired_height = if view.compact_empty_state() {
+            HEADER_HEIGHT
+        } else {
+            view.core.settings.window_height
+        };
+        let desired = palette_outer_size(
+            view.core.settings.window_width,
+            desired_height,
+            window,
+        );
+        let current = window.window_bounds().get_bounds().size;
+        if (current.width - desired.width).abs() > px(0.5)
+            || (current.height - desired.height).abs() > px(0.5)
+        {
+            window.resize(desired);
+        }
         view
     }
 
@@ -357,15 +375,66 @@ impl PaletteView {
         } else {
             self.core.settings.window_height
         };
-        let target = size(sp(width), sp(height));
         if window.window_handle() == self.window_handle {
-            window.resize(target);
+            self.animate_palette_window_size(width, height, window, cx);
         } else {
-            let _ = self
-                .window_handle
-                .update(cx, |_, window, _| window.resize(target));
+            self.window_animation_generation = self.window_animation_generation.wrapping_add(1);
+            let _ = self.window_handle.update(cx, |_, window, _| {
+                let target = palette_outer_size(width, height, window);
+                window.resize(target);
+            });
         }
         cx.notify();
+    }
+
+    fn animate_palette_window_size(
+        &mut self,
+        width: f32,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = palette_outer_size(width, height, window);
+        let current = window.window_bounds().get_bounds().size;
+        self.window_animation_generation = self.window_animation_generation.wrapping_add(1);
+        let generation = self.window_animation_generation;
+        if (current.width - target.width).abs() < px(1.0)
+            && (current.height - target.height).abs() < px(1.0)
+        {
+            window.resize(target);
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            const DURATION_MS: f32 = 180.0;
+            let started = Instant::now();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let progress =
+                    (started.elapsed().as_secs_f32() * 1000.0 / DURATION_MS).clamp(0.0, 1.0);
+                let eased = 1.0 - (1.0 - progress).powi(3);
+                let width = current.width + (target.width - current.width) * eased;
+                let height = current.height + (target.height - current.height) * eased;
+                let keep_going = cx
+                    .update(|window, cx| {
+                        this.update(cx, |view, cx| {
+                            if view.window_animation_generation != generation {
+                                return false;
+                            }
+                            window.resize(size(width, height));
+                            cx.notify();
+                            progress < 1.0
+                        })
+                        .unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn refresh_results(&mut self) {
@@ -503,6 +572,16 @@ fn update_palette_window(
     });
 }
 
+/// Convert a desired visible palette size into the GPUI window size, including
+/// the transparent shadow gutter drawn by gpui-component's client frame.
+pub(super) fn palette_outer_size(width: f32, height: f32, window: &Window) -> Size<Pixels> {
+    let paddings = gpui_kit::component::window_paddings(window);
+    size(
+        sp(width) + paddings.left + paddings.right,
+        sp(height) + paddings.top + paddings.bottom,
+    )
+}
+
 fn suggestion_priority(kind: EntryKind) -> u8 {
     match kind {
         EntryKind::Application => 0,
@@ -541,17 +620,26 @@ pub fn open_palette(cx: &mut App) {
     };
     set_global_background_opacity(opacity);
     let width = sp(settings.window_width);
+    let compact_height = sp(HEADER_HEIGHT);
     let height = if settings.compact_empty_state {
-        sp(HEADER_HEIGHT)
+        compact_height
     } else {
         sp(settings.window_height)
     };
+    // The client frame draws a transparent shadow gutter on Linux.
+    let shadow_padding = if cfg!(target_os = "linux") {
+        px(40.0)
+    } else {
+        px(0.0)
+    };
+    let outer_width = width + shadow_padding;
+    let outer_height = height + shadow_padding;
     let (x, y) = cx
         .primary_display()
         .map(|display| {
             let bounds = display.visible_bounds();
-            let x = bounds.origin.x + (bounds.size.width - width) / 2.0;
-            let max_y = bounds.origin.y + bounds.size.height - height - sp(24.0);
+            let x = bounds.origin.x + (bounds.size.width - outer_width) / 2.0;
+            let max_y = bounds.origin.y + bounds.size.height - outer_height - sp(24.0);
             let y = (bounds.origin.y + sp(120.0))
                 .min(max_y)
                 .max(bounds.origin.y);
@@ -561,7 +649,7 @@ pub fn open_palette(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: point(x, y),
-            size: size(width, height),
+            size: size(outer_width, outer_height),
         })),
         titlebar: Some(TitlebarOptions {
             title: Some("Mestlauch".into()),
@@ -576,7 +664,7 @@ pub fn open_palette(cx: &mut App) {
         is_minimizable: false,
         focus: !agent,
         show: !agent,
-        window_min_size: Some(size(width, height)),
+        window_min_size: Some(size(outer_width, compact_height + shadow_padding)),
         ..Default::default()
     };
     open_window(options, cx, move |window, cx| {

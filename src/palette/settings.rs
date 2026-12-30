@@ -178,7 +178,11 @@ impl PaletteView {
                 platform::apply_window_effects(hwnd, material);
             }
             if resize_palette {
-                window.resize(size(sp(palette_width), sp(palette_height)));
+                window.resize(super::palette_outer_size(
+                    palette_width,
+                    palette_height,
+                    window,
+                ));
             }
         };
         let current = window.window_handle();
