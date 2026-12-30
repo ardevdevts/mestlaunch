@@ -2,15 +2,15 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::label::Label;
-use gpui_kit::component::{h_flex, v_flex, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::core::hotkey::HotkeyTarget;
 use crate::core::{EntryPayload, Icon as CoreIcon};
 use crate::ui::{
-    ACTION_PANEL_BOTTOM, ACTION_ROW_HEIGHT, FOOTER_HEIGHT, HEADER_HEIGHT, PaletteTheme, RADIUS_LG,
-    RADIUS_MD, RADIUS_SM, ROW_HEIGHT, sp,
+    ACTION_ICON_SIZE, ACTION_PANEL_BOTTOM, ACTION_ROW_HEIGHT, FOOTER_HEIGHT, HEADER_HEIGHT,
+    PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, RESULT_ROW_HEIGHT, ROW_HEIGHT, sp,
 };
 
 use super::super::{ModalState, PaletteRow, PaletteView};
@@ -73,7 +73,7 @@ impl PaletteView {
             .flex_col()
             .px_3()
             .pb(sp(FOOTER_HEIGHT))
-            .gap_1()
+            .gap_0p5()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -101,8 +101,8 @@ impl PaletteView {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_3()
-                .h(sp(ROW_HEIGHT))
+                .gap_2()
+                .h(sp(RESULT_ROW_HEIGHT))
                 .px_2()
                 .whitespace_nowrap()
                 .flex_shrink_0()
@@ -153,8 +153,8 @@ impl PaletteView {
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
-            .h(sp(ROW_HEIGHT))
+            .gap_2()
+            .h(sp(RESULT_ROW_HEIGHT))
             .px_2()
             .whitespace_nowrap()
             .flex_shrink_0()
@@ -221,88 +221,80 @@ impl PaletteView {
             return div().into_any_element();
         };
         let theme = PaletteTheme::dark();
-        let sections = panel.filtered_sections();
+        let actions = panel.filtered_actions();
         let mut action_index = 0usize;
         let mut children: Vec<AnyElement> = Vec::new();
-        for (section_index, section) in sections.into_iter().enumerate() {
-            if section_index > 0 {
-                children.push(
-                    div()
-                        .h(sp(1.))
-                        .mt_2()
-                        .mb_1()
-                        .flex_shrink_0()
-                        .bg(theme.window_border)
-                        .into_any_element(),
-                );
-            }
-            for action in section.actions {
-                let index = action_index;
-                action_index += 1;
-                let selected = index == panel.selected;
-                let has_children = !action.children.is_empty();
-                let danger = action.dangerous;
-                let title_color = if danger {
-                    theme.danger
-                } else {
-                    theme.foreground
-                };
-                children.push(
-                    div()
-                        .id(("action-row", index))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .h(sp(ACTION_ROW_HEIGHT))
-                        .px_2()
-                        .whitespace_nowrap()
-                        .flex_shrink_0()
-                        .rounded(sp(RADIUS_MD))
-                        .cursor_pointer()
-                        .when(selected, |this| this.bg(theme.row_selected))
-                        .hover(|style| style.bg(theme.row_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Some(panel) = this.action_panel.as_mut() {
-                                panel.selected = index;
-                            }
-                            this.confirm_action_panel(window, cx);
-                        }))
-                        .child(action_icon(action.icon, danger, &theme))
-                        .child(
-                            Label::new(action.title.clone())
-                                .text_sm()
-                                .text_color(title_color)
-                                .flex_1()
-                                .min_w_0()
-                                .truncate(),
+        for action in actions {
+            let index = action_index;
+            action_index += 1;
+            let selected = index == panel.selected;
+            let has_children = !action.children.is_empty();
+            let danger = action.dangerous;
+            let title_color = if danger {
+                theme.danger
+            } else {
+                theme.foreground
+            };
+            children.push(
+                div()
+                    .id(("action-row", index))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .h(sp(ACTION_ROW_HEIGHT))
+                    .px_2()
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
+                    .rounded(sp(RADIUS_MD))
+                    .cursor_pointer()
+                    .when(selected, |this| this.bg(theme.row_selected))
+                    .hover(|style| style.bg(theme.row_hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(panel) = this.action_panel.as_mut() {
+                            panel.selected = index;
+                        }
+                        this.confirm_action_panel(window, cx);
+                    }))
+                    .child(action_icon(action.icon, danger, &theme))
+                    .child(
+                        Label::new(action.title.clone())
+                            .text_xs()
+                            .text_color(title_color)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    )
+                    .when_some(action.shortcut.clone(), |this, shortcut| {
+                        this.child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .flex_shrink_0()
+                                .children(
+                                    shortcut
+                                        .split('+')
+                                        .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
+                                ),
                         )
-                        .when_some(action.shortcut.clone(), |this, shortcut| {
-                            this.child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .flex_shrink_0()
-                                    .children(
-                                        shortcut
-                                            .split('+')
-                                            .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
-                                    ),
-                            )
-                        })
-                        .when(has_children, |this| {
-                            this.child(inline_icon(IconName::ChevronRight, theme.muted))
-                        })
-                        .test_support()
-                        .into_any_element(),
-                );
-            }
+                    })
+                    .when(has_children, |this| {
+                        this.child(
+                            Icon::new(IconName::ChevronRight)
+                                .size(sp(ACTION_ICON_SIZE))
+                                .text_color(theme.muted)
+                                .flex_shrink_0(),
+                        )
+                    })
+                    .test_support()
+                    .into_any_element(),
+            );
         }
         if action_index == 0 {
             children.push(
                 div()
                     .p_4()
-                    .text_sm()
+                    .text_xs()
                     .text_color(theme.muted)
                     .child("No matching actions")
                     .into_any_element(),
@@ -372,7 +364,7 @@ impl PaletteView {
                                 Input::new(&self.action_search_input)
                                     .appearance(false)
                                     .cleanable(false)
-                                    .small()
+                                    .xsmall()
                                     .flex_1(),
                             ),
                     ),

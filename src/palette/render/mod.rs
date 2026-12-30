@@ -56,7 +56,7 @@ impl PaletteView {
             return self.render_clipboard_body(cx);
         }
         let results = self.render_results(cx);
-        let mut body = div()
+        div()
             .relative()
             .flex()
             .flex_row()
@@ -64,11 +64,8 @@ impl PaletteView {
             .min_h_0()
             .w_full()
             .overflow_hidden()
-            .child(results);
-        if self.action_panel.is_some() {
-            body = body.child(self.render_action_panel(cx));
-        }
-        body.into_any_element()
+            .child(results)
+            .into_any_element()
     }
 
     pub(super) fn render_footer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -269,6 +266,9 @@ impl Render for PaletteView {
             .child(header)
             .children(body)
             .children(footer)
+            .when(self.action_panel.is_some(), |this| {
+                this.child(self.render_action_panel(cx))
+            })
             .when(self.clipboard_open && self.clipboard_filter_open, |this| {
                 this.child(self.render_clipboard_filter_dropdown(cx))
             })

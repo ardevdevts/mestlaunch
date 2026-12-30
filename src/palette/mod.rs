@@ -43,15 +43,9 @@ enum ClipboardRow {
 }
 
 #[derive(Clone)]
-struct ActionSection {
-    title: String,
-    actions: Vec<ActionSpec>,
-}
-
-#[derive(Clone)]
 struct ActionLevel {
     title: String,
-    sections: Vec<ActionSection>,
+    actions: Vec<ActionSpec>,
 }
 
 struct ActionPanelState {

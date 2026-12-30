@@ -18,7 +18,7 @@ Color icons are used for:
 Normal app chrome stays monochrome and continues to use the bundled Lucide `IconName` set:
 
 - Search, chevrons, close/check/menu, favorite indicators, footer hints, and button icons.
-- **Action panel (more actions menu)** — action rows use `ACTION_ICON_SIZE` (`16`) monochrome icons; the entry title is a muted label and sections are separated by inset dividers. Dangerous actions use the red title and red monochrome icon; row height, padding, text size, icon size, and selection/hover backgrounds match regular actions.
+- **Action panel (more actions menu)** — action rows use `ACTION_ICON_SIZE` (`14`) monochrome icons and `text_xs` titles; the entry title is a muted label and actions render as one flat list without section dividers. Dangerous actions use the red title and red monochrome icon; row height, padding, text size, icon size, and selection/hover backgrounds match regular actions.
 - Application icons extracted from executables (or the monochrome fallback tile when no icon is available).
 
 ### Assets and rendering
@@ -85,11 +85,12 @@ Do not use `text_base()`, `text_xl()`, or larger sizes in the UI.
 ### Icons and row heights
 
 - `ICON_SIZE` (`24`) — panel icons and entry icons.
-- `ACTION_ICON_SIZE` (`16`) — action panel action row icons.
+- `ACTION_ICON_SIZE` (`14`) — action panel action row icons and chevrons.
 - `INLINE_ICON_SIZE` (`16`) — inline icons, section header icons, and chrome.
 - `10` logical pixels — micro icon inside a `16`-pixel tile.
-- `ROW_HEIGHT` (`40`) — launcher result rows, clipboard rows, and settings list rows.
-- `ACTION_ROW_HEIGHT` (`36`) — action panel rows.
+- `ROW_HEIGHT` (`40`) — clipboard rows and settings list rows.
+- `RESULT_ROW_HEIGHT` (`34`) — launcher result rows.
+- `ACTION_ROW_HEIGHT` (`30`) — action panel rows.
 - `SETTINGS_ROW_HEIGHT` (`56`) — settings form rows.
 - `HEADER_HEIGHT` (`56`) — launcher and clipboard headers.
 - `FOOTER_HEIGHT` (`64`) — launcher footer and the results list's bottom scroll clearance.
@@ -108,7 +109,7 @@ Use the shared spacing steps rather than arbitrary values:
 
 ## Launcher action panel and footer
 
-- **Action panel** — floating card with a solid `action_panel_bg` (`0x1C1C1E`, opaque) anchored `right_4` and `bottom(sp(ACTION_PANEL_BOTTOM))` inside the body. Width adapts to the palette: `clamp(window_width * 0.4, 200, 280)` logical pixels. Max height adapts to the palette: `window_height - HEADER_HEIGHT - ACTION_PANEL_BOTTOM - 8` (minimum `120`). The header shows the entry title only as a muted `text_xs` semibold label (`px_4`, `pt_2`, `pb_2`). Rows use `ACTION_ROW_HEIGHT` (`36`), `px_2`, `gap_2`, and `ACTION_ICON_SIZE` (`16`) monochrome icons; shortcut tips use `kbd_symbol_chip` (`16`-pixel symbol keycaps) instead of text chips; sections are separated by inset dividers (`mt_2`, `mb_1`). The bottom search bar is a slim top-bordered strip (`px_2`, `py_1`) with a borderless small `Input` and the placeholder `Search for actions…`; there is no footer hint row because the launcher footer pill carries the `Run` / `Back` hints.
+- **Action panel** — floating card with a solid `action_panel_bg` (`0x1C1C1E`, opaque) anchored `right_4` and `bottom(sp(ACTION_PANEL_BOTTOM))` inside the palette and painted above the footer. Width adapts to the palette: `clamp(window_width * 0.4, 200, 280)` logical pixels. Max height adapts to the palette: `window_height - HEADER_HEIGHT - ACTION_PANEL_BOTTOM - 8` (minimum `120`). The header shows the entry title only as a muted `text_xs` semibold label (`px_4`, `pt_2`, `pb_2`). Rows use `ACTION_ROW_HEIGHT` (`30`), `px_2`, `gap_1`, `ACTION_ICON_SIZE` (`14`) monochrome icons, and `text_xs` titles; shortcut tips use `kbd_symbol_chip` (`16`-pixel symbol keycaps) instead of text chips; actions render as one flat list with no section dividers. The bottom search bar is a slim top-bordered strip (`px_2`, `py_1`) with a borderless `xsmall` `Input` and the placeholder `Search for actions…`; there is no footer hint row because the launcher footer pill carries the `Run` / `Back` hints.
 - **Footer** — `FOOTER_HEIGHT` (`64`) with `px_4`, `pb_3`. The menu button is `32` logical pixels. The floating pill uses compact buttons (`px_2`, `py_1`, `gap_1`) with compact symbol keycaps per key (`↵`, `⎋`, `⌃` + `K`).
 - **Clipboard split button** — uses the same compact button padding (`px_2`, `py_1`) and a `14`-pixel divider so the action panel clears it.
 

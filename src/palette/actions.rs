@@ -7,70 +7,34 @@ use crate::core::fuzzy::match_query;
 use crate::core::hotkey::HotkeyTarget;
 use crate::core::{ActionCommand, ActionSpec, EntryPayload};
 
-use super::{ActionLevel, ActionPanelState, ActionSection, ModalState, PaletteView};
+use super::{ActionLevel, ActionPanelState, ModalState, PaletteView};
 
 impl ActionPanelState {
     pub(super) fn current_level(&self) -> &ActionLevel {
         self.levels.last().expect("action panel always has a level")
     }
 
-    pub(super) fn filtered_sections(&self) -> Vec<ActionSection> {
+    pub(super) fn filtered_actions(&self) -> Vec<ActionSpec> {
         let query = self.query.trim();
         if query.is_empty() {
-            return self.current_level().sections.clone();
+            return self.current_level().actions.clone();
         }
-        let mut sections = Vec::new();
-        for section in &self.current_level().sections {
-            let actions: Vec<ActionSpec> = section
-                .actions
-                .iter()
-                .filter(|action| match_query(query, &action.title).is_some())
-                .cloned()
-                .collect();
-            if !actions.is_empty() {
-                sections.push(ActionSection {
-                    title: section.title.clone(),
-                    actions,
-                });
-            }
-        }
-        sections
-    }
-
-    pub(super) fn flat_actions(&self) -> Vec<ActionSpec> {
-        self.filtered_sections()
-            .into_iter()
-            .flat_map(|section| section.actions)
+        self.current_level()
+            .actions
+            .iter()
+            .filter(|action| match_query(query, &action.title).is_some())
+            .cloned()
             .collect()
     }
 
     pub(super) fn clamp(&mut self) {
-        let count = self.flat_actions().len();
+        let count = self.filtered_actions().len();
         if count == 0 {
             self.selected = 0;
         } else if self.selected >= count {
             self.selected = count - 1;
         }
     }
-}
-
-
-pub(super) fn sections_from_actions(actions: Vec<ActionSpec>) -> Vec<ActionSection> {
-    let mut sections: Vec<ActionSection> = Vec::new();
-    for action in actions {
-        if let Some(section) = sections
-            .iter_mut()
-            .find(|section| section.title == action.section)
-        {
-            section.actions.push(action);
-        } else {
-            sections.push(ActionSection {
-                title: action.section.clone(),
-                actions: vec![action],
-            });
-        }
-    }
-    sections
 }
 
 impl PaletteView {
@@ -366,7 +330,7 @@ impl PaletteView {
             let Some(panel) = self.action_panel.as_mut() else {
                 return;
             };
-            let count = panel.flat_actions().len();
+            let count = panel.filtered_actions().len();
             if count == 0 {
                 return;
             }
@@ -383,24 +347,7 @@ impl PaletteView {
     }
 
     pub(super) fn action_child_index(&self, action_index: usize) -> usize {
-        let Some(panel) = self.action_panel.as_ref() else {
-            return 0;
-        };
-        let mut child_index = 0usize;
-        let mut seen_actions = 0usize;
-        for (section_index, section) in panel.filtered_sections().into_iter().enumerate() {
-            if section_index > 0 {
-                child_index += 1;
-            }
-            for _ in section.actions {
-                if seen_actions == action_index {
-                    return child_index;
-                }
-                seen_actions += 1;
-                child_index += 1;
-            }
-        }
-        child_index
+        action_index
     }
 
     pub(super) fn open_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -413,11 +360,10 @@ impl PaletteView {
         };
         let now = now_secs();
         let actions = self.core.actions_for(&entry, now);
-        let sections = sections_from_actions(actions);
         self.action_panel = Some(ActionPanelState {
             levels: vec![ActionLevel {
                 title: entry.name.clone(),
-                sections,
+                actions,
             }],
             selected: 0,
             query: String::new(),
@@ -458,15 +404,14 @@ impl PaletteView {
             let Some(panel) = self.action_panel.as_mut() else {
                 return;
             };
-            let actions = panel.flat_actions();
+            let actions = panel.filtered_actions();
             let Some(action) = actions.get(panel.selected).cloned() else {
                 return;
             };
             if !action.children.is_empty() {
-                let sections = sections_from_actions(action.children);
                 panel.levels.push(ActionLevel {
                     title: action.title.clone(),
-                    sections,
+                    actions: action.children,
                 });
                 panel.selected = 0;
                 panel.query.clear();

@@ -9,7 +9,6 @@ use crate::core::settings::ClipboardPrimaryAction;
 use crate::core::ActionCommand;
 use crate::platform;
 
-use super::actions::sections_from_actions;
 use super::{ActionLevel, ActionPanelState, ClipboardRow, PaletteView};
 
 impl PaletteView {
@@ -315,11 +314,10 @@ impl PaletteView {
             return;
         };
         let actions = self.core.clipboard_actions_for(&item);
-        let sections = sections_from_actions(actions);
         self.action_panel = Some(ActionPanelState {
             levels: vec![ActionLevel {
                 title: item.display_title(),
-                sections,
+                actions,
             }],
             selected: 0,
             query: String::new(),

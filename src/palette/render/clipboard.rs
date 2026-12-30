@@ -169,7 +169,7 @@ impl PaletteView {
     pub(super) fn render_clipboard_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let list = self.render_clipboard_list(cx);
         let preview = self.render_clipboard_preview(cx);
-        let mut body = div()
+        div()
             .relative()
             .flex()
             .flex_row()
@@ -178,11 +178,8 @@ impl PaletteView {
             .w_full()
             .overflow_hidden()
             .child(list)
-            .child(preview);
-        if self.action_panel.is_some() {
-            body = body.child(self.render_action_panel(cx));
-        }
-        body.into_any_element()
+            .child(preview)
+            .into_any_element()
     }
 
     pub(super) fn render_clipboard_list(&self, cx: &mut Context<Self>) -> AnyElement {
