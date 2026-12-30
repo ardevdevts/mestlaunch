@@ -154,7 +154,13 @@ fn default_font_weight() -> u16 {
 }
 
 fn default_font_family() -> String {
-    "Segoe UI".to_string()
+    if cfg!(windows) {
+        "Segoe UI".to_string()
+    } else if cfg!(target_os = "linux") {
+        "Noto Sans".to_string()
+    } else {
+        "Sans".to_string()
+    }
 }
 
 fn default_background_opacity() -> f32 {

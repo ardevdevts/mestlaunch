@@ -52,7 +52,10 @@ impl AppCore {
                 Err(error) => vec![Effect::Toast(error)],
             },
             ActionCommand::RevealPath(path) => match platform::reveal_path(path) {
-                Ok(()) => vec![Effect::Toast("Opened in File Explorer".to_string())],
+                Ok(()) => vec![Effect::Toast(format!(
+                    "Opened in {}",
+                    platform::file_manager_name()
+                ))],
                 Err(error) => vec![Effect::Toast(error)],
             },
             ActionCommand::OpenUrl(url) => match platform::open_url(url) {
@@ -267,7 +270,10 @@ impl AppCore {
             },
             ActionCommand::ClipboardRevealFile(path) => {
                 match platform::reveal_path(std::path::Path::new(path)) {
-                    Ok(()) => vec![Effect::Toast("Opened in File Explorer".to_string())],
+                    Ok(()) => vec![Effect::Toast(format!(
+                    "Opened in {}",
+                    platform::file_manager_name()
+                ))],
                     Err(error) => vec![Effect::Toast(error)],
                 }
             }

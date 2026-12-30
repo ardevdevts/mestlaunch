@@ -22,9 +22,27 @@ impl SystemActionKind {
 
     pub fn title(self) -> &'static str {
         match self {
-            SystemActionKind::OpenSettings => "Open Windows Settings",
-            SystemActionKind::OpenTaskManager => "Open Task Manager",
-            SystemActionKind::OpenFileExplorer => "Open File Explorer",
+            SystemActionKind::OpenSettings => {
+                if cfg!(windows) {
+                    "Open Windows Settings"
+                } else {
+                    "Open Settings"
+                }
+            }
+            SystemActionKind::OpenTaskManager => {
+                if cfg!(target_os = "linux") {
+                    "Open System Monitor"
+                } else {
+                    "Open Task Manager"
+                }
+            }
+            SystemActionKind::OpenFileExplorer => {
+                if cfg!(windows) {
+                    "Open File Explorer"
+                } else {
+                    "Open File Manager"
+                }
+            }
             SystemActionKind::OpenTerminal => "Open Terminal",
             SystemActionKind::LockScreen => "Lock Screen",
         }

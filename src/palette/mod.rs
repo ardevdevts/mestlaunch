@@ -147,7 +147,11 @@ impl PaletteView {
         });
         let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder("Type an alias…"));
         let font_family_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Font family, e.g. Segoe UI")
+            InputState::new(window, cx).placeholder(if cfg!(windows) {
+                "Font family, e.g. Segoe UI"
+            } else {
+                "Font family, e.g. Noto Sans"
+            })
         });
         let settings_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search commands and applications…")
@@ -195,11 +199,7 @@ impl PaletteView {
             core.settings.background_opacity
         };
         set_global_background_opacity(opacity);
-        window.set_background_appearance(if material == BackgroundMaterial::None {
-            WindowBackgroundAppearance::Opaque
-        } else {
-            WindowBackgroundAppearance::MicaBackdrop
-        });
+        window.set_background_appearance(platform::window_background(material));
         if let Some(hwnd) = hwnd {
             platform::apply_window_effects(hwnd, material);
             platform::apply_window_icon(hwnd);
@@ -573,10 +573,13 @@ pub fn open_palette(cx: &mut App) {
             appears_transparent: true,
             traffic_light_position: None,
         }),
-        window_background: if settings.background_material == BackgroundMaterial::None {
-            WindowBackgroundAppearance::Opaque
+        window_background: platform::window_background(settings.background_material),
+        app_id: Some("mestlauch".to_string()),
+        kind: WindowKind::Normal,
+        window_decorations: if cfg!(target_os = "linux") {
+            Some(WindowDecorations::Client)
         } else {
-            WindowBackgroundAppearance::MicaBackdrop
+            None
         },
         is_resizable: false,
         is_minimizable: false,
@@ -585,8 +588,16 @@ pub fn open_palette(cx: &mut App) {
         window_min_size: Some(size(width, height)),
         ..Default::default()
     };
-    open_window(options, cx, |window, cx| {
+    open_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| PaletteView::new(window, cx));
+        if agent
+            && cfg!(target_os = "linux")
+            && std::env::var_os("GPUI_KIT_DRIVER").is_none()
+        {
+            platform::hide_window(window);
+        } else if !agent && cfg!(target_os = "linux") && platform::uses_x11_window() {
+            platform::show_window(window);
+        }
         let palette = view.clone();
         window.on_window_should_close(cx, move |window, cx| {
             let _ = palette.update(cx, |view, cx| {

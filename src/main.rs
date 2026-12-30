@@ -22,7 +22,21 @@ fn main() {
             std::process::exit(1);
         }
     };
-    application()
+    let application = {
+        #[cfg(target_os = "linux")]
+        {
+            if platform::uses_x11_window() {
+                gpui_kit::platform::linux(gpui_kit::WindowingModes::X11)
+            } else {
+                application()
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            application()
+        }
+    };
+    application
         .with_assets(assets::AllAssets)
         .run(|cx| {
             init(cx);

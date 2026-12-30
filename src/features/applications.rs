@@ -1,5 +1,8 @@
+#[cfg(not(target_os = "linux"))]
 use std::collections::HashSet;
+#[cfg(not(target_os = "linux"))]
 use std::fs;
+#[cfg(not(target_os = "linux"))]
 use std::path::{Path, PathBuf};
 
 use crate::core::{
@@ -47,6 +50,7 @@ impl Feature for ApplicationsFeature {
         let EntryPayload::Application { path } = &entry.payload else {
             return Vec::new();
         };
+        let reveal_label = format!("Show in {}", crate::platform::file_manager_name());
         vec![
             ActionSpec::new(
                 "app.open",
@@ -59,7 +63,7 @@ impl Feature for ApplicationsFeature {
             .primary(),
             ActionSpec::new(
                 "app.reveal",
-                "Show in File Explorer",
+                reveal_label,
                 "Actions",
                 ActionCommand::RevealPath(path.clone()),
             )
@@ -76,6 +80,39 @@ impl Feature for ApplicationsFeature {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn scan_apps() -> Vec<Entry> {
+    crate::platform::scan_desktop_apps()
+        .into_iter()
+        .map(|app| {
+            let subtitle = app
+                .comment
+                .as_deref()
+                .map(str::trim)
+                .filter(|comment| !comment.is_empty())
+                .unwrap_or("Application")
+                .to_string();
+            let id = format!("app:{}", app.path.to_string_lossy().to_lowercase());
+            let preference_key = format!("app:{}", app.name.to_lowercase());
+            let path = app.path.clone();
+            let mut keywords = vec!["application", "app"];
+            keywords.extend(app.keywords.iter().map(String::as_str));
+            Entry::new(
+                id,
+                app.name.clone(),
+                EntryKind::Application,
+                Icon::App,
+                EntryPayload::Application { path: path.clone() },
+            )
+            .subtitle(subtitle)
+            .preference_key(preference_key)
+            .icon_png(crate::platform::extract_icon_png(&path))
+            .keywords(&keywords)
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
 fn scan_apps() -> Vec<Entry> {
     let mut roots = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -112,6 +149,7 @@ fn scan_apps() -> Vec<Entry> {
     apps
 }
 
+#[cfg(not(target_os = "linux"))]
 fn walk(dir: &Path, depth: usize, seen_names: &mut HashSet<String>, apps: &mut Vec<Entry>) {
     if depth > 5 {
         return;
@@ -168,6 +206,7 @@ fn walk(dir: &Path, depth: usize, seen_names: &mut HashSet<String>, apps: &mut V
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn is_noise(name: &str) -> bool {
     let lower = name.to_lowercase();
     if lower.starts_with('~') || lower == "desktop" {

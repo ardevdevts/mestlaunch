@@ -68,7 +68,11 @@ impl PaletteView {
 
     pub(super) fn set_font_family(&mut self, family: String, window: &mut Window, cx: &mut Context<Self>) {
         let family = if family.trim().is_empty() {
-            "Segoe UI".to_string()
+            if cfg!(windows) {
+                "Segoe UI".to_string()
+            } else {
+                "Noto Sans".to_string()
+            }
         } else {
             family.trim().to_string()
         };
@@ -164,11 +168,7 @@ impl PaletteView {
         } else {
             settings.window_height
         };
-        let background = if material == BackgroundMaterial::None {
-            WindowBackgroundAppearance::Opaque
-        } else {
-            WindowBackgroundAppearance::MicaBackdrop
-        };
+        let background = platform::window_background(material);
         let apply = |window: &mut Window, resize_palette: bool| {
             window.set_rem_size(px(rem));
             window.set_background_appearance(background);
@@ -277,11 +277,8 @@ impl PaletteView {
                 appears_transparent: false,
                 traffic_light_position: None,
             }),
-            window_background: if settings.background_material == BackgroundMaterial::None {
-                WindowBackgroundAppearance::Opaque
-            } else {
-                WindowBackgroundAppearance::MicaBackdrop
-            },
+            window_background: platform::window_background(settings.background_material),
+            app_id: Some("mestlauch".to_string()),
             is_resizable: true,
             is_minimizable: true,
             focus: true,

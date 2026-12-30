@@ -11,7 +11,58 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+pub fn uses_x11_window() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("DISPLAY")
+            .map(|value| !value.is_empty())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+pub fn file_manager_name() -> &'static str {
+    if cfg!(windows) {
+        "File Explorer"
+    } else {
+        "File Manager"
+    }
+}
+
+pub fn window_background(
+    material: crate::core::settings::BackgroundMaterial,
+) -> gpui_kit::WindowBackgroundAppearance {
+    use crate::core::settings::BackgroundMaterial;
+    #[cfg(windows)]
+    {
+        match material {
+            BackgroundMaterial::None => gpui_kit::WindowBackgroundAppearance::Opaque,
+            _ => gpui_kit::WindowBackgroundAppearance::MicaBackdrop,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match material {
+            BackgroundMaterial::None => gpui_kit::WindowBackgroundAppearance::Opaque,
+            _ => gpui_kit::WindowBackgroundAppearance::Blurred,
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = material;
+        gpui_kit::WindowBackgroundAppearance::Opaque
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod fallback {
     use std::path::Path;
 
@@ -43,35 +94,35 @@ mod fallback {
     }
 
     pub fn open_path(_path: &Path) -> Result<(), String> {
-        Err("opening paths is only implemented on Windows".to_string())
+        Err("opening paths is not implemented on this platform".to_string())
     }
 
     pub fn open_url(_url: &str) -> Result<(), String> {
-        Err("opening URLs is only implemented on Windows".to_string())
+        Err("opening URLs is not implemented on this platform".to_string())
     }
 
     pub fn reveal_path(_path: &Path) -> Result<(), String> {
-        Err("revealing paths is only implemented on Windows".to_string())
+        Err("revealing paths is not implemented on this platform".to_string())
     }
 
     pub fn run_system_action(_kind: SystemActionKind) -> Result<(), String> {
-        Err("system actions are only implemented on Windows".to_string())
+        Err("system actions are not implemented on this platform".to_string())
     }
 
     pub fn copy_to_clipboard(_text: &str) -> Result<(), String> {
-        Err("clipboard is only implemented on Windows".to_string())
+        Err("clipboard is not implemented on this platform".to_string())
     }
 
     pub fn read_clipboard(
         _ignore_confidential: bool,
     ) -> Result<Option<crate::core::clipboard::ClipboardPayload>, String> {
-        Err("clipboard is only implemented on Windows".to_string())
+        Err("clipboard is not implemented on this platform".to_string())
     }
 
     pub fn write_clipboard(
         _payload: &crate::core::clipboard::ClipboardPayload,
     ) -> Result<(), String> {
-        Err("clipboard is only implemented on Windows".to_string())
+        Err("clipboard is not implemented on this platform".to_string())
     }
 
     pub fn foreground_window() -> Option<isize> {
@@ -83,7 +134,7 @@ mod fallback {
     }
 
     pub fn paste_to_window(_hwnd: isize) -> Result<(), String> {
-        Err("pasting is only implemented on Windows".to_string())
+        Err("pasting is not implemented on this platform".to_string())
     }
 
     pub fn format_local_datetime(timestamp: f64) -> String {
@@ -95,7 +146,7 @@ mod fallback {
     }
 
     pub fn http_get(_url: &str) -> Result<String, String> {
-        Err("network requests are only implemented on Windows".to_string())
+        Err("network requests are not implemented on this platform".to_string())
     }
 
     pub fn locale_number_format() -> (char, char) {
@@ -106,7 +157,7 @@ mod fallback {
 
     impl ClipboardWatcher {
         pub fn start(_sender: Sender<()>) -> Result<Self, String> {
-            Err("clipboard watching is only implemented on Windows".to_string())
+            Err("clipboard watching is not implemented on this platform".to_string())
         }
     }
 
@@ -114,9 +165,9 @@ mod fallback {
         None
     }
 
-    pub fn show_window(_hwnd: isize) {}
+    pub fn show_window(_window: &gpui_kit::Window) {}
 
-    pub fn hide_window(_hwnd: isize) {}
+    pub fn hide_window(_window: &gpui_kit::Window) {}
 
     pub struct GlobalHotkey;
 
@@ -126,7 +177,7 @@ mod fallback {
             _event_id: u32,
             _sender: Sender<u32>,
         ) -> Result<Self, String> {
-            Err("global hotkeys are only implemented on Windows".to_string())
+            Err("global hotkeys are not implemented on this platform".to_string())
         }
     }
 
@@ -134,7 +185,7 @@ mod fallback {
 
     impl TrayIcon {
         pub fn start(_sender: Sender<crate::platform::TrayEvent>) -> Result<Self, String> {
-            Err("system tray is only implemented on Windows".to_string())
+            Err("system tray is not implemented on this platform".to_string())
         }
     }
 
@@ -147,5 +198,5 @@ mod fallback {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub use fallback::*;

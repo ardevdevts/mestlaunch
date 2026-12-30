@@ -75,34 +75,72 @@ fn env_flag(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn default_profile_dir() -> PathBuf {
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("Mestlauch");
+pub(crate) fn default_profile_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("Mestlauch");
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            return PathBuf::from(home).join(".mestlauch");
+        }
     }
-    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        return PathBuf::from(home).join(".mestlauch");
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(data_home) = std::env::var_os("XDG_DATA_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+        {
+            return data_home.join("mestlauch");
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+            return PathBuf::from(home).join(".local").join("share").join("mestlauch");
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(".mestlauch");
+        }
     }
     PathBuf::from(".")
 }
 
 fn clean_path(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) => PathBuf::from(rest),
-        None => path,
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
     }
+    path
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    let normalize = |path: &Path| {
-        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let text = clean_path(canonical)
-            .to_string_lossy()
-            .replace('/', "\\")
-            .to_ascii_lowercase();
-        text.trim_end_matches('\\').to_string()
-    };
-    normalize(a) == normalize(b)
+    #[cfg(windows)]
+    {
+        let normalize = |path: &Path| {
+            let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            let text = clean_path(canonical)
+                .to_string_lossy()
+                .replace('/', "\\")
+                .to_ascii_lowercase();
+            text.trim_end_matches('\\').to_string()
+        };
+        return normalize(a) == normalize(b);
+    }
+    #[cfg(not(windows))]
+    {
+        let normalize = |path: &Path| {
+            clean_path(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+                .to_string_lossy()
+                .trim_end_matches('/')
+                .to_string()
+        };
+        normalize(a) == normalize(b)
+    }
 }
 
 pub fn config() -> &'static RuntimeConfig {
@@ -132,6 +170,7 @@ pub fn instance_key() -> String {
 }
 
 fn print_usage() {
+    let agent_dir = std::env::temp_dir().join("mestlauch-agent");
     println!(
         "Mestlauch — keyboard-first launcher\n\n\
          Usage: mestlauch [--agent] [--data-dir <path>]\n\n\
@@ -141,11 +180,12 @@ fn print_usage() {
                                effects (open app/URL, system actions, clipboard writes, paste) are\n\
                                logged instead of executed.\n\
            --data-dir <path>   Store settings, clipboard history, and exports in <path>.\n\
-                               Defaults to %TEMP%\\mestlauch-agent with --agent.\n\n\
+                               Defaults to {} with --agent.\n\n\
          Environment:\n\
            MESTLAUCH_AGENT=1        Same as --agent\n\
            MESTLAUCH_DATA_DIR=<path> Same as --data-dir\n\
            GPUI_KIT_DRIVER=stdin|socket:<path>  Start the gpui-kit UI driver (debug builds with\n\
-                                                the `agent-driver` feature only)"
+                                                the `agent-driver` feature only)",
+        agent_dir.display()
     );
 }

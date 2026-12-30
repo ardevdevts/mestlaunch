@@ -18,6 +18,9 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        if let Some(hwnd) = crate::platform::window_hwnd(window) {
+            crate::platform::apply_window_icon(hwnd);
+        }
         let focus_handle = cx.focus_handle();
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.observe(&palette, |_, _, cx| cx.notify()));

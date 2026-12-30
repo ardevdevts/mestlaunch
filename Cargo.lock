@@ -4328,16 +4328,22 @@ name = "mestlauch"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.13.13",
  "async-channel",
  "embed-resource",
+ "futures-lite",
  "gpui-kit",
  "image",
  "jiff 0.2.46",
+ "libc",
  "raw-window-handle",
+ "resvg",
  "serde",
  "serde_json",
  "windows 0.61.3",
  "windows-sys 0.61.2",
+ "x11rb",
+ "zbus 5.19.0",
 ]
 
 [[package]]

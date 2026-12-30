@@ -5,8 +5,8 @@ Tinycast. Everything ships in-tree: there is no runtime plugin system, but every
 written as an **inline plugin** that plugs into one shared core and follows the same UI, action,
 and hotkey conventions.
 
-**Platform:** Windows-first. OS effects sit behind traits so other platforms can be added later,
-but only the Windows implementations are built for now.
+**Platform:** Windows-first with Linux support. OS effects sit behind platform modules so other
+platforms can be added later; Windows and Linux implementations are built today.
 
 ## 1. Product model
 

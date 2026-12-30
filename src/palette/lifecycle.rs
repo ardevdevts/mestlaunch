@@ -49,12 +49,7 @@ impl PaletteView {
         if !platform::is_tray_foreground(foreground) {
             self.previous_foreground = foreground;
         }
-        if let Some(hwnd) = self.hwnd {
-            platform::show_window(hwnd);
-        }
-        if !crate::runtime::is_agent() {
-            window.activate_window();
-        }
+        platform::show_window(window);
         self.visible = true;
         self.has_been_active = true;
         self.action_panel = None;
@@ -74,11 +69,9 @@ impl PaletteView {
         cx.notify();
     }
 
-    pub(super) fn hide(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = false;
-        if let Some(hwnd) = self.hwnd {
-            platform::hide_window(hwnd);
-        }
+        platform::hide_window(window);
         self.action_panel = None;
         self.modal = None;
         self.clipboard_filter_open = false;

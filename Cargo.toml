@@ -50,6 +50,9 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [profile.dev.package]
+resvg = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+usvg = { opt-level = 3 }
 gpui = { opt-level = 3 }
 gpui-base = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
@@ -61,3 +64,11 @@ harfrust = { opt-level = 3 }
 skrifa = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts"] }
+futures-lite = "2"
+libc = "0.2"
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+x11rb = { version = "0.13.1", features = ["xfixes", "xtest"] }
+zbus = "5"

@@ -97,7 +97,7 @@ impl AppCore {
                 actions.push(
                     ActionSpec::new(
                         "clipboard.reveal",
-                        "Show in File Explorer",
+                        format!("Show in {}", crate::platform::file_manager_name()),
                         "Actions",
                         ActionCommand::ClipboardRevealFile(first.clone()),
                     )

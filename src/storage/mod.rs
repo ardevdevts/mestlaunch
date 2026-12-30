@@ -10,13 +10,7 @@ fn app_data_dir() -> PathBuf {
     if let Some(dir) = crate::runtime::data_dir() {
         return dir.clone();
     }
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("Mestlauch");
-    }
-    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        return PathBuf::from(home).join(".mestlauch");
-    }
-    PathBuf::from(".")
+    crate::runtime::default_profile_dir()
 }
 
 pub fn settings_path() -> PathBuf {
@@ -148,10 +142,49 @@ pub fn delete_clipboard_image(file: &str) {
 }
 
 pub fn downloads_dir() -> PathBuf {
-    if let Some(profile) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        return PathBuf::from(profile).join("Downloads");
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(dir) = std::env::var_os("XDG_DOWNLOAD_DIR").filter(|value| !value.is_empty()) {
+            return PathBuf::from(dir);
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+            let home = PathBuf::from(home);
+            let config = std::env::var_os("XDG_CONFIG_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".config"));
+            if let Ok(contents) = fs::read_to_string(config.join("user-dirs.dirs")) {
+                for line in contents.lines() {
+                    let line = line.trim();
+                    let Some(value) = line.strip_prefix("XDG_DOWNLOAD_DIR=") else {
+                        continue;
+                    };
+                    let value = value.trim().trim_matches('"');
+                    let resolved = if let Some(rest) = value.strip_prefix("$HOME/") {
+                        home.join(rest)
+                    } else if value == "$HOME" {
+                        home.clone()
+                    } else if value.starts_with('/') {
+                        PathBuf::from(value)
+                    } else {
+                        continue;
+                    };
+                    if !resolved.as_os_str().is_empty() {
+                        return resolved;
+                    }
+                }
+            }
+            return home.join("Downloads");
+        }
+        return std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    #[cfg(not(target_os = "linux"))]
+    {
+        if let Some(profile) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            return PathBuf::from(profile).join("Downloads");
+        }
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    }
 }
 
 pub fn export_clipboard_file(file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {

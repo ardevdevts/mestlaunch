@@ -30,7 +30,7 @@ impl Feature for SystemActionsFeature {
                 )
                 .subtitle(action.subtitle())
                 .preference_key(format!("sys:{slug}"))
-                .keywords(&["system", "windows"])
+                .keywords(&["system", "windows", "linux"])
             })
             .collect()
     }

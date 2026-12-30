@@ -205,7 +205,13 @@ pub(super) fn shortcut_symbol(token: &str) -> &str {
         "Ctrl" | "Control" => "⌃",
         "Alt" | "Option" => "⌥",
         "Shift" => "⇧",
-        "Win" | "Super" | "Cmd" | "Meta" => "⊞",
+        "Win" | "Super" | "Cmd" | "Meta" => {
+            if cfg!(windows) {
+                "⊞"
+            } else {
+                "Super"
+            }
+        }
         "Enter" | "Return" => "↵",
         "Esc" | "Escape" => "⎋",
         "Tab" => "⇥",

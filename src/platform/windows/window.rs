@@ -33,10 +33,13 @@ pub fn window_hwnd(window: &gpui_kit::Window) -> Option<isize> {
     }
 }
 
-pub fn show_window(hwnd: isize) {
+pub fn show_window(window: &gpui_kit::Window) {
     if crate::runtime::is_agent() {
         return;
     }
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
     unsafe {
         ShowWindow(hwnd as HWND, SW_SHOW);
         ShowWindow(hwnd as HWND, SW_RESTORE);
@@ -44,7 +47,10 @@ pub fn show_window(hwnd: isize) {
     }
 }
 
-pub fn hide_window(hwnd: isize) {
+pub fn hide_window(window: &gpui_kit::Window) {
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
     unsafe {
         ShowWindow(hwnd as HWND, SW_HIDE);
     }

@@ -61,7 +61,11 @@ impl Hotkey {
             parts.push("Shift".to_string());
         }
         if self.modifiers.win {
-            parts.push("Win".to_string());
+            parts.push(if cfg!(windows) {
+                "Win".to_string()
+            } else {
+                "Super".to_string()
+            });
         }
         parts.push(self.key.clone());
         parts.join("+")
