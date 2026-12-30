@@ -73,7 +73,7 @@ impl PaletteView {
             .flex_col()
             .px_3()
             .pb(sp(FOOTER_HEIGHT))
-            .gap_0p5()
+            .gap_1()
             .flex_1()
             .min_w_0()
             .min_h_0()

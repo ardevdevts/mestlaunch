@@ -110,7 +110,7 @@ Use the shared spacing steps rather than arbitrary values:
 ## Launcher action panel and footer
 
 - **Action panel** — floating card with a solid `action_panel_bg` (`0x1C1C1E`, opaque) anchored `right_4` and `bottom(sp(ACTION_PANEL_BOTTOM))` inside the palette and painted above the footer. Width adapts to the palette: `clamp(window_width * 0.4, 200, 280)` logical pixels. Max height adapts to the palette: `window_height - HEADER_HEIGHT - ACTION_PANEL_BOTTOM - 8` (minimum `120`). The header shows the entry title only as a muted `text_xs` semibold label (`px_4`, `pt_2`, `pb_2`). Rows use `ACTION_ROW_HEIGHT` (`30`), `px_2`, `gap_1`, `ACTION_ICON_SIZE` (`14`) monochrome icons, and `text_xs` titles; shortcut tips use `kbd_symbol_chip` (`16`-pixel symbol keycaps) instead of text chips; actions render as one flat list with no section dividers. The bottom search bar is a slim top-bordered strip (`px_2`, `py_1`) with a borderless `xsmall` `Input` and the placeholder `Search for actions…`; there is no footer hint row because the launcher footer pill carries the `Run` / `Back` hints.
-- **Footer** — `FOOTER_HEIGHT` (`64`) with `px_4`, `pb_3`. The menu button is `32` logical pixels. The floating pill uses compact buttons (`px_2`, `py_1`, `gap_1`) with compact symbol keycaps per key (`↵`, `⎋`, `⌃` + `K`).
+- **Footer** — `FOOTER_HEIGHT` (`64`) with `px_4`, `pb_3`. The menu button is `32` logical pixels. The floating pill has `p_0p5` and contains compact rounded buttons (`px_2`, `py_1`, `gap_1`, `rounded_full`) with compact symbol keycaps per key (`↵`, `⎋`, `⌃` + `K`).
 - **Clipboard split button** — uses the same compact button padding (`px_2`, `py_1`) and a `14`-pixel divider so the action panel clears it.
 
 ## Settings window

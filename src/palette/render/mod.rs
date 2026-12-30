@@ -114,6 +114,7 @@ impl PaletteView {
             .bg(theme.pill_bg)
             .border_1()
             .border_color(theme.pill_border)
+            .p_0p5()
             .overflow_hidden()
             .child(
                 h_flex()
@@ -122,6 +123,7 @@ impl PaletteView {
                     .gap_1()
                     .px_2()
                     .py_1()
+                    .rounded_full()
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.row_hover))
                     .on_click(primary_click)
@@ -143,6 +145,7 @@ impl PaletteView {
                     .gap_1()
                     .px_2()
                     .py_1()
+                    .rounded_full()
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.row_hover))
                     .on_click(secondary_click)
