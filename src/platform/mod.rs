@@ -95,6 +95,10 @@ mod fallback {
     ) {
     }
 
+    pub fn window_frame_padding() -> f32 {
+        0.0
+    }
+
     pub fn extract_icon_png(_path: &Path) -> Option<Vec<u8>> {
         None
     }

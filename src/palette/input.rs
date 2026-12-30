@@ -54,6 +54,9 @@ impl PaletteView {
                 }
             }));
             subscriptions.push(cx.observe_window_bounds(window, |this, window, cx| {
+                if !this.window_position_ready {
+                    return;
+                }
                 let origin = window.bounds().origin;
                 if this.window_origin == Some(origin) {
                     return;

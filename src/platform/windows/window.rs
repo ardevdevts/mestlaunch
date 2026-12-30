@@ -58,6 +58,10 @@ pub fn hide_window(window: &gpui_kit::Window) {
     }
 }
 
+pub fn window_frame_padding() -> f32 {
+    0.0
+}
+
 pub fn move_window(window: &gpui_kit::Window, origin: gpui_kit::Point<gpui_kit::Pixels>) {
     if crate::runtime::is_agent() {
         return;

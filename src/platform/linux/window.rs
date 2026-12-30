@@ -144,6 +144,49 @@ pub fn move_window(window: &gpui_kit::Window, origin: gpui_kit::Point<gpui_kit::
     }
 }
 
+pub fn window_frame_padding() -> f32 {
+    if !crate::platform::uses_x11_window() {
+        return 40.0;
+    }
+    let Ok(conn) = x11::connect() else {
+        return 0.0;
+    };
+    let root = x11::root(&conn);
+    let Ok(atoms) = x11::intern_many(&conn, &["_NET_SUPPORTED", "_GTK_FRAME_EXTENTS"]) else {
+        return 0.0;
+    };
+    let supported = x11::get_property_32(&conn, false, root, atoms[0], AtomEnum::ATOM)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if !supported.contains(&atoms[1]) {
+        return 0.0;
+    }
+    let mut compositor = false;
+    for name in ["_NET_WM_CM_S0".to_string(), format!("_NET_WM_CM_S{root}")] {
+        if let Ok(atom) = x11::intern(&conn, &name) {
+            if let Ok(cookie) = conn.get_selection_owner(atom) {
+                if let Ok(reply) = cookie.reply() {
+                    compositor = reply.owner != 0;
+                }
+            }
+        }
+        if compositor {
+            break;
+        }
+    }
+    if !compositor {
+        if let Ok(atom) = x11::intern(&conn, "_NET_WM_CM_OWNER") {
+            if let Ok(cookie) = conn.get_property(false, root, atom, AtomEnum::WINDOW, 0, 1) {
+                if let Ok(reply) = cookie.reply() {
+                    compositor = reply.value_len > 0;
+                }
+            }
+        }
+    }
+    if compositor { 40.0 } else { 0.0 }
+}
+
 pub fn hide_from_taskbar(hwnd: isize) {
     if hwnd == 0 {
         return;

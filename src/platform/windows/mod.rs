@@ -19,7 +19,7 @@ pub use tray::{is_tray_foreground, take_tray_foreground, TrayIcon};
 pub use window::{
     apply_window_effects, apply_window_icon, foreground_app_name, foreground_window,
     hide_from_taskbar, hide_window, move_window, paste_to_window, show_window, start_window_move,
-    window_hwnd,
+    window_frame_padding, window_hwnd,
 };
 
 use std::ffi::OsStr;

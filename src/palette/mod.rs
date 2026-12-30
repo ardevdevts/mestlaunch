@@ -123,6 +123,8 @@ pub struct PaletteView {
     window_animation_generation: u64,
     window_origin: Option<Point<Pixels>>,
     window_position_save_generation: u64,
+    window_position_apply_generation: u64,
+    window_position_ready: bool,
     window_drag_armed: bool,
     hotkeys: Vec<GlobalHotkey>,
     hotkey_targets: HashMap<u32, HotkeyTarget>,
@@ -255,6 +257,8 @@ impl PaletteView {
             window_animation_generation: 0,
             window_origin: Some(window_origin),
             window_position_save_generation: 0,
+            window_position_apply_generation: 0,
+            window_position_ready: crate::runtime::is_agent(),
             window_drag_armed: false,
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
@@ -338,22 +342,6 @@ impl PaletteView {
         if !agent {
             view.capture_clipboard_now(window, cx);
         }
-        let desired_height = if view.compact_empty_state() {
-            HEADER_HEIGHT
-        } else {
-            view.core.settings.window_height
-        };
-        let desired = palette_outer_size(
-            view.core.settings.window_width,
-            desired_height,
-            window,
-        );
-        let current = window.window_bounds().get_bounds().size;
-        if (current.width - desired.width).abs() > px(0.5)
-            || (current.height - desired.height).abs() > px(0.5)
-        {
-            window.resize(desired);
-        }
         view
     }
 
@@ -396,6 +384,10 @@ impl PaletteView {
 
     pub(super) fn begin_window_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.window_drag_armed = false;
+        self.window_position_apply_generation =
+            self.window_position_apply_generation.wrapping_add(1);
+        self.window_position_ready = true;
+        self.window_origin = Some(window.bounds().origin);
         cx.stop_active_drag(window);
         #[cfg(target_os = "windows")]
         platform::start_window_move(window);
@@ -663,12 +655,7 @@ pub fn open_palette(cx: &mut App) {
     } else {
         sp(settings.window_height)
     };
-    // The client frame draws a transparent shadow gutter on Linux.
-    let shadow_padding = if cfg!(target_os = "linux") {
-        px(40.0)
-    } else {
-        px(0.0)
-    };
+    let shadow_padding = px(platform::window_frame_padding());
     let outer_width = width + shadow_padding;
     let outer_height = height + shadow_padding;
     let window_size = size(outer_width, outer_height);
@@ -703,6 +690,9 @@ pub fn open_palette(cx: &mut App) {
                 .unwrap_or((sp(100.0), sp(100.0)))
         });
     let initial_origin = point(x, y);
+    let palette_width = settings.window_width;
+    let palette_height = settings.window_height;
+    let has_saved_position = saved_origin.is_some();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: initial_origin,
@@ -735,6 +725,67 @@ pub fn open_palette(cx: &mut App) {
         } else if !agent && cfg!(target_os = "linux") && platform::uses_x11_window() {
             platform::show_window(window);
             platform::move_window(window, initial_origin);
+        }
+        if !agent {
+            // The X11 window manager applies its placement policy asynchronously
+            // after the first map, which can overwrite the initial position.
+            // Re-apply after mapping, then wait for the resulting configure to
+            // settle before recording bounds changes as user moves.
+            view.update(cx, |view, cx| {
+                view.window_position_apply_generation =
+                    view.window_position_apply_generation.wrapping_add(1);
+                let generation = view.window_position_apply_generation;
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let _ = cx.update(|window, app_cx| {
+                        let _ = this.update(app_cx, |view, cx| {
+                            if view.window_position_apply_generation == generation {
+                                platform::move_window(window, initial_origin);
+                                if view.window_animation_generation == 0 {
+                                    // Apply the actual frame gutter now that the
+                                    // window has rendered at least once.
+                                    let height = if view.compact_empty_state() {
+                                        HEADER_HEIGHT
+                                    } else {
+                                        palette_height
+                                    };
+                                    let target =
+                                        palette_outer_size(palette_width, height, window);
+                                    let current = window.window_bounds().get_bounds().size;
+                                    if (current.width - target.width).abs() > px(0.5)
+                                        || (current.height - target.height).abs() > px(0.5)
+                                    {
+                                        window.resize(target);
+                                    }
+                                }
+                            }
+                            cx.notify();
+                        });
+                    });
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let _ = cx.update(|window, app_cx| {
+                        let _ = this.update(app_cx, |view, cx| {
+                            if view.window_position_apply_generation != generation {
+                                return;
+                            }
+                            let origin = window.bounds().origin;
+                            view.window_origin = Some(origin);
+                            if !has_saved_position {
+                                view.core.settings.window_position =
+                                    Some([origin.x.as_f32(), origin.y.as_f32()]);
+                                view.core.save();
+                            }
+                            view.window_position_ready = true;
+                            cx.notify();
+                        });
+                    });
+                })
+                .detach();
+            });
         }
         let palette = view.clone();
         window.on_window_should_close(cx, move |window, cx| {

@@ -81,6 +81,8 @@ impl PaletteView {
         self.core.settings.window_position = Some([origin.x.as_f32(), origin.y.as_f32()]);
         self.core.save();
         self.window_position_save_generation = self.window_position_save_generation.wrapping_add(1);
+        self.window_position_apply_generation = self.window_position_apply_generation.wrapping_add(1);
+        self.window_position_ready = true;
         self.visible = false;
         platform::hide_window(window);
         self.action_panel = None;
