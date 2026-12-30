@@ -47,18 +47,20 @@ Keep the UI on a small, fixed token set instead of introducing one-off values.
 
 Windows use custom client-side decorations (`WindowDecorations::Client`) with a
 `1`-pixel hairline border in `theme.window_border` and rounded corners at
-`WINDOW_RADIUS` (`RADIUS_LG`, `12`). Follow Apple's HIG concentricity principle:
-surfaces inset `4` and `6` logical pixels from the window edge use `RADIUS_MD`
-(`8`) and `RADIUS_SM` (`6`) respectively, so their curves nest inside the
-window's curve. `BORDER_WIDTH` (`1`), `WINDOW_RADIUS`, and
-`WINDOW_SURFACE_RADIUS` live in `src/ui/mod.rs` with the rest of the design
-tokens; `src/ui/decorations.rs` owns the frame, the root-surface corner
-clipping, and synchronization with gpui-component's client border theme. On
-Windows the native DWM border is disabled so only the custom hairline shows.
+`WINDOW_RADIUS` (`16`, Apple's modern macOS titled-window curve). Follow Apple's
+HIG concentricity principle: surfaces inset `4`, `8`, and `10` logical pixels
+from the window edge use `RADIUS_LG` (`12`), `RADIUS_MD` (`8`), and `RADIUS_SM`
+(`6`) respectively, so their curves nest inside the window's curve.
+`BORDER_WIDTH` (`1`), `WINDOW_RADIUS`, and `WINDOW_SURFACE_RADIUS` live in
+`src/ui/mod.rs` with the rest of the design tokens; `src/ui/decorations.rs` owns
+the frame, the root-surface corner clipping, and synchronization with
+gpui-component's client border theme. On Windows the native DWM border is
+disabled so only the custom hairline shows.
 
 - `RADIUS_SM` (`6`) — chips, icon tiles, small rows, sidebar nav items, and compact controls.
 - `RADIUS_MD` (`8`) — cards, list rows, search boxes, dropdowns, and preview surfaces.
-- `RADIUS_LG` (`12`) — the window frame, floating panels, action panel, and modals.
+- `RADIUS_LG` (`12`) — floating panels, action panel, and modals (concentric with the `16` window at 4px inset).
+- `WINDOW_RADIUS` (`16`) — the window frame only.
 - `rounded_full()` — only for genuinely circular or pill-shaped elements (color swatches, round icon buttons, footer pill, toast).
 
 Structural hairline borders and dividers use `1` logical pixel and a theme

@@ -30,10 +30,11 @@ pub const RADIUS_LG: f32 = 12.0;
 /// 1-pixel hairline used by every structural border, divider, and the custom
 /// window frame.
 pub const BORDER_WIDTH: f32 = 1.0;
-/// Apple HIG concentric window corner radius (the outermost curve).
-pub const WINDOW_RADIUS: f32 = RADIUS_LG;
-/// Corner radius of surfaces directly inside the custom 1px window frame:
-/// `WINDOW_RADIUS - BORDER_WIDTH`, so `RADIUS_MD` / `RADIUS_SM` nest at 4/6px insets.
+/// Apple HIG window corner radius (16pt modern macOS titled-window curve, the
+/// outermost curve of the concentric ladder: 16 -> 12 at 4px inset -> 8 at 8px
+/// inset -> 6 at 10px inset).
+pub const WINDOW_RADIUS: f32 = 16.0;
+/// Corner radius of surfaces directly inside the custom 1px window frame.
 pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
 
 pub fn set_ui_scale(scale: f32) {

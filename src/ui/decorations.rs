@@ -121,10 +121,11 @@ mod tests {
     };
 
     #[test]
-    fn window_radius_matches_the_largest_concentric_token() {
-        assert_eq!(WINDOW_RADIUS, RADIUS_LG);
+    fn window_radius_is_concentric_with_the_token_ladder() {
+        assert_eq!(WINDOW_RADIUS, 16.0);
         assert_eq!(WINDOW_SURFACE_RADIUS, WINDOW_RADIUS - BORDER_WIDTH);
-        assert_eq!(WINDOW_RADIUS - 4.0, RADIUS_MD);
-        assert_eq!(WINDOW_RADIUS - 6.0, RADIUS_SM);
+        assert_eq!(WINDOW_RADIUS - 4.0, RADIUS_LG);
+        assert_eq!(WINDOW_RADIUS - 8.0, RADIUS_MD);
+        assert_eq!(WINDOW_RADIUS - 10.0, RADIUS_SM);
     }
 }
