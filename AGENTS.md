@@ -84,3 +84,17 @@ On this device, Capy's `wait` tool can park a turn without waking until a user m
 - Run the command in the foreground with a generous timeout. If it finishes within the 60-second yield window, the tool returns directly.
 - If the tool yields an operation id, keep the turn active and poll `tools.operation.get` with short server-side sleeps (for example `await sleep(15000)` inside `execute`) until it completes.
 - Do not poll with foreground `sleep` commands: they block the device helper and delay the background command.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in Linear (`linear.app/ardevdts`), operated with the T3 issue tools. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout: `GLOSSARY.md` at the repo root and `docs/adr/`. See `docs/agents/domain.md`.
