@@ -1,19 +1,26 @@
-use gpui_kit::*;
+use rune::{Shortcut, Tx};
 
 use crate::app::now_secs;
 use crate::core::hotkey::{Hotkey, HotkeyTarget};
 use crate::core::{ActionCommand, EntryKind};
-use crate::platform::GlobalHotkey;
 
 use super::PaletteView;
 
+fn rune_shortcut(hotkey: &Hotkey) -> Result<Shortcut, String> {
+    hotkey
+        .display()
+        .parse::<Shortcut>()
+        .map_err(|error| format!("{}: {error}", hotkey.display()))
+}
+
 impl PaletteView {
-    pub(super) fn reload_hotkeys(&mut self, cx: &mut Context<Self>) {
-        self.hotkeys.clear();
+    pub(super) fn reload_hotkeys(&mut self, _tx: &mut Tx) {
+        for id in self.hotkeys.drain(..) {
+            let _ = self.app_handle.unregister_shortcut(id);
+        }
         self.hotkey_targets.clear();
         self.hotkey_errors.clear();
-        if crate::runtime::is_agent() {
-            cx.notify();
+        if crate::runtime::is_agent() || !self.runtime_services {
             return;
         }
 
@@ -38,7 +45,16 @@ impl PaletteView {
             }
             let mut registered = false;
             for candidate in candidates {
-                match GlobalHotkey::register(&candidate, 0, self.hotkey_tx.clone()) {
+                let shortcut = match rune_shortcut(&candidate) {
+                    Ok(shortcut) => shortcut,
+                    Err(error) => {
+                        self.hotkey_errors.push(error);
+                        continue;
+                    }
+                };
+                match self.app_handle.register_shortcut(shortcut, |s, tx| {
+                    s.on_hotkey_event(0, tx);
+                }) {
                     Ok(handle) => {
                         if candidate != self.core.settings.launcher_hotkey {
                             self.core.settings.launcher_hotkey = candidate;
@@ -89,7 +105,16 @@ impl PaletteView {
             };
             let event_id = next_event_id;
             next_event_id += 1;
-            match GlobalHotkey::register(&binding.hotkey, event_id, self.hotkey_tx.clone()) {
+            let shortcut = match rune_shortcut(&binding.hotkey) {
+                Ok(shortcut) => shortcut,
+                Err(error) => {
+                    self.hotkey_errors.push(error);
+                    continue;
+                }
+            };
+            match self.app_handle.register_shortcut(shortcut, move |s, tx| {
+                s.on_hotkey_event(event_id, tx);
+            }) {
                 Ok(handle) => {
                     self.hotkeys.push(handle);
                     self.hotkey_targets.insert(event_id, binding.target.clone());
@@ -104,19 +129,18 @@ impl PaletteView {
                 }
             }
         }
-        cx.notify();
     }
 
-    pub(super) fn on_hotkey_event(&mut self, event_id: u32, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_hotkey_event(&mut self, event_id: u32, tx: &mut Tx) {
         let Some(target) = self.hotkey_targets.get(&event_id).cloned() else {
             return;
         };
         match target {
             HotkeyTarget::ToggleLauncher => {
-                if self.visible && window.is_window_active() {
-                    self.hide(window, cx);
+                if self.visible && self.palette_focused {
+                    self.hide(tx);
                 } else {
-                    self.show(window, cx);
+                    self.show(tx);
                 }
             }
             HotkeyTarget::OpenEntry(preference_key) => {
@@ -124,14 +148,14 @@ impl PaletteView {
                     let action = ActionCommand::OpenEntry(entry.id.clone());
                     let now = now_secs();
                     let effects = self.core.execute(&action, "", now);
-                    self.apply_effects(effects, window, cx);
+                    self.apply_effects(effects, tx);
                 }
             }
             HotkeyTarget::RunCommand(command_id) => {
                 let action = ActionCommand::RunCommand(command_id);
                 let now = now_secs();
                 let effects = self.core.execute(&action, "", now);
-                self.apply_effects(effects, window, cx);
+                self.apply_effects(effects, tx);
             }
         }
     }

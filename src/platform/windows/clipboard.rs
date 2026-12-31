@@ -1,26 +1,19 @@
-use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
-
-use async_channel::Sender;
-use windows_sys::Win32::Foundation::{GlobalFree, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{GlobalFree, POINT};
 use windows_sys::Win32::System::DataExchange::{
-    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
-    RemoveClipboardFormatListener, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable,
+    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
 };
 use windows_sys::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{DragQueryFileW, DROPFILES, HDROP};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageW, PostThreadMessageW,
-    RegisterClassW, HWND_MESSAGE, MSG, WM_CLIPBOARDUPDATE, WM_QUIT, WNDCLASSW,
-};
 
 use crate::core::clipboard::{fingerprint_image, ClipboardPayload};
+
+pub fn consume_self_write(_payload: &ClipboardPayload) -> bool {
+    false
+}
 
 pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     if super::agent_dry_run("clipboard copy", &format!("{} chars", text.chars().count())) {
@@ -492,118 +485,6 @@ pub fn write_clipboard(payload: &ClipboardPayload) -> Result<(), String> {
         CloseClipboard();
     }
     result
-}
-
-unsafe extern "system" fn clipboard_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-}
-
-pub struct ClipboardWatcher {
-    thread_id: u32,
-    join: Option<JoinHandle<()>>,
-}
-
-impl ClipboardWatcher {
-    pub fn start(sender: Sender<()>) -> Result<Self, String> {
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<u32, String>>();
-        let join = thread::spawn(move || {
-            let class_name: Vec<u16> = "MestlauchClipboardListener"
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
-            let window_name: Vec<u16> = "MestlauchClipboardListener"
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
-            let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
-            let window_class = WNDCLASSW {
-                style: 0,
-                lpfnWndProc: Some(clipboard_wnd_proc),
-                cbClsExtra: 0,
-                cbWndExtra: 0,
-                hInstance: hinstance,
-                hIcon: std::ptr::null_mut(),
-                hCursor: std::ptr::null_mut(),
-                hbrBackground: std::ptr::null_mut(),
-                lpszMenuName: std::ptr::null(),
-                lpszClassName: class_name.as_ptr(),
-            };
-            unsafe {
-                RegisterClassW(&window_class);
-            }
-            let hwnd = unsafe {
-                CreateWindowExW(
-                    0,
-                    class_name.as_ptr(),
-                    window_name.as_ptr(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    HWND_MESSAGE,
-                    std::ptr::null_mut(),
-                    hinstance,
-                    std::ptr::null(),
-                )
-            };
-            if hwnd.is_null() {
-                let _ = ready_tx.send(Err(std::io::Error::last_os_error().to_string()));
-                return;
-            }
-            if unsafe { AddClipboardFormatListener(hwnd) } == 0 {
-                let error = std::io::Error::last_os_error().to_string();
-                unsafe {
-                    DestroyWindow(hwnd);
-                }
-                let _ = ready_tx.send(Err(error));
-                return;
-            }
-            let thread_id = unsafe { GetCurrentThreadId() };
-            let _ = ready_tx.send(Ok(thread_id));
-            let mut message: MSG = unsafe { std::mem::zeroed() };
-            loop {
-                let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
-                if result <= 0 {
-                    break;
-                }
-                if message.message == WM_CLIPBOARDUPDATE {
-                    let _ = sender.try_send(());
-                }
-            }
-            unsafe {
-                RemoveClipboardFormatListener(hwnd);
-                DestroyWindow(hwnd);
-            }
-        });
-        match ready_rx.recv() {
-            Ok(Ok(thread_id)) => Ok(Self {
-                thread_id,
-                join: Some(join),
-            }),
-            Ok(Err(error)) => {
-                let _ = join.join();
-                Err(error)
-            }
-            Err(_) => Err("clipboard watcher thread stopped before starting".to_string()),
-        }
-    }
-}
-
-impl Drop for ClipboardWatcher {
-    fn drop(&mut self) {
-        unsafe {
-            PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
-        }
-        if let Some(join) = self.join.take() {
-            let _ = join.join();
-        }
-    }
 }
 
 #[cfg(test)]

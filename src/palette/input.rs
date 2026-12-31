@@ -1,682 +1,495 @@
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::*;
+use rune::{Key, KeyEvent, Mods, Tx};
 
 use crate::app::now_secs;
 use crate::core::hotkey::{is_modifier_key, Hotkey, HotkeyModifiers, HotkeyTarget};
-use crate::core::SettingsTab;
-use crate::core::{ActionCommand, EntryPayload};
+use crate::core::{ActionCommand, EntryPayload, SettingsTab};
 
 use super::{ModalState, PaletteView};
 
-impl PaletteView {
-    pub(super) fn install_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-            let mut subscriptions = Vec::new();
-            subscriptions.push(cx.subscribe_in(
-                &self.search_input,
-                window,
-                |this: &mut Self, state, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        this.query = state.read(cx).value().to_string();
-                        if this.clipboard_open {
-                            this.clipboard_selected = 0;
-                            this.refresh_clipboard_items();
-                        } else {
-                            this.selected = 0;
-                            this.refresh_results();
-                        }
-                        this.sync_compact_layout(window, cx);
-                        cx.notify();
-                    }
-                },
-            ));
-            subscriptions.push(cx.subscribe_in(
-                &self.action_search_input,
-                window,
-                |this: &mut Self, state, event: &InputEvent, _window, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        if let Some(panel) = this.action_panel.as_mut() {
-                            panel.query = state.read(cx).value().to_string();
-                            panel.selected = 0;
-                            panel.clamp();
-                            cx.notify();
-                        }
-                    }
-                },
-            ));
-            subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
-                if crate::runtime::is_agent() {
-                    return;
-                }
-                if window.is_window_active() {
-                    this.has_been_active = true;
-                } else if this.visible && this.has_been_active {
-                    this.hide(window, cx);
-                }
-            }));
-            subscriptions.push(cx.observe_window_bounds(window, |this, window, cx| {
-                let origin = window.bounds().origin;
-                if this.window_origin == Some(origin) {
-                    return;
-                }
-                let moved = this.window_origin.is_some();
-                this.window_origin = Some(origin);
-                if moved {
-                    this.core.settings.window_position =
-                        Some([origin.x.as_f32(), origin.y.as_f32()]);
-                    this.schedule_window_position_save(window, cx);
-                }
-            }));
-            let palette = cx.entity();
-            let palette_window = window.window_handle();
-            subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
-                if window.window_handle() != palette_window {
-                    return;
-                }
-                let keystroke = &event.keystroke;
-                let key = keystroke.key.as_str();
-                let modifiers = keystroke.modifiers;
-                let (visible, modal_open, action_panel_open, clipboard_open, filter_open) = {
-                    let view = palette.read(cx);
-                    (
-                        view.visible,
-                        view.modal.is_some(),
-                        view.action_panel.is_some(),
-                        view.clipboard_open,
-                        view.clipboard_filter_open,
-                    )
-                };
-                if !visible || modal_open {
-                    return;
-                }
-                let ctrl = modifiers.control && !modifiers.alt && !modifiers.platform;
-                let shift = modifiers.shift;
-                let ctrl_alt = modifiers.control && modifiers.alt && !modifiers.platform;
-                let mut handled = false;
-                let _ = palette.update(cx, |view, cx| {
-                    view.key_intercepted = false;
-                    if action_panel_open {
-                        match key {
-                            "escape" => {
-                                view.action_panel_back(window, cx);
-                                handled = true;
-                            }
-                            "up" => {
-                                view.move_action_selection(-1, cx);
-                                handled = true;
-                            }
-                            "down" => {
-                                view.move_action_selection(1, cx);
-                                handled = true;
-                            }
-                            "enter" if !modifiers.modified() => {
-                                view.confirm_action_panel(window, cx);
-                                handled = true;
-                            }
-                            "k" if ctrl && !shift => {
-                                view.close_action_panel(window, cx);
-                                handled = true;
-                            }
-                            _ => {}
-                        }
-                    } else if clipboard_open {
-                        if filter_open {
-                            match key {
-                                "escape" => {
-                                    view.clipboard_filter_open = false;
-                                    cx.notify();
-                                    handled = true;
-                                }
-                                "up" => {
-                                    view.move_clipboard_filter_selection(-1, cx);
-                                    handled = true;
-                                }
-                                "down" => {
-                                    view.move_clipboard_filter_selection(1, cx);
-                                    handled = true;
-                                }
-                                "enter" if !modifiers.modified() => {
-                                    view.apply_clipboard_filter_selection(cx);
-                                    handled = true;
-                                }
-                                "tab" => {
-                                    view.clipboard_filter_open = false;
-                                    cx.notify();
-                                    handled = true;
-                                }
-                                _ => {}
-                            }
-                        } else {
-                            match key {
-                                "escape" => {
-                                    view.clipboard_escape(window, cx);
-                                    handled = true;
-                                }
-                                "up" => {
-                                    view.move_clipboard_selection(-1, cx);
-                                    handled = true;
-                                }
-                                "down" => {
-                                    view.move_clipboard_selection(1, cx);
-                                    handled = true;
-                                }
-                                "enter" if !modifiers.modified() => {
-                                    view.confirm_clipboard_selection(window, cx);
-                                    handled = true;
-                                }
-                                "enter" if ctrl => {
-                                    view.copy_clipboard_selection(window, cx);
-                                    handled = true;
-                                }
-                                "k" if ctrl && !shift => {
-                                    view.open_clipboard_action_panel(window, cx);
-                                    handled = true;
-                                }
-                                "p" if ctrl && !shift => {
-                                    view.toggle_clipboard_filter_dropdown(cx);
-                                    handled = true;
-                                }
-                                "tab" if !modifiers.modified() => {
-                                    view.toggle_clipboard_filter_dropdown(cx);
-                                    handled = true;
-                                }
-                                "." if ctrl && !shift => {
-                                    view.toggle_clipboard_pin(window, cx);
-                                    handled = true;
-                                }
-                                "x" if ctrl && shift => {
-                                    view.clear_clipboard_history(window, cx);
-                                    handled = true;
-                                }
-                                "x" if ctrl && !shift => {
-                                    view.delete_clipboard_selection(window, cx);
-                                    handled = true;
-                                }
-                                "e" if ctrl && !shift => {
-                                    view.open_clipboard_rename(window, cx);
-                                    handled = true;
-                                }
-                                "v" if ctrl && shift => {
-                                    view.paste_clipboard_plain(window, cx);
-                                    handled = true;
-                                }
-                                _ => {}
-                            }
-                        }
-                    } else {
-                        let compact = view.compact_empty_state();
-                        match key {
-                            "escape" => {
-                                if !view.query.is_empty() {
-                                    view.query.clear();
-                                    view.search_input
-                                        .update(cx, |state, cx| state.set_value("", window, cx));
-                                    view.selected = 0;
-                                    view.refresh_results();
-                                    view.sync_compact_layout(window, cx);
-                                    cx.notify();
-                                } else {
-                                    view.hide(window, cx);
-                                }
-                                handled = true;
-                            }
-                            "up" if !compact => {
-                                view.move_selection(-1, cx);
-                                handled = true;
-                            }
-                            "down" if !compact => {
-                                view.move_selection(1, cx);
-                                handled = true;
-                            }
-                            "enter" if ctrl && shift => {
-                                handled = view.calculator_copy_calculation(window, cx);
-                            }
-                            "enter" if ctrl && !shift => {
-                                handled = view.calculator_put_in_search(window, cx);
-                            }
-                            "enter" if !modifiers.modified() && !compact => {
-                                view.confirm_selected(window, cx);
-                                handled = true;
-                            }
-                            "c" if ctrl_alt && shift => {
-                                handled = view.calculator_copy_calculation(window, cx);
-                            }
-                            "c" if ctrl_alt && !shift => {
-                                handled = view.calculator_copy_unformatted(window, cx);
-                            }
-                            "k" if ctrl && !shift && !compact => {
-                                view.open_action_panel(window, cx);
-                                handled = true;
-                            }
-                            "f" if ctrl && !shift && !compact => {
-                                view.toggle_favorite_selection(window, cx);
-                                handled = true;
-                            }
-                            "," if ctrl && !shift => {
-                                view.open_settings_window(SettingsTab::General, window, cx);
-                                handled = true;
-                            }
-                            "o" if ctrl && shift && !compact => {
-                                view.reveal_selected_application(window, cx);
-                                handled = true;
-                            }
-                            _ => {}
-                        }
-                    }
-                    if handled {
-                        view.key_intercepted = true;
-                    }
-                });
-                if handled {
-                    cx.stop_propagation();
-                }
-            }));
-        self._subscriptions = subscriptions;
-    }
+fn is_ctrl(mods: Mods) -> bool {
+    mods.ctrl && !mods.alt && !mods.logo
+}
 
-    pub(super) fn handle_modal_key(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-        let Some(modal) = self.modal.clone() else {
-            return;
-        };
-        match modal {
-            ModalState::HotkeyRecorder {
-                target,
-                title,
-                conflict: _,
-            } => {
-                if key == "escape" {
-                    self.modal = None;
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
-                    return;
-                }
-                if key == "backspace" || key == "delete" {
-                    match &target {
-                        HotkeyTarget::ToggleLauncher => {}
-                        HotkeyTarget::OpenEntry(preference_key) => {
-                            self.core.settings.entry_hotkeys.remove(preference_key);
-                            self.core
-                                .settings
-                                .cleared_hotkeys
-                                .insert(preference_key.clone());
-                            self.core.save();
-                        }
-                        HotkeyTarget::RunCommand(id) => {
-                            let key = format!("cmd:{id}");
-                            self.core.settings.entry_hotkeys.remove(&key);
-                            self.core.settings.cleared_hotkeys.insert(key);
-                            self.core.save();
-                        }
-                    }
-                    self.modal = None;
-                    self.reload_hotkeys(cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
-                    return;
-                }
-                if is_modifier_key(key) {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    return;
-                }
-                let hotkey_modifiers = HotkeyModifiers {
-                    ctrl: modifiers.control,
-                    alt: modifiers.alt,
-                    shift: modifiers.shift,
-                    win: modifiers.platform,
-                };
-                if let Some(hotkey) = Hotkey::new(hotkey_modifiers, key) {
-                    if hotkey.is_valid_global() {
-                        if let Some(conflict_title) = self.core.conflict_for(&hotkey, &target) {
-                            self.modal = Some(ModalState::HotkeyRecorder {
-                                target,
-                                title,
-                                conflict: Some(format!("Conflicts with {conflict_title}")),
-                            });
-                        } else {
-                            match &target {
-                                HotkeyTarget::ToggleLauncher => {
-                                    self.core.set_launcher_hotkey(hotkey.clone());
-                                }
-                                HotkeyTarget::OpenEntry(preference_key) => {
-                                    self.core.set_hotkey(preference_key, hotkey.clone());
-                                }
-                                HotkeyTarget::RunCommand(id) => {
-                                    self.core
-                                        .set_hotkey(&format!("cmd:{id}"), hotkey.clone());
-                                }
-                            }
-                            self.modal = None;
-                            self.reload_hotkeys(cx);
-                            self.show_toast(
-                                format!("Hotkey set to {}", hotkey.display()),
-                                window,
-                                cx,
-                            );
-                        }
-                    }
-                }
-                cx.stop_propagation();
-                window.prevent_default();
-                cx.notify();
-                return;
+fn is_ctrl_alt(mods: Mods) -> bool {
+    mods.ctrl && mods.alt && !mods.logo
+}
+
+fn is_unmodified(mods: Mods) -> bool {
+    !mods.ctrl && !mods.alt && !mods.shift && !mods.logo && !mods.cmd
+}
+
+fn single_text(event: &KeyEvent) -> Option<String> {
+    match &event.key {
+        Key::Text(text) => Some(text.clone()),
+        Key::Command(c) => Some(c.to_string()),
+        Key::Dead(c) => Some(c.to_string()),
+        _ => None,
+    }
+}
+
+fn shortcut_char(event: &KeyEvent) -> Option<char> {
+    match &event.key {
+        Key::Command(c) => Some(c.to_ascii_lowercase()),
+        Key::Text(text) => {
+            let mut chars = text.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
             }
-            ModalState::AliasInput { preference_key, .. } => {
-                if key == "escape" {
-                    self.modal = None;
-                    self.focus_after_modal(window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
-                    return;
-                }
-                if key == "enter" && !modifiers.modified() {
-                    let alias = self.alias_input.read(cx).value().to_string();
-                    self.core.set_alias(&preference_key, &alias);
-                    self.modal = None;
-                    self.refresh_settings_entries();
-                    self.focus_after_modal(window, cx);
-                    self.show_toast("Alias saved".to_string(), window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
-                    return;
-                }
-                return;
+            Some(c.to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
+fn hotkey_key(event: &KeyEvent) -> Option<String> {
+    match &event.key {
+        Key::Text(text) if text == " " => Some("Space".to_string()),
+        Key::Command(c) => Some(c.to_string()),
+        Key::Text(text) => Some(text.clone()),
+        Key::Dead(c) => Some(c.to_string()),
+        Key::Enter => Some("Enter".to_string()),
+        Key::Backspace => Some("Backspace".to_string()),
+        Key::Delete => Some("Delete".to_string()),
+        Key::Left => Some("Left".to_string()),
+        Key::Right => Some("Right".to_string()),
+        Key::Up => Some("Up".to_string()),
+        Key::Down => Some("Down".to_string()),
+        Key::Home => Some("Home".to_string()),
+        Key::End => Some("End".to_string()),
+        Key::PageUp => Some("PageUp".to_string()),
+        Key::PageDown => Some("PageDown".to_string()),
+        Key::Insert => Some("Insert".to_string()),
+        Key::Tab => Some("Tab".to_string()),
+        Key::Escape => Some("Escape".to_string()),
+        Key::Function(n) => Some(format!("F{n}")),
+        Key::Modifier { .. } => None,
+        _ => None,
+    }
+}
+
+fn event_is_modifier_only(event: &KeyEvent) -> bool {
+    matches!(event.key, Key::Modifier { .. })
+}
+
+pub(super) fn palette_key_capture(s: &mut PaletteView, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.modal.is_some() {
+        return handle_modal_key(s, event, tx);
+    }
+    let mods = event.mods;
+    let ctrl = is_ctrl(mods);
+    let shift = mods.shift;
+    let ctrl_alt = is_ctrl_alt(mods);
+    let ch = shortcut_char(event);
+
+    if s.action_panel.is_some() {
+        match &event.key {
+            Key::Escape => {
+                s.action_panel_back(tx);
+                return true;
             }
-            ModalState::ClipboardRename { id, .. } => {
-                if key == "escape" {
-                    self.modal = None;
-                    self.focus_after_modal(window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
-                    return;
-                }
-                if key == "enter" && !modifiers.modified() {
-                    let name = self.clipboard_rename_input.read(cx).value().to_string();
-                    self.modal = None;
-                    let now = now_secs();
-                    let effects = self
-                        .core
-                        .execute(&ActionCommand::ClipboardRename { id, name }, "", now);
-                    self.apply_effects(effects, window, cx);
-                    self.focus_after_modal(window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
-                    return;
-                }
-                return;
+            Key::Up => {
+                s.move_action_selection(-1, tx);
+                return true;
             }
-            ModalState::CalculatorHistory { .. } => {
-                match key {
-                    "escape" => {
-                        self.close_calculator_history(window, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    "up" => {
-                        self.move_calculator_history_selection(-1, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    "down" => {
-                        self.move_calculator_history_selection(1, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    "enter" if modifiers.control && !modifiers.shift => {
-                        self.put_calculator_history_in_search(window, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    "enter" if !modifiers.modified() => {
-                        self.confirm_calculator_history(window, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    "delete" | "backspace" => {
-                        self.delete_calculator_history_entry(window, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    "x" if modifiers.control && modifiers.shift => {
-                        self.clear_calculator_history(window, cx);
-                        cx.stop_propagation();
-                        window.prevent_default();
-                    }
-                    _ => {}
-                }
-                return;
+            Key::Down => {
+                s.move_action_selection(1, tx);
+                return true;
             }
+            Key::Enter if is_unmodified(mods) => {
+                s.confirm_action_panel(tx);
+                return true;
+            }
+            _ if ctrl && !shift && ch == Some('k') => {
+                s.close_action_panel(tx);
+                return true;
+            }
+            _ => return false,
         }
     }
 
-    pub(super) fn on_settings_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-
-        if self.modal.is_some() {
-            self.handle_modal_key(event, window, cx);
-            return;
+    if s.clipboard_open {
+        if s.clipboard_filter_open {
+            match &event.key {
+                Key::Escape => {
+                    s.clipboard_filter_open = false;
+                    return true;
+                }
+                Key::Up => {
+                    s.move_clipboard_filter_selection(-1);
+                    return true;
+                }
+                Key::Down => {
+                    s.move_clipboard_filter_selection(1);
+                    return true;
+                }
+                Key::Enter if is_unmodified(mods) => {
+                    s.apply_clipboard_filter_selection();
+                    return true;
+                }
+                Key::Tab => {
+                    s.clipboard_filter_open = false;
+                    return true;
+                }
+                _ => return false,
+            }
         }
-
-        match key {
-            "escape" => {
-                window.remove_window();
-                cx.stop_propagation();
-                window.prevent_default();
+        match &event.key {
+            Key::Escape => {
+                s.clipboard_escape(tx);
+                return true;
             }
-            "w" if modifiers.control => {
-                window.remove_window();
-                cx.stop_propagation();
-                window.prevent_default();
+            Key::Up => {
+                s.move_clipboard_selection(-1, tx);
+                return true;
             }
-            "up" if matches!(
-                self.settings_tab,
-                SettingsTab::Shortcuts | SettingsTab::Applications
-            ) =>
-            {
-                self.move_settings_selection(-1, cx);
-                cx.stop_propagation();
-                window.prevent_default();
+            Key::Down => {
+                s.move_clipboard_selection(1, tx);
+                return true;
             }
-            "down" if matches!(
-                self.settings_tab,
-                SettingsTab::Shortcuts | SettingsTab::Applications
-            ) =>
-            {
-                self.move_settings_selection(1, cx);
-                cx.stop_propagation();
-                window.prevent_default();
+            Key::Enter if is_unmodified(mods) => {
+                s.confirm_clipboard_selection(tx);
+                return true;
             }
-            "enter"
-                if !modifiers.modified()
-                    && matches!(
-                        self.settings_tab,
-                        SettingsTab::Shortcuts | SettingsTab::Applications
-                    ) =>
-            {
-                self.confirm_settings_selection(window, cx);
-                cx.stop_propagation();
-                window.prevent_default();
+            Key::Enter if ctrl && !shift => {
+                s.copy_clipboard_selection(tx);
+                return true;
+            }
+            Key::Tab if is_unmodified(mods) => {
+                s.toggle_clipboard_filter_dropdown();
+                return true;
             }
             _ => {}
         }
-    }
-
-    pub(super) fn on_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-
-        if self.key_intercepted {
-            self.key_intercepted = false;
-            return;
-        }
-
-        if self.modal.is_some() {
-            self.handle_modal_key(event, window, cx);
-            return;
-        }
-
-        if self.action_panel.is_some() {
-            match key {
-                "escape" => {
-                    self.action_panel_back(window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    cx.notify();
+        if ctrl && !shift {
+            match ch {
+                Some('k') => {
+                    s.open_clipboard_action_panel(tx);
+                    return true;
                 }
-                "up" => {
-                    self.move_action_selection(-1, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
+                Some('p') => {
+                    s.toggle_clipboard_filter_dropdown();
+                    return true;
                 }
-                "down" => {
-                    self.move_action_selection(1, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
+                Some('.') => {
+                    s.toggle_clipboard_pin(tx);
+                    return true;
                 }
-                "enter" if !modifiers.modified() => {
-                    self.confirm_action_panel(window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
+                Some('x') => {
+                    s.delete_clipboard_selection(tx);
+                    return true;
                 }
-                "k" if modifiers.control => {
-                    self.close_action_panel(window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
+                Some('e') => {
+                    s.open_clipboard_rename(tx);
+                    return true;
                 }
                 _ => {}
             }
-            return;
         }
-
-        if self.clipboard_open {
-            return;
+        if ctrl && shift {
+            match ch {
+                Some('x') => {
+                    s.clear_clipboard_history(tx);
+                    return true;
+                }
+                Some('v') => {
+                    s.paste_clipboard_plain(tx);
+                    return true;
+                }
+                _ => {}
+            }
         }
+        return false;
+    }
 
-        let compact = self.compact_empty_state();
-        match key {
-            "escape" => {
-                if !self.query.is_empty() {
-                    self.query.clear();
-                    self.search_input
-                        .update(cx, |state, cx| state.set_value("", window, cx));
-                    self.selected = 0;
-                    self.refresh_results();
-                    self.sync_compact_layout(window, cx);
-                    cx.notify();
-                } else {
-                    self.hide(window, cx);
-                }
-                cx.stop_propagation();
-                window.prevent_default();
+    let compact = s.compact_empty_state();
+    match &event.key {
+        Key::Escape => {
+            if !s.query.is_empty() {
+                s.query.clear();
+                s.search_input.replace_text("");
+                s.selected = 0;
+                s.refresh_results();
+                s.sync_compact_layout(tx);
+            } else {
+                s.hide(tx);
             }
-            "up" if !compact => {
-                self.move_selection(-1, cx);
-                cx.stop_propagation();
-                window.prevent_default();
+            return true;
+        }
+        Key::Up if !compact => {
+            s.move_selection(-1, tx);
+            return true;
+        }
+        Key::Down if !compact => {
+            s.move_selection(1, tx);
+            return true;
+        }
+        Key::Enter if ctrl && shift => {
+            if s.calculator_copy_calculation(tx) {
+                return true;
             }
-            "down" if !compact => {
-                self.move_selection(1, cx);
-                cx.stop_propagation();
-                window.prevent_default();
+        }
+        Key::Enter if ctrl && !shift => {
+            if s.calculator_put_in_search(tx) {
+                return true;
             }
-            "enter" if modifiers.control && modifiers.shift => {
-                if self.calculator_copy_calculation(window, cx) {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                }
-            }
-            "enter" if modifiers.control && !modifiers.alt && !modifiers.shift => {
-                if self.calculator_put_in_search(window, cx) {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                }
-            }
-            "enter" if !modifiers.modified() && !compact => {
-                self.confirm_selected(window, cx);
-                cx.stop_propagation();
-                window.prevent_default();
-            }
-            "c" if modifiers.control && modifiers.alt && modifiers.shift => {
-                if self.calculator_copy_calculation(window, cx) {
-                    cx.stop_propagation();
-                    window.prevent_default();
+        }
+        Key::Enter if is_unmodified(mods) && !compact => {
+            s.confirm_selected(tx);
+            return true;
+        }
+        _ => {}
+    }
+
+    if ctrl_alt {
+        match ch {
+            Some('c') if shift => {
+                if s.calculator_copy_calculation(tx) {
+                    return true;
                 }
             }
-            "c" if modifiers.control && modifiers.alt && !modifiers.shift => {
-                if self.calculator_copy_unformatted(window, cx) {
-                    cx.stop_propagation();
-                    window.prevent_default();
+            Some('c') => {
+                if s.calculator_copy_unformatted(tx) {
+                    return true;
                 }
-            }
-            "k" if modifiers.control && !compact => {
-                self.open_action_panel(window, cx);
-                cx.stop_propagation();
-                window.prevent_default();
-            }
-            "f" if modifiers.control && !compact => {
-                if let Some(entry) = self
-                    .flat_entries
-                    .get(self.selected)
-                    .map(|ranked| ranked.entry.clone())
-                {
-                    if !entry.is_query_driven() {
-                        let action = ActionCommand::ToggleFavorite {
-                            preference_key: entry.preference_key,
-                        };
-                        let now = now_secs();
-                        let effects = self.core.execute(&action, &self.query, now);
-                        self.apply_effects(effects, window, cx);
-                    }
-                }
-                cx.stop_propagation();
-                window.prevent_default();
-            }
-            "," if modifiers.control => {
-                self.open_settings_window(SettingsTab::General, window, cx);
-                cx.stop_propagation();
-                window.prevent_default();
-            }
-            "o" if modifiers.control && modifiers.shift && !compact => {
-                if let Some(entry) = self
-                    .flat_entries
-                    .get(self.selected)
-                    .map(|ranked| ranked.entry.clone())
-                {
-                    if let EntryPayload::Application { path } = entry.payload {
-                        let now = now_secs();
-                        let effects = self
-                            .core
-                            .execute(&ActionCommand::RevealPath(path), &self.query, now);
-                        self.apply_effects(effects, window, cx);
-                    }
-                }
-                cx.stop_propagation();
-                window.prevent_default();
             }
             _ => {}
         }
     }
+    if ctrl && !shift {
+        match ch {
+            Some('k') if !compact => {
+                s.open_action_panel(tx);
+                return true;
+            }
+            Some('f') if !compact => {
+                s.toggle_favorite_selection(tx);
+                return true;
+            }
+            Some(',') => {
+                s.open_settings_window(SettingsTab::General, tx);
+                return true;
+            }
+            _ => {}
+        }
+    }
+    if ctrl && shift && !compact && ch == Some('o') {
+        s.reveal_selected_application(tx);
+        return true;
+    }
+    false
+}
+
+pub(super) fn settings_key_capture(s: &mut PaletteView, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.modal.is_some() {
+        return handle_modal_key(s, event, tx);
+    }
+    if s.open_select.is_some() && matches!(event.key, Key::Escape) {
+        s.open_select = None;
+        return true;
+    }
+    let mods = event.mods;
+    let ctrl = is_ctrl(mods);
+    let ch = shortcut_char(event);
+    match &event.key {
+        Key::Escape => {
+            s.on_settings_closed(tx);
+            tx.close_window();
+            true
+        }
+        _ if ctrl && !mods.shift && ch == Some('w') => {
+            s.on_settings_closed(tx);
+            tx.close_window();
+            true
+        }
+        Key::Up
+            if matches!(
+                s.settings_tab,
+                SettingsTab::Shortcuts | SettingsTab::Applications
+            ) =>
+        {
+            s.move_settings_selection(-1, tx);
+            true
+        }
+        Key::Down
+            if matches!(
+                s.settings_tab,
+                SettingsTab::Shortcuts | SettingsTab::Applications
+            ) =>
+        {
+            s.move_settings_selection(1, tx);
+            true
+        }
+        Key::Enter
+            if is_unmodified(mods)
+                && matches!(
+                    s.settings_tab,
+                    SettingsTab::Shortcuts | SettingsTab::Applications
+                ) =>
+        {
+            s.confirm_settings_selection(tx);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn handle_modal_key(s: &mut PaletteView, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let key = event.key.clone();
+    let mods = event.mods;
+    let Some(modal) = s.modal.clone() else {
+        return false;
+    };
+    match modal {
+        ModalState::HotkeyRecorder {
+            target, title, ..
+        } => {
+            if matches!(key, Key::Escape) {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                return true;
+            }
+            if matches!(key, Key::Backspace | Key::Delete) {
+                match &target {
+                    HotkeyTarget::ToggleLauncher => {}
+                    HotkeyTarget::OpenEntry(preference_key) => {
+                        s.core.settings.entry_hotkeys.remove(preference_key);
+                        s.core
+                            .settings
+                            .cleared_hotkeys
+                            .insert(preference_key.clone());
+                        s.core.save();
+                    }
+                    HotkeyTarget::RunCommand(id) => {
+                        let key = format!("cmd:{id}");
+                        s.core.settings.entry_hotkeys.remove(&key);
+                        s.core.settings.cleared_hotkeys.insert(key);
+                        s.core.save();
+                    }
+                }
+                s.modal = None;
+                s.reload_hotkeys(tx);
+                return true;
+            }
+            if event_is_modifier_only(event) {
+                return true;
+            }
+            let Some(key_name) = hotkey_key(event) else {
+                return true;
+            };
+            if is_modifier_key(&key_name) {
+                return true;
+            }
+            let hotkey_modifiers = HotkeyModifiers {
+                ctrl: mods.ctrl,
+                alt: mods.alt,
+                shift: mods.shift,
+                win: mods.logo,
+            };
+            if let Some(hotkey) = Hotkey::new(hotkey_modifiers, &key_name) {
+                if hotkey.is_valid_global() {
+                    if let Some(conflict_title) = s.core.conflict_for(&hotkey, &target) {
+                        s.modal = Some(ModalState::HotkeyRecorder {
+                            target,
+                            title,
+                            conflict: Some(format!("Conflicts with {conflict_title}")),
+                        });
+                    } else {
+                        match &target {
+                            HotkeyTarget::ToggleLauncher => {
+                                s.core.set_launcher_hotkey(hotkey.clone());
+                            }
+                            HotkeyTarget::OpenEntry(preference_key) => {
+                                s.core.set_hotkey(preference_key, hotkey.clone());
+                            }
+                            HotkeyTarget::RunCommand(id) => {
+                                s.core
+                                    .set_hotkey(&format!("cmd:{id}"), hotkey.clone());
+                            }
+                        }
+                        s.modal = None;
+                        s.reload_hotkeys(tx);
+                        s.show_toast(format!("Hotkey set to {}", hotkey.display()), tx);
+                    }
+                }
+            }
+            true
+        }
+        ModalState::AliasInput { preference_key, .. } => match &key {
+            Key::Escape => {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                true
+            }
+            Key::Enter if is_unmodified(mods) => {
+                let alias = s.alias_input.text.clone();
+                s.core.set_alias(&preference_key, &alias);
+                s.modal = None;
+                s.refresh_settings_entries();
+                s.focus_after_modal(tx);
+                s.show_toast("Alias saved".to_string(), tx);
+                true
+            }
+            _ => false,
+        },
+        ModalState::ClipboardRename { id, .. } => match &key {
+            Key::Escape => {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                true
+            }
+            Key::Enter if is_unmodified(mods) => {
+                let name = s.clipboard_rename_input.text.clone();
+                s.modal = None;
+                let now = now_secs();
+                let effects = s
+                    .core
+                    .execute(&ActionCommand::ClipboardRename { id, name }, "", now);
+                s.apply_effects(effects, tx);
+                s.focus_after_modal(tx);
+                true
+            }
+            _ => false,
+        },
+        ModalState::CalculatorHistory { .. } => {
+            let ctrl = is_ctrl(mods);
+            let ch = shortcut_char(event);
+            match &key {
+                Key::Escape => {
+                    s.close_calculator_history(tx);
+                    true
+                }
+                Key::Up => {
+                    s.move_calculator_history_selection(-1);
+                    true
+                }
+                Key::Down => {
+                    s.move_calculator_history_selection(1);
+                    true
+                }
+                Key::Enter if ctrl && !mods.shift => {
+                    s.put_calculator_history_in_search(tx);
+                    true
+                }
+                Key::Enter if is_unmodified(mods) => {
+                    s.confirm_calculator_history(tx);
+                    true
+                }
+                Key::Delete | Key::Backspace => {
+                    s.delete_calculator_history_entry(tx);
+                    true
+                }
+                _ if ctrl && mods.shift && ch == Some('x') => {
+                    s.clear_calculator_history(tx);
+                    true
+                }
+                _ => false,
+            }
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn _unused_entry(_: &EntryPayload, _: Option<String>) {
+    let _ = single_text;
 }

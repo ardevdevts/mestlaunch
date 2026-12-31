@@ -1,694 +1,493 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::label::Label;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune_kit::{
+    Badge, BadgeVariant, Callout, ControlSize, Dialog, Kit, ListRow, TextInput,
+};
 
 use crate::core::hotkey::HotkeyTarget;
 use crate::core::{EntryPayload, Icon as CoreIcon};
-use crate::ui::{
-    ACTION_ICON_SIZE, ACTION_PANEL_BOTTOM, ACTION_ROW_HEIGHT, FOOTER_HEIGHT, HEADER_HEIGHT,
-    PaletteTheme, RADIUS_LG, RADIUS_MD, RADIUS_SM, RESULT_ROW_HEIGHT, ROW_HEIGHT, sp,
-};
+use crate::ui::{self, ACTION_ICON_SIZE, ACTION_PANEL_BOTTOM, FOOTER_HEIGHT, HEADER_HEIGHT};
 
 use super::super::{ModalState, PaletteRow, PaletteView};
 use super::widgets::{
-    action_icon, entry_icon, inline_icon, kbd_chip, kbd_symbol_chip, panel_icon,
-    section_header_icon, shortcut_symbol,
+    action_icon, entry_icon, inline_icon, keybind, mono_core_icon, section_header_icon,
+    shortcut_symbol,
 };
 
-impl PaletteView {
-    pub(super) fn render_results(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = PaletteTheme::dark();
-        if self.rows.is_empty() {
-            return v_flex()
-                .flex_1()
-                .min_h_0()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .p_4()
-                .child(inline_icon(IconName::Search, theme.subtle))
-                .child(
-                    Label::new("No results")
-                        .text_sm()
-                        .text_color(theme.muted),
-                )
-                .into_any_element();
-        }
-        let mut children: Vec<AnyElement> = Vec::new();
-        for row in &self.rows {
-            match row {
-                PaletteRow::Header { title } => {
-                    children.push(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .pt_3()
-                            .pb_2()
-                            .whitespace_nowrap()
-                            .flex_shrink_0()
-                            .child(section_header_icon(title, &theme))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(theme.muted)
-                                    .child(*title),
-                            )
-                            .into_any_element(),
-                    );
-                }
-                PaletteRow::Entry { entry_index } => {
-                    children.push(self.render_entry_row(*entry_index, cx));
-                }
-            }
-        }
-        div()
-            .id("results-list")
-            .flex()
-            .flex_col()
-            .px_3()
-            .pb(sp(FOOTER_HEIGHT))
-            .gap_1()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll_handle)
-            .children(children)
-            .test_support()
-            .into_any_element()
+pub(super) fn render_results(s: &PaletteView) -> El {
+    let k = &s.kit;
+    if s.rows.is_empty() {
+        return col()
+            .grow(1.0)
+            .min_h(0.0)
+            .center()
+            .gap(ui::sp(8.0))
+            .padding(ui::sp(16.0))
+            .child(inline_icon(CoreIcon::Search, k.c.text_faint))
+            .child(text("No results").font(k.ty.ui).color(k.c.text_muted));
     }
-
-    pub(super) fn render_entry_row(&self, entry_index: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(ranked) = self.flat_entries.get(entry_index) else {
-            return div().into_any_element();
-        };
-        let entry = &ranked.entry;
-        let selected = entry_index == self.selected;
-        let theme = PaletteTheme::dark();
-        if let EntryPayload::Calculator {
-            expression, answer, ..
-        } = &entry.payload
-        {
-            return div()
-                .id(("entry-row", entry_index))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .h(sp(RESULT_ROW_HEIGHT))
-                .px_2()
-                .whitespace_nowrap()
-                .flex_shrink_0()
-                .rounded(sp(RADIUS_MD))
-                .cursor_pointer()
-                .when(selected, |this| this.bg(theme.row_selected))
-                .hover(|style| style.bg(theme.row_hover))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.selected = entry_index;
-                    this.confirm_selected(window, cx);
-                }))
-                .child(entry_icon(entry, &theme))
-                .child(
-                    Label::new(expression.clone())
-                        .text_sm()
-                        .text_color(theme.muted)
-                        .flex_1()
-                        .min_w_0()
-                        .truncate(),
-                )
-                .child(
-                    Label::new(answer.clone())
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(theme.foreground)
-                        .whitespace_nowrap()
-                        .flex_shrink_0(),
-                )
-                .test_support()
-                .into_any_element();
+    let mut list = col()
+        .key("results-list")
+        .px(ui::sp(12.0))
+        .pb(ui::sp(FOOTER_HEIGHT))
+        .gap(ui::sp(2.0))
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .h_full()
+        .scroll(ScrollSpec::default());
+    for row_item in &s.rows {
+        match row_item {
+            PaletteRow::Header { title } => {
+                list = list.child(
+                    row()
+                        .items_center()
+                        .gap(ui::sp(8.0))
+                        .px(ui::sp(8.0))
+                        .pt(ui::sp(12.0))
+                        .pb(ui::sp(6.0))
+                        .child(section_header_icon(title, k))
+                        .child(
+                            text(*title)
+                                .font(k.ty.small_medium)
+                                .color(k.c.text_muted),
+                        ),
+                );
+            }
+            PaletteRow::Entry { entry_index } => {
+                list = list.child(render_entry_row(s, *entry_index, k));
+            }
         }
-        let alias = self
-            .core
-            .settings
-            .aliases
-            .get(&entry.preference_key)
-            .cloned();
-        let hotkey = self
-            .core
-            .settings
-            .entry_hotkeys
-            .get(&entry.preference_key)
-            .map(|hotkey| hotkey.display());
-        let favorite = self.core.settings.is_favorite(&entry.preference_key);
-
-        let mut row = div()
-            .id(("entry-row", entry_index))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .h(sp(RESULT_ROW_HEIGHT))
-            .px_2()
-            .whitespace_nowrap()
-            .flex_shrink_0()
-            .rounded(sp(RADIUS_MD))
-            .cursor_pointer()
-            .when(selected, |this| this.bg(theme.row_selected))
-            .hover(|style| style.bg(theme.row_hover))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.selected = entry_index;
-                this.confirm_selected(window, cx);
-            }))
-            .child(entry_icon(entry, &theme))
-            .child(
-                Label::new(entry.name.clone())
-                    .text_sm()
-                    .text_color(theme.foreground)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate(),
-            );
-
-        if favorite {
-            row = row.child(inline_icon(IconName::Star, theme.warning));
-        }
-        if let Some(alias) = alias {
-            row = row.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded(sp(RADIUS_SM))
-                    .whitespace_nowrap()
-                    .flex_shrink_0()
-                    .bg(theme.accent_soft)
-                    .text_xs()
-                    .text_color(theme.accent)
-                    .child(alias),
-            );
-        }
-        if let Some(hotkey) = hotkey {
-            row = row.child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .children(
-                        hotkey
-                            .split('+')
-                            .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
-                    ),
-            );
-        }
-        row = row.child(
-            Label::new(entry.kind.descriptor().label)
-                .text_xs()
-                .text_color(theme.subtle)
-                .whitespace_nowrap()
-                .flex_shrink_0(),
-        );
-        row.test_support().into_any_element()
     }
-
-    pub(super) fn render_action_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(panel) = self.action_panel.as_ref() else {
-            return div().into_any_element();
-        };
-        let theme = PaletteTheme::dark();
-        let actions = panel.filtered_actions();
-        let mut action_index = 0usize;
-        let mut children: Vec<AnyElement> = Vec::new();
-        for action in actions {
-            let index = action_index;
-            action_index += 1;
-            let selected = index == panel.selected;
-            let has_children = !action.children.is_empty();
-            let danger = action.dangerous;
-            let title_color = if danger {
-                theme.danger
-            } else {
-                theme.foreground
-            };
-            children.push(
-                div()
-                    .id(("action-row", index))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .h(sp(ACTION_ROW_HEIGHT))
-                    .px_2()
-                    .whitespace_nowrap()
-                    .flex_shrink_0()
-                    .rounded(sp(RADIUS_MD))
-                    .cursor_pointer()
-                    .when(selected, |this| this.bg(theme.row_selected))
-                    .hover(|style| style.bg(theme.row_hover))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(panel) = this.action_panel.as_mut() {
-                            panel.selected = index;
-                        }
-                        this.confirm_action_panel(window, cx);
-                    }))
-                    .child(action_icon(action.icon, danger, &theme))
-                    .child(
-                        Label::new(action.title.clone())
-                            .text_xs()
-                            .text_color(title_color)
-                            .flex_1()
-                            .min_w_0()
-                            .truncate(),
-                    )
-                    .when_some(action.shortcut.clone(), |this, shortcut| {
-                        this.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .flex_shrink_0()
-                                .children(
-                                    shortcut
-                                        .split('+')
-                                        .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
-                                ),
-                        )
-                    })
-                    .when(has_children, |this| {
-                        this.child(
-                            Icon::new(IconName::ChevronRight)
-                                .size(sp(ACTION_ICON_SIZE))
-                                .text_color(theme.muted)
-                                .flex_shrink_0(),
-                        )
-                    })
-                    .test_support()
-                    .into_any_element(),
-            );
-        }
-        if action_index == 0 {
-            children.push(
-                div()
-                    .p_4()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child("No matching actions")
-                    .into_any_element(),
-            );
-        }
-
-        let panel_width = (self.core.settings.window_width * 0.4).clamp(200.0, 280.0);
-        let panel_max_height = (self.core.settings.window_height
-            - HEADER_HEIGHT
-            - ACTION_PANEL_BOTTOM
-            - 8.0)
-            .max(120.0);
-        div()
-            .absolute()
-            .right_4()
-            .bottom(sp(ACTION_PANEL_BOTTOM))
-            .w(sp(panel_width))
-            .max_h(sp(panel_max_height))
-            .flex()
-            .flex_col()
-            .rounded(sp(RADIUS_LG))
-            .bg(theme.action_panel_bg)
-            .border_1()
-            .border_color(theme.window_border)
-            .shadow_lg()
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .px_4()
-                    .pt_2()
-                    .pb_2()
-                    .child(
-                        Label::new(panel.current_level().title.clone())
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(theme.muted)
-                            .flex_1()
-                            .min_w_0()
-                            .truncate(),
-                    ),
-            )
-            .child(
-                div()
-                    .id("action-list")
-                    .flex()
-                    .flex_col()
-                    .px_2()
-                    .pt_1()
-                    .pb_2()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.action_scroll_handle)
-                    .children(children)
-                    .test_support(),
-            )
-            .child(
-                v_flex()
-                    .flex_shrink_0()
-                    .child(div().h(sp(1.)).mx_2().bg(theme.window_border))
-                    .child(
-                        h_flex()
-                            .px_2()
-                            .py_1()
-                            .child(
-                                Input::new(&self.action_search_input)
-                                    .appearance(false)
-                                    .cleanable(false)
-                                    .xsmall()
-                                    .flex_1(),
-                            ),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    pub(in crate::palette) fn render_modal(&self, modal: ModalState, cx: &mut Context<Self>) -> AnyElement {
-        let theme = PaletteTheme::dark();
-        let card = match modal {
-            ModalState::HotkeyRecorder {
-                target,
-                title,
-                conflict,
-            } => {
-                let current = match &target {
-                    HotkeyTarget::ToggleLauncher => {
-                        Some(self.core.settings.launcher_hotkey.display())
-                    }
-                    HotkeyTarget::OpenEntry(key) => self
-                        .core
-                        .settings
-                        .entry_hotkeys
-                        .get(key)
-                        .map(|hotkey| hotkey.display()),
-                    HotkeyTarget::RunCommand(id) => self
-                        .core
-                        .settings
-                        .entry_hotkeys
-                        .get(&format!("cmd:{id}"))
-                        .map(|hotkey| hotkey.display()),
-                };
-                v_flex()
-                    .gap_3()
-                    .p_4()
-                    .w(sp(420.))
-                    .rounded(sp(RADIUS_LG))
-                    .bg(theme.panel_bg)
-                    .border_1()
-                    .border_color(theme.window_border)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_3()
-                            .child(panel_icon(CoreIcon::Keyboard, &theme))
-                            .child(
-                                Label::new(title)
-                                    .text_lg()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate(),
-                            ),
-                    )
-                    .child(
-                        Label::new("Press keys to assign a hotkey")
-                            .text_sm()
-                            .text_color(theme.muted),
-                    )
-                    .when_some(current, |this, current| {
-                        this.child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Label::new("Current:")
-                                        .text_sm()
-                                        .text_color(theme.muted),
-                                )
-                                .child(kbd_chip(current, &theme)),
-                        )
-                    })
-                    .when_some(conflict, |this, conflict| {
-                        this.child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(inline_icon(IconName::TriangleAlert, theme.danger))
-                                .child(
-                                    Label::new(conflict)
-                                        .text_sm()
-                                        .text_color(theme.danger),
-                                ),
-                        )
-                    })
-                    .child(
-                        Label::new("Enter saves automatically · Backspace clears · Esc cancels")
-                            .text_xs()
-                            .text_color(theme.muted),
-                    )
-            }
-            ModalState::AliasInput {
-                preference_key,
-                title,
-            } => {
-                let current = self.core.settings.aliases.get(&preference_key).cloned();
-                v_flex()
-                    .gap_3()
-                    .p_4()
-                    .w(sp(420.))
-                    .rounded(sp(RADIUS_LG))
-                    .bg(theme.panel_bg)
-                    .border_1()
-                    .border_color(theme.window_border)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_3()
-                            .child(panel_icon(CoreIcon::Tag, &theme))
-                            .child(
-                                Label::new(format!("Set Alias — {title}"))
-                                    .text_lg()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate(),
-                            ),
-                    )
-                    .child(
-                        Label::new("Type a short keyword and press Enter")
-                            .text_sm()
-                            .text_color(theme.muted),
-                    )
-                    .when_some(current, |this, current| {
-                        this.child(
-                            Label::new(format!("Current alias: {current}"))
-                                .text_xs()
-                                .text_color(theme.muted),
-                        )
-                    })
-                    .child(
-                        Input::new(&self.alias_input)
-                            .cleanable(true)
-                            .rounded(sp(RADIUS_MD))
-                            .bg(theme.search_bg)
-                            .border_1()
-                            .border_color(theme.search_border),
-                    )
-                    .child(
-                        Label::new("Esc cancels")
-                            .text_xs()
-                            .text_color(theme.muted),
-                    )
-            }
-            ModalState::ClipboardRename { id, title } => {
-                let current = self
-                    .core
-                    .clipboard
-                    .get(&id)
-                    .and_then(|item| item.custom_name.clone());
-                v_flex()
-                    .gap_3()
-                    .p_4()
-                    .w(sp(420.))
-                    .rounded(sp(RADIUS_LG))
-                    .bg(theme.panel_bg)
-                    .border_1()
-                    .border_color(theme.window_border)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_3()
-                            .child(panel_icon(CoreIcon::Pencil, &theme))
-                            .child(
-                                Label::new(format!("Rename Entry — {title}"))
-                                    .text_lg()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate(),
-                            ),
-                    )
-                    .child(
-                        Label::new("Type a name and press Enter")
-                            .text_sm()
-                            .text_color(theme.muted),
-                    )
-                    .when_some(current, |this, current| {
-                        this.child(
-                            Label::new(format!("Current name: {current}"))
-                                .text_xs()
-                                .text_color(theme.muted),
-                        )
-                    })
-                    .child(
-                        Input::new(&self.clipboard_rename_input)
-                            .cleanable(true)
-                            .rounded(sp(RADIUS_MD))
-                            .bg(theme.search_bg)
-                            .border_1()
-                            .border_color(theme.search_border),
-                    )
-                    .child(
-                        Label::new("Esc cancels")
-                            .text_xs()
-                            .text_color(theme.muted),
-                    )
-            }
-            ModalState::CalculatorHistory { selected } => {
-                let entries = &self.core.calculator_history.entries;
-                let mut rows: Vec<AnyElement> = Vec::new();
-                if self.core.calculator_history.is_empty() {
-                    rows.push(
-                        div()
-                            .p_4()
-                            .text_sm()
-                            .text_color(theme.muted)
-                            .child("No calculations yet")
-                            .into_any_element(),
-                    );
-                } else {
-                    for (index, entry) in entries.iter().enumerate() {
-                        let active = index == selected;
-                        rows.push(
-                            div()
-                                .id(("calc-history-row", index))
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_3()
-                                .h(sp(ROW_HEIGHT))
-                                .px_2()
-                                .whitespace_nowrap()
-                                .flex_shrink_0()
-                                .rounded(sp(RADIUS_MD))
-                                .cursor_pointer()
-                                .when(active, |this| this.bg(theme.row_selected))
-                                .hover(|style| style.bg(theme.row_hover))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if let Some(ModalState::CalculatorHistory { selected }) =
-                                        this.modal.as_mut()
-                                    {
-                                        *selected = index;
-                                    }
-                                    this.confirm_calculator_history(window, cx);
-                                }))
-                                .child(
-                                    Label::new(entry.expression.clone())
-                                        .text_sm()
-                                        .text_color(theme.muted)
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate(),
-                                )
-                                .child(
-                                    Label::new(entry.answer.clone())
-                                        .text_sm()
-                                        .font_semibold()
-                                        .text_color(theme.foreground)
-                                        .whitespace_nowrap()
-                                        .flex_shrink_0(),
-                                )
-                                .test_support()
-                                .into_any_element(),
-                        );
-                    }
-                }
-                v_flex()
-                    .gap_3()
-                    .p_4()
-                    .w(sp(560.))
-                    .max_h(sp(460.))
-                    .rounded(sp(RADIUS_LG))
-                    .bg(theme.panel_bg)
-                    .border_1()
-                    .border_color(theme.window_border)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_3()
-                            .child(panel_icon(CoreIcon::Clock, &theme))
-                            .child(
-                                Label::new("Calculator History")
-                                    .text_lg()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .flex_1()
-                                    .min_w_0(),
-                            )
-                            .child(
-                                Label::new(format!("{} entries", entries.len()))
-                                    .text_xs()
-                                    .text_color(theme.muted),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("calc-history-list")
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .children(rows),
-                    )
-                    .child(
-                        Label::new(
-                            "Enter copies · Ctrl+Enter puts answer in search · Delete removes · Ctrl+Shift+X clears · Esc closes",
-                        )
-                        .text_xs()
-                        .text_color(theme.muted),
-                    )
-            }
-        };
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme.overlay)
-            .child(card)
-            .into_any_element()
-    }
+    list
 }
+
+fn render_entry_row(s: &PaletteView, entry_index: usize, k: &Kit) -> El {
+    let Some(ranked) = s.flat_entries.get(entry_index) else {
+        return el();
+    };
+    let entry = &ranked.entry;
+    let selected = entry_index == s.selected;
+    let key = format!("entry-row-{entry_index}");
+
+    if let EntryPayload::Calculator {
+        expression, answer, ..
+    } = &entry.payload
+    {
+        let expression = expression.clone();
+        let answer = answer.clone();
+        let muted = k.c.text_muted;
+        let answer_font = k.ty.ui_medium;
+        return ListRow::new(entry.name.clone())
+            .key(key)
+            .selected(selected)
+            .leading(entry_icon(s, entry, k))
+            .title_with(move |font, ink| {
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(ui::sp(8.0))
+                    .child(
+                        text(expression)
+                            .font(font)
+                            .color(muted)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .child(text(answer).font(answer_font).color(ink))
+            })
+            .on_press(move |s: &mut PaletteView, tx: &mut Tx| {
+                s.selected = entry_index;
+                s.confirm_selected(tx);
+            })
+            .build(k);
+    }
+
+    let alias = s
+        .core
+        .settings
+        .aliases
+        .get(&entry.preference_key)
+        .cloned();
+    let hotkey = s
+        .core
+        .settings
+        .entry_hotkeys
+        .get(&entry.preference_key)
+        .map(|hotkey| hotkey.display());
+    let favorite = s.core.settings.is_favorite(&entry.preference_key);
+
+    let mut list_row = ListRow::new(entry.name.clone())
+        .key(key)
+        .selected(selected)
+        .leading(entry_icon(s, entry, k));
+    if favorite {
+        list_row = list_row.trailing_accessory(inline_icon(CoreIcon::Star, k.c.warning.fg));
+    }
+    if let Some(alias) = alias {
+        list_row = list_row.trailing_accessory(
+            Badge::new(alias)
+                .variant(BadgeVariant::Accent)
+                .build(k),
+        );
+    }
+    if let Some(hotkey) = hotkey {
+        let symbols: Vec<String> = hotkey
+            .split('+')
+            .map(|key| shortcut_symbol(key).to_string())
+            .collect();
+        list_row = list_row.trailing_accessory(keybind(&symbols, k));
+    }
+    list_row = list_row.trailing_accessory(
+        Badge::new(entry.kind.descriptor().label)
+            .variant(BadgeVariant::Subtle)
+            .build(k),
+    );
+    list_row
+        .on_press(move |s: &mut PaletteView, tx: &mut Tx| {
+            s.selected = entry_index;
+            s.confirm_selected(tx);
+        })
+        .build(k)
+}
+
+pub(super) fn render_action_panel(s: &PaletteView) -> Option<El> {
+    let panel = s.action_panel.as_ref()?;
+    let k = &s.kit;
+    let actions = panel.filtered_actions();
+    let mut action_list = col()
+        .key("action-list")
+        .px(ui::sp(6.0))
+        .pt(ui::sp(4.0))
+        .pb(ui::sp(6.0))
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
+    if actions.is_empty() {
+        action_list = action_list.child(
+            el()
+                .padding(ui::sp(16.0))
+                .child(text("No matching actions").font(k.ty.small).color(k.c.text_muted)),
+        );
+    }
+    for (index, action) in actions.into_iter().enumerate() {
+        let selected = index == panel.selected;
+        let danger = action.dangerous;
+        let title_color = if danger {
+            k.c.danger.fg
+        } else {
+            k.c.text_base
+        };
+        let title = action.title.clone();
+        let has_children = !action.children.is_empty();
+        let mut list_row = ListRow::new(action.title.clone())
+            .key(format!("action-row-{index}"))
+            .selected(selected)
+            .control_size(ControlSize::Regular)
+            .leading(action_icon(action.icon, danger, k))
+            .title_with(move |font, _ink| {
+                text(title.clone())
+                    .font(font)
+                    .color(title_color)
+                    .truncate()
+                    .w_full()
+            });
+        if let Some(shortcut) = action.shortcut {
+            let symbols: Vec<String> = shortcut
+                .split('+')
+                .map(|key| shortcut_symbol(key).to_string())
+                .collect();
+            list_row = list_row.trailing_accessory(keybind(&symbols, k));
+        }
+        if has_children {
+            list_row = list_row.trailing_accessory(mono_core_icon(
+                CoreIcon::ChevronRight,
+                ACTION_ICON_SIZE,
+                k.c.text_muted,
+            ));
+        }
+        action_list = action_list.child(
+            list_row
+                .on_press(move |s: &mut PaletteView, tx: &mut Tx| {
+                    if let Some(panel) = s.action_panel.as_mut() {
+                        panel.selected = index;
+                    }
+                    s.confirm_action_panel(tx);
+                })
+                .build(k),
+        );
+    }
+
+    let panel_width = (s.core.settings.window_width * 0.4).clamp(200.0, 280.0);
+    let panel_max_height = (s.core.settings.window_height
+        - HEADER_HEIGHT
+        - ACTION_PANEL_BOTTOM
+        - 8.0)
+        .max(120.0);
+    let search = TextInput::new(&s.action_search_input)
+        .label("Search for actions")
+        .placeholder("Search for actions…")
+        .plain()
+        .width(None)
+        .on_edit(|s: &mut PaletteView| &mut s.action_search_input)
+        .on_change(super::on_action_search_change)
+        .build(k)
+        .key("action-search-input");
+    let panel_el = col()
+        .key("action-panel")
+        .pin(
+            None,
+            None,
+            Some(ui::sp(16.0)),
+            Some(ui::sp(ACTION_PANEL_BOTTOM)),
+        )
+        .w(ui::sp(panel_width))
+        .max_h(ui::sp(panel_max_height))
+        .radius(k.radius.lg)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_base)
+        .clip_rounded(k.radius.lg)
+        .raise()
+        .child(
+            row()
+                .px(ui::sp(12.0))
+                .pt(ui::sp(8.0))
+                .pb(ui::sp(6.0))
+                .child(
+                    text(panel.current_level().title.clone())
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_muted)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        )
+        .child(action_list)
+        .child(
+            col()
+                .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+                .child(
+                    row()
+                        .px(ui::sp(8.0))
+                        .py(ui::sp(4.0))
+                        .child(search),
+                ),
+        );
+    Some(k.elevate(panel_el, &k.elevation.floating))
+}
+
+pub(super) fn render_modal(s: &PaletteView, modal: ModalState, layer: &mut Vec<El>) {
+    let k = &s.kit;
+    let dialog = match modal {
+        ModalState::HotkeyRecorder {
+            target,
+            title,
+            conflict,
+        } => {
+            let current = match &target {
+                HotkeyTarget::ToggleLauncher => {
+                    Some(s.core.settings.launcher_hotkey.display())
+                }
+                HotkeyTarget::OpenEntry(key) => s
+                    .core
+                    .settings
+                    .entry_hotkeys
+                    .get(key)
+                    .map(|hotkey| hotkey.display()),
+
+                HotkeyTarget::RunCommand(id) => s
+                    .core
+                    .settings
+                    .entry_hotkeys
+                    .get(&format!("cmd:{id}"))
+                    .map(|hotkey| hotkey.display()),
+            };
+            let mut dialog = Dialog::new("hotkey-recorder", title)
+                .open(true)
+                .description("Press keys to assign a hotkey")
+                .fit()
+                .width(420.0)
+                .close_button(false)
+                .click_outside(false)
+                .on_close_tx(|s: &mut PaletteView, tx: &mut Tx| {
+                    s.modal = None;
+                    s.focus_after_modal(tx);
+                });
+            if let Some(current) = current {
+                dialog = dialog.child(
+                    row()
+                        .gap(ui::sp(8.0))
+                        .items_center()
+                        .child(text("Current:").font(k.ty.ui).color(k.c.text_muted))
+                        .child(super::widgets::kbd_chip(current, k)),
+                );
+            }
+            if let Some(conflict) = conflict {
+                dialog = dialog.child(
+                    Callout::danger()
+                        .title(conflict)
+                        .build(k),
+                );
+            }
+            dialog.child(
+                text("Enter saves automatically · Backspace clears · Esc cancels")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted),
+            )
+        }
+        ModalState::AliasInput {
+            preference_key,
+            title,
+        } => {
+            let current = s.core.settings.aliases.get(&preference_key).cloned();
+            let mut dialog = Dialog::new("alias-input-dialog", format!("Set Alias — {title}"))
+                .open(true)
+                .description("Type a short keyword and press Enter")
+                .fit()
+                .width(420.0)
+                .close_button(false)
+                .click_outside(false)
+                .on_close_tx(|s: &mut PaletteView, tx: &mut Tx| {
+                    s.modal = None;
+                    s.focus_after_modal(tx);
+                });
+            if let Some(current) = current {
+                dialog = dialog.child(
+                    text(format!("Current alias: {current}"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                );
+            }
+            dialog
+                .child(
+                    TextInput::new(&s.alias_input)
+                        .label("Alias")
+                        .placeholder("Type an alias…")
+                        .width(None)
+                        .on_edit(|s: &mut PaletteView| &mut s.alias_input)
+                        .build(k)
+                        .key("alias-input"),
+                )
+                .child(text("Esc cancels").font(k.ty.small).color(k.c.text_muted))
+        }
+        ModalState::ClipboardRename { id, title } => {
+            let current = s
+                .core
+                .clipboard
+                .get(&id)
+                .and_then(|item| item.custom_name.clone());
+            let mut dialog = Dialog::new(
+                "clipboard-rename-dialog",
+                format!("Rename Entry — {title}"),
+            )
+            .open(true)
+            .description("Type a name and press Enter")
+            .fit()
+            .width(420.0)
+            .close_button(false)
+            .click_outside(false)
+            .on_close_tx(|s: &mut PaletteView, tx: &mut Tx| {
+                s.modal = None;
+                s.focus_after_modal(tx);
+            });
+            if let Some(current) = current {
+                dialog = dialog.child(
+                    text(format!("Current name: {current}"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                );
+            }
+            dialog
+                .child(
+                    TextInput::new(&s.clipboard_rename_input)
+                        .label("Name")
+                        .placeholder("Type a name for this entry…")
+                        .width(None)
+                        .on_edit(|s: &mut PaletteView| &mut s.clipboard_rename_input)
+                        .build(k)
+                        .key("clipboard-rename-input"),
+                )
+                .child(text("Esc cancels").font(k.ty.small).color(k.c.text_muted))
+        }
+        ModalState::CalculatorHistory { selected } => {
+            let entries = &s.core.calculator_history.entries;
+            let mut list = col()
+                .key("calc-history-list")
+                .gap(ui::sp(2.0))
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default());
+            if entries.is_empty() {
+                list = list.child(
+                    el()
+                        .padding(ui::sp(16.0))
+                        .child(
+                            text("No calculations yet")
+                                .font(k.ty.ui)
+                                .color(k.c.text_muted),
+                        ),
+                );
+            } else {
+                for (index, entry) in entries.iter().enumerate() {
+                    let active = index == selected;
+                    let expression = entry.expression.clone();
+                    let answer = entry.answer.clone();
+                    let muted = k.c.text_muted;
+                    let answer_font = k.ty.ui_medium;
+                    list = list.child(
+                        ListRow::new(entry.answer.clone())
+                            .key(format!("calc-history-row-{index}"))
+                            .selected(active)
+                            .title_with(move |font, ink| {
+                                row()
+                                    .grow(1.0)
+                                    .min_w(0.0)
+                                    .gap(ui::sp(12.0))
+                                    .child(
+                                        text(expression.clone())
+                                            .font(font)
+                                            .color(muted)
+                                            .grow(1.0)
+                                            .min_w(0.0)
+                                            .truncate(),
+                                    )
+                                    .child(
+                                        text(answer.clone())
+                                            .font(answer_font)
+                                            .color(ink),
+                                    )
+                            })
+                            .on_press(move |s: &mut PaletteView, tx: &mut Tx| {
+                                if let Some(ModalState::CalculatorHistory { selected }) =
+                                    s.modal.as_mut()
+                                {
+                                    *selected = index;
+                                }
+                                s.confirm_calculator_history(tx);
+                            })
+                            .build(k),
+                    );
+                }
+            }
+            Dialog::new("calculator-history-dialog", "Calculator History")
+                .open(true)
+                .description(format!("{} entries", entries.len()))
+                .width(560.0)
+                .height(460.0)
+                .close_button(false)
+                .click_outside(false)
+                .on_close_tx(|s: &mut PaletteView, tx: &mut Tx| {
+                    s.modal = None;
+                    s.focus_after_modal(tx);
+                })
+                .child(list)
+                .child(
+                    text("Enter copies · Ctrl+Enter puts answer in search · Delete removes · Ctrl+Shift+X clears · Esc closes")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                )
+        }
+    };
+    dialog.build(k, layer);
+}
+

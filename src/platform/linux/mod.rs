@@ -1,32 +1,25 @@
 mod clipboard;
 mod datetime;
 mod desktop;
-mod hotkey;
 mod http;
 mod icon;
 mod locale;
 mod shell;
-mod tray;
 mod uri;
 mod window;
 
 mod x11;
 
-pub use clipboard::{ClipboardWatcher, copy_to_clipboard, read_clipboard, write_clipboard};
+pub use clipboard::{consume_self_write, copy_to_clipboard, read_clipboard, write_clipboard};
 pub use datetime::format_local_datetime;
 #[allow(unused_imports)]
 pub use desktop::DesktopApp;
 pub use desktop::scan_desktop_apps;
-pub use hotkey::GlobalHotkey;
 pub use http::http_get;
 pub use icon::extract_icon_png;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
-pub use tray::{TrayIcon, is_tray_foreground, take_tray_foreground};
-pub use window::{
-    apply_window_effects, apply_window_icon, foreground_app_name, foreground_window,
-    hide_from_taskbar, hide_window, move_window, paste_to_window, show_window, window_hwnd,
-};
+pub use window::{foreground_app_name, foreground_window, paste_to_window};
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};

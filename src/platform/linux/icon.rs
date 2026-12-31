@@ -178,7 +178,7 @@ fn load_icon_file(path: &Path) -> Option<Vec<u8>> {
         return rasterize_svg(&bytes);
     }
     let image = image::load_from_memory(&bytes).ok()?;
-    // Already a PNG can be handed to GPUI without re-encoding.
+    // Already a PNG can be handed to Rune without re-encoding.
     if extension.as_deref() == Some("png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some(bytes);
     }

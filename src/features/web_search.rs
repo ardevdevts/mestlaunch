@@ -112,6 +112,6 @@ mod tests {
 
     #[test]
     fn encodes_search_queries() {
-        assert_eq!(search_url("rust gpui"), "https://www.google.com/search?q=rust+gpui");
+        assert_eq!(search_url("rust rune"), "https://www.google.com/search?q=rust+rune");
     }
 }

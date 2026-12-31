@@ -91,26 +91,6 @@ pub(crate) fn get_property_32(
     ))
 }
 
-pub(crate) fn change_property_32(
-    conn: &RustConnection,
-    window: Window,
-    property: Atom,
-    type_: impl Into<Atom>,
-    values: &[u32],
-) -> Result<(), String> {
-    let type_atom: Atom = type_.into();
-    conn.change_property32(
-        xproto::PropMode::REPLACE,
-        window,
-        property,
-        type_atom,
-        values,
-    )
-    .map_err(|error| error.to_string())?
-    .check()
-    .map_err(|error| error.to_string())
-}
-
 pub(crate) fn send_client_message(
     conn: &RustConnection,
     target: Window,
@@ -128,8 +108,3 @@ pub(crate) fn send_client_message(
     conn.flush().map_err(|error| error.to_string())
 }
 
-pub(crate) fn is_wayland_session() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY")
-        .map(|value| !value.is_empty())
-        .unwrap_or(false)
-}

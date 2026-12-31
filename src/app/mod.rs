@@ -83,7 +83,7 @@ impl AppCore {
             rates.merge(&cached);
         }
         let currency = Arc::new(RwLock::new(rates));
-        if !crate::runtime::is_agent() {
+        if !crate::runtime::is_agent() && !rune::is_headless() {
             spawn_currency_refresh(currency.clone());
         }
         let mut calculator_history = storage::load_calculator_history();
@@ -102,7 +102,7 @@ impl AppCore {
     }
 
     pub fn refresh_currency_rates(&self) {
-        if crate::runtime::is_agent() {
+        if crate::runtime::is_agent() || rune::is_headless() {
             return;
         }
         spawn_currency_refresh(self.currency.clone());

@@ -53,4 +53,9 @@ pub enum Icon {
     Eraser,
     Hash,
     Mail,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Menu,
+    List,
 }
