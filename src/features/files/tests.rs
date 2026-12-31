@@ -410,13 +410,28 @@ fn feature_registers_command_and_provides_primary_open_action() {
     assert_eq!(SettingsTab::ALL.len(), 6);
 
     let actions: Vec<ActionSpec> = feature.actions(&entry, &ctx);
-    assert_eq!(actions.len(), 3);
     assert!(actions[0].primary);
     assert_eq!(actions[0].command, ActionCommand::OpenFile(file.clone()));
-    assert_eq!(actions[1].title, "Index Files");
-    assert_eq!(actions[1].command, ActionCommand::IndexFiles);
-    assert_eq!(actions[2].title, "Stop Indexing");
-    assert_eq!(actions[2].command, ActionCommand::StopIndexing);
+    assert_eq!(actions[1].title, "Open File Location");
+    assert_eq!(actions[1].command, ActionCommand::RevealPath(file.clone()));
+    let titles: Vec<&str> = actions.iter().map(|action| action.title.as_str()).collect();
+    for expected in [
+        "Open File",
+        "Open File Location",
+        "Copy Path",
+        "Copy File",
+        "Rename…",
+        "Save as Duplicate",
+        "Preview",
+        "Exclude from Index",
+        "Index Files",
+        "Stop Indexing",
+    ] {
+        assert!(titles.contains(&expected), "missing action {expected}");
+    }
+    assert!(actions.iter().any(|action| action.command == ActionCommand::IndexFiles));
+    assert!(actions.iter().any(|action| action.command == ActionCommand::StopIndexing));
+    assert_eq!(actions.len(), 11);
 }
 
 #[test]

@@ -6,6 +6,7 @@ use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::app::{Effect, now_secs};
 use crate::core::clipboard::ClipboardPayload;
+use crate::core::file_actions::duplicate_target;
 use crate::core::hotkey::Hotkey;
 use crate::core::path::glob_path;
 use crate::core::settings::Settings;
@@ -1483,4 +1484,532 @@ fn root_search_inline_file_ctrl_k_exposes_open_action_without_configure_actions(
     rt.key(key(Key::Enter, Mods::default()));
     rt.frame(1.0 / 30.0);
     assert!(!rt.state.visible);
+}
+
+// ---------------------------------------------------------------------------
+// PER-89: file actions, mutations, modals (temp fixtures + faked platform seams)
+
+use crate::core::file_actions::{trash_label, validate_file_name};
+use crate::platform::file_actions::{self, FileActionBackend};
+
+#[derive(Default)]
+struct FakeFileActions {
+    calls: Arc<Mutex<Vec<String>>>,
+    fail_recycle: std::sync::atomic::AtomicBool,
+}
+
+impl FakeFileActions {
+    fn record(&self, call: String) {
+        self.calls
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(call);
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    fn isolated_trash() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "mestlauch-per89-trash-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create isolated trash");
+        dir
+    }
+}
+
+impl FileActionBackend for FakeFileActions {
+    fn copy_file(&self, path: &Path) -> Result<(), String> {
+        self.record(format!("copy_file:{}", path.display()));
+        Ok(())
+    }
+
+    fn open_in_terminal(&self, dir: &Path) -> Result<(), String> {
+        self.record(format!("open_in_terminal:{}", dir.display()));
+        if dir.is_dir() {
+            Ok(())
+        } else {
+            Err("Open in Terminal is available for folders only".to_string())
+        }
+    }
+
+    fn run_as_admin(&self, path: &Path) -> Result<(), String> {
+        self.record(format!("run_as_admin:{}", path.display()));
+        Ok(())
+    }
+
+    fn rename_file(&self, path: &Path, new_name: &str) -> Result<PathBuf, String> {
+        self.record(format!("rename_file:{} -> {new_name}", path.display()));
+        validate_file_name(new_name, false)?;
+        let target = path
+            .parent()
+            .ok_or_else(|| "no parent".to_string())?
+            .join(new_name);
+        if &target != path && target.exists() {
+            return Err(format!("'{new_name}' already exists"));
+        }
+        std::fs::rename(path, &target).map_err(|error| error.to_string())?;
+        Ok(target)
+    }
+
+    fn recycle_path(&self, path: &Path) -> Result<(), String> {
+        self.record(format!("recycle_path:{}", path.display()));
+        if self.fail_recycle.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("could not move to Trash".to_string());
+        }
+        let name = path
+            .file_name()
+            .ok_or_else(|| "no file name".to_string())?;
+        let mut target = Self::isolated_trash().join(name);
+        for attempt in 2..1000 {
+            if !target.exists() {
+                break;
+            }
+            target = Self::isolated_trash().join(format!("{} ({attempt})", name.to_string_lossy()));
+        }
+        std::fs::rename(path, &target).map_err(|error| error.to_string())
+    }
+
+    fn duplicate_file(&self, path: &Path) -> Result<PathBuf, String> {
+        let is_dir = path.is_dir();
+        let target = duplicate_target(path, is_dir);
+        self.record(format!(
+            "duplicate_file:{} -> {}",
+            path.display(),
+            target.display()
+        ));
+        if is_dir {
+            std::fs::create_dir_all(&target).map_err(|error| error.to_string())?;
+            for entry in std::fs::read_dir(path).map_err(|error| error.to_string())? {
+                let entry = entry.map_err(|error| error.to_string())?;
+                std::fs::copy(entry.path(), target.join(entry.file_name()))
+                    .map_err(|error| error.to_string())?;
+            }
+        } else {
+            std::fs::copy(path, &target).map_err(|error| error.to_string())?;
+        }
+        Ok(target)
+    }
+
+    fn preview_file(&self, path: &Path) -> Result<(), String> {
+        self.record(format!("preview_file:{}", path.display()));
+        Ok(())
+    }
+}
+
+struct FakeFileActionsGuard;
+
+impl Drop for FakeFileActionsGuard {
+    fn drop(&mut self) {
+        file_actions::clear_file_action_backend_for_tests();
+    }
+}
+
+fn install_fake_file_actions(fake: Arc<FakeFileActions>) -> FakeFileActionsGuard {
+    file_actions::set_file_action_backend_for_tests(fake);
+    FakeFileActionsGuard
+}
+
+fn wait_until(rt: &mut Runtime<PaletteView>, cond: impl Fn(&PaletteView) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !cond(&rt.state) && Instant::now() < deadline {
+        rt.frame(1.0 / 30.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(1.0 / 30.0);
+    assert!(cond(&rt.state), "timed out waiting for file mutation");
+}
+
+fn seed_files_view_with_real_files(
+    rt: &mut Runtime<PaletteView>,
+    scope: &Path,
+    rel_paths: &[(&str, bool)],
+) -> Vec<PathBuf> {
+    let records: Vec<FileRecord> = rel_paths
+        .iter()
+        .map(|(rel, is_dir)| test_file_record(scope.join(rel), *is_dir))
+        .collect();
+    let paths: Vec<PathBuf> = records.iter().map(|record| record.path.clone()).collect();
+    seed_files_snapshot(rt, scope, records, paths.clone());
+    open_files_via_command(rt);
+    paths
+}
+
+fn open_file_modal(rt: &mut Runtime<PaletteView>, action: ActionCommand) {
+    rt.update(|s, tx| s.execute_action(action, tx));
+    rt.frame(1.0 / 30.0);
+}
+
+#[test]
+fn files_action_panel_exposes_full_set_with_contextual_actions() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("per89-actions");
+    std::fs::write(scope.join("report.txt"), "data").expect("write fixture");
+    std::fs::create_dir_all(scope.join("Reports")).expect("mkdir fixture");
+    let exe = scope.join("tool.sh");
+    std::fs::write(&exe, "#!/bin/sh\n").expect("write executable fixture");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod fixture");
+    }
+    let paths = seed_files_view_with_real_files(
+        &mut rt,
+        &scope,
+        &[("report.txt", false), ("Reports", true), ("tool.sh", false)],
+    );
+    let titles = |rt: &Runtime<PaletteView>| -> Vec<String> {
+        rt.state
+            .action_panel
+            .as_ref()
+            .expect("action panel")
+            .current_level()
+            .actions
+            .iter()
+            .map(|action| action.title.clone())
+            .collect()
+    };
+
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+    let file_titles = titles(&rt);
+    for expected in [
+        "Open File",
+        "Open File Location",
+        "Copy Path",
+        "Copy File",
+        "Rename…",
+        "Save as Duplicate",
+        "Preview",
+        "Exclude from Index",
+        "Index Files",
+        "Stop Indexing",
+    ] {
+        assert!(file_titles.contains(&expected.to_string()), "missing {expected}");
+    }
+    assert!(file_titles.contains(&format!("Move to {}", trash_label())));
+    assert!(!file_titles.contains(&"Open in Terminal".to_string()));
+    assert!(!file_titles.contains(&"Run as Admin".to_string()));
+    let panel = rt.state.action_panel.as_ref().expect("action panel");
+    let recycle = panel
+        .current_level()
+        .actions
+        .iter()
+        .find(|action| action.title.starts_with("Move to "))
+        .expect("recycle action");
+    assert!(recycle.dangerous);
+    assert_eq!(recycle.command, ActionCommand::RecyclePath(paths[0].clone()));
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    rt.update(|s, tx| s.set_files_selection(1, tx));
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+    let folder_titles = titles(&rt);
+    assert!(folder_titles.contains(&"Open in Terminal".to_string()));
+    assert!(!folder_titles.contains(&"Run as Admin".to_string()));
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    rt.update(|s, tx| s.set_files_selection(2, tx));
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+    let exe_titles = titles(&rt);
+    assert!(exe_titles.contains(&"Run as Admin".to_string()));
+    assert!(!exe_titles.contains(&"Open in Terminal".to_string()));
+}
+
+#[test]
+fn rename_modal_validates_inline_cancels_and_confirms_in_place() {
+    let (_guard, mut rt) = test_runtime();
+    let fake = Arc::new(FakeFileActions::default());
+    let _seam = install_fake_file_actions(fake.clone());
+    let scope = files_fixture_dir("per89-rename");
+    std::fs::write(scope.join("old.txt"), "original").expect("write fixture");
+    std::fs::write(scope.join("taken.txt"), "taken").expect("write fixture");
+    let old = scope.join("old.txt");
+    let taken = scope.join("taken.txt");
+    let _paths = seed_files_view_with_real_files(
+        &mut rt,
+        &scope,
+        &[("old.txt", false), ("taken.txt", false)],
+    );
+
+    open_file_modal(
+        &mut rt,
+        ActionCommand::RenameFile {
+            path: old.clone(),
+            new_name: String::new(),
+        },
+    );
+    assert!(matches!(
+        rt.state.modal,
+        Some(super::ModalState::FileRename { .. })
+    ));
+    assert!(rt.find("file-rename-input").is_some());
+    assert_eq!(rt.state.file_rename_input.text, "old.txt");
+    rt.key(key(Key::Text("2".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.file_rename_input.text, "old.txt2");
+
+    for (input, expected) in [
+        ("", "empty"),
+        ("a/b.txt", "cannot contain"),
+        ("trailing.", "dot or space"),
+        ("trailing ", "dot or space"),
+        ("taken.txt", "already exists"),
+    ] {
+        rt.update(|s, _| s.file_rename_input.replace_text(input));
+        rt.key(key(Key::Enter, Mods::default()));
+        rt.frame(1.0 / 30.0);
+        assert!(matches!(
+            &rt.state.modal,
+            Some(super::ModalState::FileRename { error: Some(error), .. })
+            if error.contains(expected)
+        ), "expected inline error for {input:?}");
+        assert!(old.exists(), "invalid input must not touch disk");
+    }
+    assert!(fake.calls().is_empty(), "no platform rename before valid input");
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.modal.is_none());
+    assert!(old.exists());
+
+    open_file_modal(
+        &mut rt,
+        ActionCommand::RenameFile {
+            path: old.clone(),
+            new_name: String::new(),
+        },
+    );
+    rt.update(|s, _| s.file_rename_input.replace_text("new.txt"));
+    rt.key(key(Key::Enter, Mods::default()));
+    wait_until(&mut rt, |s| !old.exists() && s.files_rows[0].entry.name == "new.txt");
+    let new = scope.join("new.txt");
+    assert!(new.exists());
+    assert_eq!(std::fs::read_to_string(&new).ok().as_deref(), Some("original"));
+    assert!(taken.exists());
+    assert_eq!(rt.state.files_rows.get(rt.state.files_selected).map(|row| row.path.clone()), Some(new.clone()));
+    assert_eq!(rt.state.files_detail.as_ref().map(|detail| detail.name.as_str()), Some("new.txt"));
+    assert_eq!(fake.calls(), vec!["rename_file:{} -> new.txt".replace("{}", &old.display().to_string())]);
+}
+
+#[test]
+fn recycle_confirm_modal_cancel_failure_and_success() {
+    let (_guard, mut rt) = test_runtime();
+    let fake = Arc::new(FakeFileActions::default());
+    let _seam = install_fake_file_actions(fake.clone());
+    let scope = files_fixture_dir("per89-recycle");
+    std::fs::write(scope.join("a.txt"), "a").expect("write a");
+    std::fs::write(scope.join("b.txt"), "b").expect("write b");
+    let a = scope.join("a.txt");
+    let b = scope.join("b.txt");
+    let paths = seed_files_view_with_real_files(
+        &mut rt,
+        &scope,
+        &[("a.txt", false), ("b.txt", false)],
+    );
+
+    open_file_modal(&mut rt, ActionCommand::RecyclePath(a.clone()));
+    assert!(matches!(
+        &rt.state.modal,
+        Some(super::ModalState::RecycleConfirm { title, .. }) if title == "a.txt"
+    ));
+    let texts = rendered_texts(&mut rt);
+    assert!(texts.iter().any(|text| text.contains("a.txt")));
+    assert!(texts.iter().any(|text| text.contains("Trash")));
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.modal.is_none());
+    assert!(a.exists());
+    assert!(fake.calls().is_empty());
+
+    // Failure keeps the row and selection and shows an error toast.
+    fake.fail_recycle.store(true, std::sync::atomic::Ordering::SeqCst);
+    open_file_modal(&mut rt, ActionCommand::RecyclePath(a.clone()));
+    rt.key(key(Key::Enter, Mods::default()));
+    wait_until(&mut rt, |s| s.toast.is_some());
+    assert!(a.exists());
+    assert_eq!(rt.state.files_rows.len(), 2);
+    assert_eq!(rt.state.files_rows.get(rt.state.files_selected).map(|row| row.path.clone()), Some(a.clone()));
+    assert!(rt.state.toast.as_ref().is_some_and(|(message, _)| message.contains("could not move to Trash")));
+
+    // Success moves recoverably and drops selection to the neighbor.
+    fake.fail_recycle.store(false, std::sync::atomic::Ordering::SeqCst);
+    open_file_modal(&mut rt, ActionCommand::RecyclePath(a.clone()));
+    rt.key(key(Key::Enter, Mods::default()));
+    wait_until(&mut rt, |s| s.files_rows.len() == 1);
+    assert!(!a.exists());
+    assert!(FakeFileActions::isolated_trash().join("a.txt").exists());
+    assert_eq!(rt.state.files_rows[0].path, b);
+    assert_eq!(rt.state.files_selected, 0);
+    assert_eq!(fake.calls().iter().filter(|call| call.starts_with("recycle_path:")).count(), 2);
+    assert_eq!(paths.len(), 2);
+}
+
+#[test]
+fn duplicate_creates_collision_safe_sibling_and_updates_rows() {
+    let (_guard, mut rt) = test_runtime();
+    let _seam = install_fake_file_actions(Arc::new(FakeFileActions::default()));
+    let scope = files_fixture_dir("per89-duplicate");
+    std::fs::write(scope.join("notes.txt"), "content").expect("write fixture");
+    std::fs::write(scope.join("notes (copy).txt"), "copy 1").expect("write copy 1");
+    std::fs::write(scope.join("notes (2).txt"), "copy 2").expect("write copy 2");
+    let source = scope.join("notes.txt");
+    let expected = scope.join("notes (3).txt");
+    seed_files_view_with_real_files(
+        &mut rt,
+        &scope,
+        &[("notes.txt", false)],
+    );
+    rt.key(key(Key::Text("notes".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_rows.len(), 1);
+
+    rt.update(|s, tx| {
+        let effects = s.core.execute(&ActionCommand::DuplicateFile(source.clone()), "", now_secs());
+        s.apply_effects(effects, tx);
+    });
+    wait_until(&mut rt, |s| {
+        expected.exists() && s.files_rows.iter().any(|row| row.path == expected)
+    });
+    assert_eq!(std::fs::read_to_string(&expected).ok().as_deref(), Some("content"));
+    assert!(rt
+        .state
+        .files_rows
+        .iter()
+        .any(|row| row.path == expected));
+    assert!(rt
+        .state
+        .toast
+        .as_ref()
+        .is_some_and(|(message, _)| message.contains("notes (3).txt")));
+}
+
+#[test]
+fn exclude_from_index_updates_settings_and_filters_rows() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("per89-exclude");
+    std::fs::write(scope.join("skip.log"), "log").expect("write log");
+    std::fs::write(scope.join("keep.txt"), "keep").expect("write keep");
+    let skip = scope.join("skip.log");
+    seed_files_view_with_real_files(
+        &mut rt,
+        &scope,
+        &[("skip.log", false), ("keep.txt", false)],
+    );
+    rt.key(key(Key::Text("e".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.files_rows.iter().any(|row| row.path == skip));
+
+    rt.update(|s, tx| {
+        let effects = s.core.execute(&ActionCommand::ExcludeFromIndex(skip.clone()), "", now_secs());
+        s.apply_effects(effects, tx);
+    });
+    wait_for_index_idle(&rt);
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.settings.files_ignore_patterns,
+        vec!["skip.log".to_string()]
+    );
+    assert!(!rt.state.files_rows.iter().any(|row| row.path == skip));
+    assert!(rt.state.files_rows.iter().any(|row| row.path == scope.join("keep.txt")));
+    rt.update(|s, _| s.refresh_results());
+    assert!(root_file_entries(&rt).iter().all(|entry| match &entry.payload {
+        EntryPayload::File { path, .. } => path != &skip,
+        _ => true,
+    }));
+}
+
+#[test]
+fn file_actions_delegate_to_platform_seams() {
+    let (_guard, mut rt) = test_runtime();
+    let fake = Arc::new(FakeFileActions::default());
+    let _seam = install_fake_file_actions(fake.clone());
+    let scope = files_fixture_dir("per89-delegate");
+    std::fs::write(scope.join("file.txt"), "data").expect("write file");
+    std::fs::create_dir_all(scope.join("folder")).expect("mkdir folder");
+    let file = scope.join("file.txt");
+    let folder = scope.join("folder");
+    seed_files_view_with_real_files(
+        &mut rt,
+        &scope,
+        &[("file.txt", false), ("folder", true)],
+    );
+
+    for action in [
+        ActionCommand::CopyFile(file.clone()),
+        ActionCommand::OpenInTerminal(folder.clone()),
+        ActionCommand::OpenInTerminal(file.clone()),
+        ActionCommand::RunAsAdmin(file.clone()),
+        ActionCommand::PreviewFile(file.clone()),
+        ActionCommand::CopyText(file.display().to_string()),
+        ActionCommand::RevealPath(folder.clone()),
+    ] {
+        rt.update(|s, tx| {
+            let effects = s.core.execute(&action, "", now_secs());
+            s.apply_effects(effects, tx);
+        });
+        rt.frame(1.0 / 30.0);
+    }
+
+    assert_eq!(
+        fake.calls(),
+        vec![
+            format!("copy_file:{}", file.display()),
+            format!("open_in_terminal:{}", folder.display()),
+            format!("open_in_terminal:{}", file.display()),
+            format!("run_as_admin:{}", file.display()),
+            format!("preview_file:{}", file.display()),
+        ]
+    );
+    assert!(rt
+        .state
+        .toast
+        .as_ref()
+        .is_some_and(|(message, _)| message.contains("Opened in")));
+    // The non-folder terminal call failed and toasted, leaving state unchanged.
+    assert_eq!(rt.state.files_rows.len(), 2);
+}
+
+#[test]
+fn agent_mode_dry_run_leaves_real_files_untouched() {
+    let (_guard, _rt) = test_runtime();
+    // Do not install a test backend: use the real SystemFileActions with the
+    // test profile's agent mode enabled.
+    assert!(crate::runtime::is_agent());
+    let scope = files_fixture_dir("per89-agent");
+    std::fs::write(scope.join("report.txt"), "original").expect("write report");
+    std::fs::create_dir_all(scope.join("folder")).expect("mkdir folder");
+    std::fs::write(scope.join("folder/child.txt"), "child").expect("write child");
+    let report = scope.join("report.txt");
+    let folder = scope.join("folder");
+    let actions = file_actions::system_file_actions();
+
+    assert!(actions.copy_file(&report).is_ok());
+    assert!(actions.open_in_terminal(&folder).is_ok());
+    assert!(actions.run_as_admin(&report).is_ok());
+    assert!(actions.rename_file(&report, "renamed.txt").is_ok());
+    assert!(actions.recycle_path(&report).is_ok());
+    assert!(actions.duplicate_file(&report).is_ok());
+    assert!(actions.preview_file(&report).is_ok());
+
+    assert_eq!(std::fs::read_to_string(&report).ok().as_deref(), Some("original"));
+    assert!(folder.join("child.txt").exists());
+    assert!(!scope.join("renamed.txt").exists());
+    assert!(!scope.join("report (copy).txt").exists());
+    assert_eq!(
+        std::fs::read_dir(&scope)
+            .expect("read scope")
+            .count(),
+        2
+    );
 }
