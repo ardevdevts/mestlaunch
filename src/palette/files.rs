@@ -13,6 +13,10 @@ use crate::features::files::search;
 
 use super::{ActionLevel, ActionPanelState, FileDetail, FileRow, PaletteView};
 
+/// Only visible rows around the selection get OS icon extraction (PER-88).
+const VISIBLE_ICON_BEFORE: usize = 6;
+const VISIBLE_ICON_LIMIT: usize = 24;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FilesEmptyState {
     NoScopes,
@@ -173,26 +177,31 @@ impl PaletteView {
             self.files_selected = previous_index.min(self.files_rows.len() - 1);
         }
         self.refresh_files_detail();
+        self.request_visible_file_icons();
     }
 
     fn refresh_files_detail(&mut self) {
         self.files_detail = self.files_rows.get(self.files_selected).map(|row| {
-            let kind = if row.is_dir {
-                "Folder".to_string()
+            let extension = row
+                .record
+                .as_ref()
+                .and_then(|record| record.extension.as_deref())
+                .or_else(|| row.path.extension().and_then(|ext| ext.to_str()))
+                .filter(|ext| !ext.is_empty())
+                .map(str::to_ascii_lowercase);
+            let kind = file_kind_label(row.is_dir, extension.as_deref());
+            let size = if row.is_dir {
+                None
             } else {
-                row.record
-                    .as_ref()
-                    .and_then(|record| record.extension.as_deref())
-                    .or_else(|| row.path.extension().and_then(|ext| ext.to_str()))
-                    .filter(|ext| !ext.is_empty())
-                    .map(|ext| format!("{} File", ext.to_uppercase()))
-                    .unwrap_or_else(|| "File".to_string())
+                row.record.as_ref().and_then(|record| record.size_bytes)
             };
             FileDetail {
                 path: row.path.clone(),
                 name: row.entry.name.clone(),
                 kind,
-                size: row.record.as_ref().and_then(|record| record.size_bytes),
+                is_dir: row.is_dir,
+                extension,
+                size,
                 created: row.record.as_ref().and_then(|record| record.created),
                 modified: row.record.as_ref().and_then(|record| record.modified),
             }
@@ -205,6 +214,7 @@ impl PaletteView {
         }
         self.files_selected = index;
         self.refresh_files_detail();
+        self.request_visible_file_icons();
         tx.scroll_into_view(format!("files-row-{index}"));
     }
 
@@ -260,10 +270,141 @@ impl PaletteView {
         tx.focus_when_shown("action-search-input", false);
     }
 
-    /// Lazy icon cache lookup. PER-88 populates `files_icons` from OS icon
-    /// extraction for visible rows and replaces the glyph fallback.
+    /// Cached PNG bytes for a file row, populated by the background icon worker.
     pub(super) fn files_row_icon_bytes(&self, path: &Path) -> Option<Arc<Vec<u8>>> {
         self.files_icons.get(path).cloned()
+    }
+
+    /// Queues OS icon extraction for the rows around the selection only.
+    pub(super) fn request_visible_file_icons(&mut self) {
+        if self.files_rows.is_empty() {
+            return;
+        }
+        let start = self.files_selected.saturating_sub(VISIBLE_ICON_BEFORE);
+        let end = (start + VISIBLE_ICON_LIMIT).min(self.files_rows.len());
+        for index in start..end {
+            let (path, is_dir) = {
+                let row = &self.files_rows[index];
+                (row.path.clone(), row.is_dir)
+            };
+            self.request_file_icon(&path, is_dir);
+        }
+    }
+
+    /// Queues OS icon extraction for inline Root Search file rows (capped by
+    /// `FilesFeature::entries` at 5).
+    pub(super) fn request_inline_file_icons(&mut self) {
+        let paths: Vec<(PathBuf, bool)> = self
+            .flat_entries
+            .iter()
+            .filter_map(|ranked| match &ranked.entry.payload {
+                EntryPayload::File { path, is_dir } => Some((path.clone(), *is_dir)),
+                _ => None,
+            })
+            .collect();
+        for (path, is_dir) in paths {
+            self.request_file_icon(&path, is_dir);
+        }
+    }
+
+    fn request_file_icon(&mut self, path: &Path, is_dir: bool) {
+        if self.files_icons.contains_key(path)
+            || self.files_icon_failed.contains(path)
+            || self.files_icon_tx.is_none()
+        {
+            return;
+        }
+        let Ok(mut state) = self.files_icon_state.lock() else {
+            return;
+        };
+        if state.queued.contains(path) {
+            return;
+        }
+        let Some(tx) = &self.files_icon_tx else {
+            return;
+        };
+        if tx.send((path.to_path_buf(), is_dir)).is_err() {
+            return;
+        }
+        state.queued.insert(path.to_path_buf());
+    }
+
+    /// Applies completed icon results on the UI thread; never extracts icons here.
+    pub(super) fn drain_file_icon_results(&mut self) -> bool {
+        let completed = {
+            let Ok(mut state) = self.files_icon_state.lock() else {
+                return false;
+            };
+            for index in 0..state.completed.len() {
+                let path = state.completed[index].0.clone();
+                state.queued.remove(&path);
+            }
+            std::mem::take(&mut state.completed)
+        };
+        if completed.is_empty() {
+            return false;
+        }
+        for (path, icon) in completed {
+            match icon {
+                Some(png) => {
+                    self.files_icon_failed.remove(&path);
+                    self.attach_file_icon(&path, &png);
+                    self.files_icons.insert(path, png);
+                }
+                None => {
+                    self.files_icon_failed.insert(path);
+                }
+            }
+        }
+        true
+    }
+
+    fn attach_file_icon(&mut self, path: &Path, png: &Arc<Vec<u8>>) {
+        let mut matched = false;
+        for row in &mut self.files_rows {
+            if row.path == path {
+                row.entry.icon_png = Some(png.clone());
+                matched = true;
+            }
+        }
+        for ranked in &mut self.flat_entries {
+            if matches!(&ranked.entry.payload, EntryPayload::File { path: p, .. } if p == path) {
+                ranked.entry.icon_png = Some(png.clone());
+                matched = true;
+            }
+        }
+        if matched {
+            let entries: Vec<Entry> = self
+                .flat_entries
+                .iter()
+                .map(|ranked| ranked.entry.clone())
+                .chain(self.files_rows.iter().map(|row| row.entry.clone()))
+                .collect();
+            self.cache_entry_icons(&entries);
+        }
+    }
+}
+
+/// Human-readable kind label for the Files detail pane (spec §6.7).
+fn file_kind_label(is_dir: bool, extension: Option<&str>) -> String {
+    if is_dir {
+        return "Folder".to_string();
+    }
+    match extension {
+        Some("pdf") => "PDF Document".to_string(),
+        Some("png") => "PNG Image".to_string(),
+        Some("jpg" | "jpeg") => "JPEG Image".to_string(),
+        Some("gif") => "GIF Image".to_string(),
+        Some("webp") => "WebP Image".to_string(),
+        Some("svg") => "SVG Image".to_string(),
+        Some("bmp") => "Bitmap Image".to_string(),
+        Some("ico") => "Icon".to_string(),
+        Some("zip" | "tar" | "gz" | "tgz" | "xz" | "7z" | "rar") => "Archive".to_string(),
+        Some("mp3" | "wav" | "flac" | "ogg" | "m4a") => "Audio File".to_string(),
+        Some("mp4" | "mkv" | "webm" | "avi" | "mov") => "Video File".to_string(),
+        Some("exe" | "appimage" | "deb" | "rpm") => "Application".to_string(),
+        Some(ext) if !ext.is_empty() => format!("{} File", ext.to_uppercase()),
+        _ => "File".to_string(),
     }
 }
 
@@ -291,7 +432,7 @@ fn file_row(path: PathBuf, record: Option<FileRecord>) -> FileRow {
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| glob_path(&parent));
-    let icon = glyph_icon(is_dir, extension.as_deref());
+    let icon = Icon::file_glyph_icon(is_dir, extension.as_deref());
     let preference_key = format!("file:{}", glob_path(&path));
     let entry = Entry::new(
         preference_key.clone(),
@@ -310,19 +451,5 @@ fn file_row(path: PathBuf, record: Option<FileRecord>) -> FileRow {
         entry,
         is_dir,
         record,
-    }
-}
-
-/// Placeholder glyph until PER-88 loads real OS icons into `files_icons`.
-pub(super) fn glyph_icon(is_dir: bool, extension: Option<&str>) -> Icon {
-    if is_dir {
-        return Icon::Folder;
-    }
-    match extension.map(str::to_ascii_lowercase).as_deref() {
-        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico") => Icon::Image,
-        Some("txt" | "md" | "rs" | "py" | "js" | "ts" | "json" | "toml" | "pdf" | "csv") => {
-            Icon::FileText
-        }
-        _ => Icon::Files,
     }
 }

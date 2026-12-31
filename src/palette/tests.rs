@@ -715,7 +715,8 @@ fn files_view_opens_from_search_files_command_and_closes_back_to_root() {
     assert!(rt.find("search-input").is_some());
     assert!(rt.find("files-list").is_some());
     assert!(rt.find("files-detail").is_some());
-    assert!(rt.find("files-footer-back").is_some());
+    assert!(rt.find("files-back").is_some());
+    assert!(rt.find("files-footer-back").is_none());
     assert_eq!(
         rt.state.files_empty_state(),
         Some(FilesEmptyState::NoResults)

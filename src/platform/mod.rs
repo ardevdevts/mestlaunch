@@ -41,6 +41,66 @@ pub fn file_manager_name() -> &'static str {
     }
 }
 
+/// Extracts a PNG icon for a file or folder without reading its contents.
+///
+/// Under `cfg(test)` this returns `None` unless a test installs a faked icon
+/// extractor, so headless view tests never extract real OS icons from the
+/// developer's files.
+pub fn extract_file_icon_png(path: &Path, is_dir: bool) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    {
+        if let Some(extractor) = test_file_icon_extractor() {
+            return extractor(path, is_dir);
+        }
+        return None;
+    }
+    #[cfg(not(test))]
+    {
+        extract_file_icon_png_platform(path, is_dir)
+    }
+}
+
+#[cfg(test)]
+type FileIconExtractor = dyn Fn(&Path, bool) -> Option<Vec<u8>> + Send + Sync;
+
+#[cfg(test)]
+static TEST_FILE_ICON_EXTRACTOR: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::Arc<FileIconExtractor>>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn test_file_icon_extractor() -> Option<std::sync::Arc<FileIconExtractor>> {
+    TEST_FILE_ICON_EXTRACTOR
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+}
+
+/// Installs a faked file-icon extractor for headless view tests.
+#[cfg(test)]
+#[allow(dead_code)]
+pub fn set_file_icon_extractor_for_tests(extractor: std::sync::Arc<FileIconExtractor>) {
+    if let Ok(mut guard) = TEST_FILE_ICON_EXTRACTOR
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+    {
+        *guard = Some(extractor);
+    }
+}
+
+/// Removes the faked file-icon extractor installed for tests.
+#[cfg(test)]
+#[allow(dead_code)]
+pub fn clear_file_icon_extractor_for_tests() {
+    if let Ok(mut guard) = TEST_FILE_ICON_EXTRACTOR
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+    {
+        *guard = None;
+    }
+}
+
 #[cfg(not(any(windows, target_os = "linux")))]
 mod fallback {
     use std::path::Path;
@@ -48,6 +108,11 @@ mod fallback {
     use crate::core::SystemActionKind;
 
     pub fn init_process() {}
+
+    #[allow(dead_code)]
+    pub fn extract_file_icon_png_platform(_path: &Path, _is_dir: bool) -> Option<Vec<u8>> {
+        None
+    }
 
     pub struct InstanceLock;
 

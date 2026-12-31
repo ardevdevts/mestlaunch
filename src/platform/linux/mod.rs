@@ -25,6 +25,8 @@ pub use fs::{
 };
 pub use http::http_get;
 pub use icon::extract_icon_png;
+#[cfg(not(test))]
+pub use icon::extract_file_icon_png as extract_file_icon_png_platform;
 pub use kde::cleanup_legacy_shortcuts;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};

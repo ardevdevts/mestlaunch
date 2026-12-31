@@ -225,7 +225,7 @@ fn render_body(s: &PaletteView, window_width: f32) -> El {
             .transition_motion(k.motion.control, k.motion.control);
     }
     if s.files_open {
-        return files::render_files_body(s, window_width >= ui::sp(620.0))
+        return files::render_files_body(s, window_width >= ui::sp(ui::FILES_DETAIL_MIN_WIDTH))
             .key("files-body")
             .transition(
                 Transition::offset(ui::sp(10.0), 0.0).combined(Transition::opacity()),
@@ -317,20 +317,6 @@ fn render_footer(s: &PaletteView) -> El {
             .key("actions-button");
         controls = controls.child(secondary_button);
     }
-    if s.files_open && s.action_panel.is_none() {
-        let back_button = Button::new("Back")
-            .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::Regular)
-            .icon(mono_icon(CoreIcon::ArrowLeft))
-            .trailing(widgets::kbd_symbol_chip(shortcut_symbol("Esc"), k))
-            .on_press(|s: &mut PaletteView, tx: &mut Tx| {
-                s.close_files_view(tx);
-            })
-            .build(k)
-            .key("files-footer-back");
-        controls = controls.child(back_button);
-    }
-
     let menu_button = IconButton::new(mono_icon(CoreIcon::Menu))
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Regular)

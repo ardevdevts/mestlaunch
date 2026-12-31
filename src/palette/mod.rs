@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use rune::{
@@ -97,15 +97,24 @@ impl FileRow {
     }
 }
 
-/// Detail slot for the selected Files row. PER-88 enriches this with OS metadata.
+/// Metadata shown in the right-hand detail pane for the selected Files row.
 #[derive(Clone, Debug)]
 pub(super) struct FileDetail {
     pub(super) path: PathBuf,
     pub(super) name: String,
     pub(super) kind: String,
+    pub(super) is_dir: bool,
+    pub(super) extension: Option<String>,
     pub(super) size: Option<u64>,
     pub(super) created: Option<u64>,
     pub(super) modified: Option<u64>,
+}
+
+/// Shared handoff between the background icon worker and the UI thread.
+#[derive(Default)]
+pub(super) struct FileIconState {
+    pub(super) queued: HashSet<PathBuf>,
+    pub(super) completed: Vec<(PathBuf, Option<Arc<Vec<u8>>>)>,
 }
 
 #[derive(Clone)]
@@ -178,6 +187,9 @@ pub struct PaletteView {
     pub(super) files_selected: usize,
     pub(super) files_detail: Option<FileDetail>,
     pub(super) files_icons: HashMap<PathBuf, Arc<Vec<u8>>>,
+    pub(super) files_icon_tx: Option<mpsc::Sender<(PathBuf, bool)>>,
+    pub(super) files_icon_state: Arc<Mutex<FileIconState>>,
+    pub(super) files_icon_failed: HashSet<PathBuf>,
     pub(super) files_indexing: bool,
     pub(super) files_index_revision: u64,
     pub(super) previous_foreground: Option<isize>,
@@ -221,6 +233,26 @@ impl PaletteView {
         let app_icon = decode_png_to_pixels(include_bytes!("../../assets/icon.png"))
             .unwrap_or_else(empty_pixels);
         let kit = kit_for_settings(&core.settings);
+        let files_icon_state = Arc::new(Mutex::new(FileIconState::default()));
+        let (files_icon_tx, files_icon_rx) = mpsc::channel::<(PathBuf, bool)>();
+        let icon_worker_handle = app_handle.clone();
+        let icon_worker_state = files_icon_state.clone();
+        if std::thread::Builder::new()
+            .name("mestlauch-files-icons".into())
+            .spawn(move || {
+                while let Ok((path, is_dir)) = files_icon_rx.recv() {
+                    // Never reads file contents; only OS icon themes / shell metadata.
+                    let png = crate::platform::extract_file_icon_png(&path, is_dir).map(Arc::new);
+                    if let Ok(mut state) = icon_worker_state.lock() {
+                        state.completed.push((path, png));
+                    }
+                    icon_worker_handle.wake();
+                }
+            })
+            .is_err()
+        {
+            eprintln!("mestlauch: could not start file icon worker");
+        }
         let mut view = Self {
             kit,
             font_family_input: TextEdit::new(core.settings.font_family.clone()),
@@ -259,6 +291,9 @@ impl PaletteView {
             files_selected: 0,
             files_detail: None,
             files_icons: HashMap::new(),
+            files_icon_tx: Some(files_icon_tx),
+            files_icon_state,
+            files_icon_failed: HashSet::new(),
             files_indexing: false,
             files_index_revision: 0,
             previous_foreground: None,
@@ -486,6 +521,7 @@ impl PaletteView {
             .map(|ranked| ranked.entry.clone())
             .collect();
         self.cache_entry_icons(&entries);
+        self.request_inline_file_icons();
     }
 
     fn empty_query_sections(&self, now: f64) -> Vec<Section> {
@@ -608,6 +644,9 @@ impl PaletteView {
 
     pub(super) fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        if self.drain_file_icon_results() {
+            changed = true;
+        }
         if self.step_compact_motion(now, tx) {
             changed = true;
         }

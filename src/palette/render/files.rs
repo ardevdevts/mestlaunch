@@ -3,11 +3,11 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 
 use crate::core::Icon as CoreIcon;
 use crate::platform;
-use crate::ui::{self, RADIUS_SM, ColorIcon, HEADER_HEIGHT};
+use crate::ui::{self, RADIUS_MD, ColorIcon, HEADER_HEIGHT, color_icon_for};
 
 use super::super::files::FilesEmptyState;
-use super::super::{FileRow, PaletteView, decode_png_to_pixels};
-use super::widgets::{color_icon, kbd_symbol_chip, panel_icon, shortcut_symbol};
+use super::super::{FileDetail, FileRow, PaletteView, decode_png_to_pixels};
+use super::widgets::{color_icon, entry_icon_sized, kbd_symbol_chip, panel_icon, shortcut_symbol};
 
 pub(super) fn render_files_header(s: &PaletteView) -> El {
     let k = &s.kit;
@@ -148,10 +148,14 @@ fn render_files_detail(s: &PaletteView) -> El {
                     .color(k.c.text_muted),
             );
     };
-    let size = detail
-        .size
-        .map(format_bytes)
-        .unwrap_or_else(|| "—".to_string());
+    let size = if detail.is_dir {
+        "—".to_string()
+    } else {
+        detail
+            .size
+            .map(format_bytes)
+            .unwrap_or_else(|| "—".to_string())
+    };
     let created = detail
         .created
         .map(|timestamp| platform::format_local_datetime(timestamp as f64))
@@ -175,10 +179,16 @@ fn render_files_detail(s: &PaletteView) -> El {
                 .padding(ui::sp(16.0))
                 .gap(ui::sp(6.0))
                 .child(
-                    text(detail.name.clone())
-                        .font(k.ty.body_medium)
-                        .color(k.c.text_base)
-                        .wrap(),
+                    row()
+                        .items_center()
+                        .gap(ui::sp(10.0))
+                        .child(files_detail_icon(s, detail))
+                        .child(
+                            text(detail.name.clone())
+                                .font(k.ty.body_medium)
+                                .color(k.c.text_base)
+                                .wrap(),
+                        ),
                 )
                 .child(
                     text(detail.path.display().to_string())
@@ -239,39 +249,27 @@ fn detail_info_row(label: &str, value: El, k: &Kit) -> El {
         .child(value)
 }
 
+/// Row icon: decoded OS icon bytes when cached, otherwise the `ColorIcon`
+/// glyph mapped from `Icon::Folder`/`FileText`/`Image`/`Files`.
 fn files_row_icon(s: &PaletteView, file: &FileRow) -> El {
-    if let Some(bytes) = s.files_row_icon_bytes(&file.path) {
+    entry_icon_sized(s, &file.entry, 18.0, &s.kit)
+}
+
+fn files_detail_icon(s: &PaletteView, detail: &FileDetail) -> El {
+    if let Some(bytes) = s.files_row_icon_bytes(&detail.path) {
         if let Some(pixels) = decode_png_to_pixels(&bytes) {
             return el()
-                .size(ui::sp(18.0), ui::sp(18.0))
-                .radius(ui::sp(RADIUS_SM))
+                .size(ui::sp(28.0), ui::sp(28.0))
+                .radius(ui::sp(RADIUS_MD))
                 .pixels(&pixels);
         }
     }
-    // PER-88 replaces these placeholder glyphs with lazy OS file icons.
-    let extension = file
-        .record
-        .as_ref()
-        .and_then(|record| record.extension.as_deref())
-        .or_else(|| file.path.extension().and_then(|ext| ext.to_str()));
-    let icon = if file.is_dir {
-        ColorIcon::Folder
-    } else {
-        match extension.map(str::to_ascii_lowercase).as_deref() {
-            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico") => {
-                ColorIcon::Image
-            }
-            Some("txt" | "md" | "rs" | "py" | "js" | "ts" | "json" | "toml" | "pdf" | "csv") => {
-                ColorIcon::FileText
-            }
-            _ => ColorIcon::Files,
-        }
-    };
-    color_icon(icon, 18.0)
+    let glyph = CoreIcon::file_glyph_icon(detail.is_dir, detail.extension.as_deref());
+    color_icon(color_icon_for(glyph).unwrap_or(ColorIcon::Files), 28.0)
 }
 
 fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
     let mut unit = 0;
     while value >= 1024.0 && unit + 1 < UNITS.len() {

@@ -17,8 +17,9 @@ pub const HEADER_HEIGHT: f32 = 56.0;
 pub const FOOTER_HEIGHT: f32 = 64.0;
 pub const ACTION_PANEL_BOTTOM: f32 = 52.0;
 pub const RADIUS_SM: f32 = 6.0;
-#[cfg(test)]
 pub const RADIUS_MD: f32 = 8.0;
+/// Palette window width at which the Files view shows its right-hand detail pane.
+pub const FILES_DETAIL_MIN_WIDTH: f32 = 620.0;
 #[cfg(test)]
 pub const RADIUS_LG: f32 = 12.0;
 

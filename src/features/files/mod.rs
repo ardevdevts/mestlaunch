@@ -112,18 +112,7 @@ fn file_entry(record: &FileRecord) -> Entry {
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| glob_path(&record.parent));
-    // PER-88 replaces these glyphs with lazy OS file icons.
-    let icon = if record.is_dir {
-        Icon::Folder
-    } else {
-        match record.extension.as_deref().map(str::to_ascii_lowercase).as_deref() {
-            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico") => Icon::Image,
-            Some("txt" | "md" | "rs" | "py" | "js" | "ts" | "json" | "toml" | "pdf" | "csv") => {
-                Icon::FileText
-            }
-            _ => Icon::Files,
-        }
-    };
+    let icon = Icon::file_glyph_icon(record.is_dir, record.extension.as_deref());
     Entry::new(
         format!("file:{path}"),
         record.name.clone(),
