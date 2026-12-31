@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::core::path::{glob_path, normalize_path};
+use crate::core::settings::Settings;
 use crate::core::{
     ActionCommand, ActionSpec, Command, CommandView, Entry, EntryKind, EntryPayload, Feature,
     FeatureContext, Icon,
@@ -18,6 +19,9 @@ mod tests;
 
 use index::FileIndexService;
 use model::FileRecord;
+
+/// Maximum number of inline file rows in Root Search (spec §6.3).
+pub const INLINE_ROOT_LIMIT: usize = 5;
 
 pub struct FilesFeature {
     index: Arc<FileIndexService>,
@@ -39,6 +43,17 @@ impl FilesFeature {
     pub fn index(&self) -> &Arc<FileIndexService> {
         &self.index
     }
+
+    /// Lazy start on the first non-empty Root Search query when inline results
+    /// are enabled; later crawl-setting changes schedule a fresh scan.
+    fn ensure_index_started(&self, settings: &Settings) {
+        if !self.index.started() {
+            self.index.ensure_started(settings);
+        } else if self.index.sync_config(settings) {
+            self.index
+                .start_scan_with_cache(crate::storage::files_index_path(), true);
+        }
+    }
 }
 
 impl Feature for FilesFeature {
@@ -53,17 +68,17 @@ impl Feature for FilesFeature {
 
     fn entries(&self, query: &str, ctx: &FeatureContext) -> Vec<Entry> {
         let query = query.trim();
-        if query.is_empty() || !ctx.settings.files_inline_in_root || cfg!(test) {
+        if query.is_empty() || !ctx.settings.files_inline_in_root {
             return Vec::new();
         }
-        // Tests never trigger a background scan of the developer's real home.
-        self.index.ensure_started(ctx.settings);
-        if self.index.sync_config(ctx.settings) {
-            self.index
-                .start_scan_with_cache(crate::storage::files_index_path(), true);
+        // Headless tests prime the index with isolated temp-dir scopes via
+        // `PaletteView::ensure_files_index_started_with` (or `scan_sync`), so
+        // typing a root query never scans the developer's real $HOME under test.
+        if !cfg!(test) {
+            self.ensure_index_started(ctx.settings);
         }
         let records = self.index.snapshot().records;
-        search::search_records(&records, query, ctx.settings.files_max_results.min(5))
+        search::search_records(&records, query, INLINE_ROOT_LIMIT)
             .into_iter()
             .map(|record| file_entry(&record))
             .collect()

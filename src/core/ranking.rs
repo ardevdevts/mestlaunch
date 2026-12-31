@@ -170,6 +170,12 @@ pub fn rank_entries(
                     .unwrap_or(Ordering::Equal)
             })
             .then_with(|| {
+                // File rows are query-driven and arrive ordered by the file
+                // index's in-memory search. Keep that relevance order inside
+                // the Files section instead of re-sorting by name.
+                if a.entry.kind == EntryKind::File && b.entry.kind == EntryKind::File {
+                    return Ordering::Equal;
+                }
                 a.entry
                     .name
                     .to_lowercase()
@@ -336,5 +342,59 @@ mod tests {
         let sections = group_sections(ranked);
         assert_eq!(sections[0].kind, EntryKind::Command);
         assert_eq!(sections[1].kind, EntryKind::Application);
+    }
+
+    #[test]
+    fn file_section_keeps_search_order_below_apps_and_above_web_fallback() {
+        let settings = Settings::default();
+        let file = |name: &str| {
+            Entry::new(
+                format!("file:/tmp/{name}"),
+                name,
+                EntryKind::File,
+                Icon::FileText,
+                EntryPayload::File {
+                    path: format!("/tmp/{name}").into(),
+                    is_dir: false,
+                },
+            )
+        };
+        let entries = vec![
+            Entry::new(
+                "web:search",
+                "Search the web for “report”",
+                EntryKind::QueryResult,
+                Icon::Globe,
+                EntryPayload::QueryResult {
+                    action: crate::core::ActionCommand::WebSearch("report".into()),
+                },
+            ),
+            file("zeta-report.txt"),
+            file("report.txt"),
+            file("alpha-report.txt"),
+            entry("app:reports", "Reports", EntryKind::Application),
+            entry("cmd:report", "Report Command", EntryKind::Command),
+        ];
+        let sections = group_sections(rank_entries(&entries, "report", &settings, 0.0));
+        let kinds: Vec<EntryKind> = sections.iter().map(|section| section.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                EntryKind::Command,
+                EntryKind::Application,
+                EntryKind::File,
+                EntryKind::QueryResult
+            ]
+        );
+        let file_section = sections
+            .iter()
+            .find(|section| section.kind == EntryKind::File)
+            .expect("Files section");
+        let names: Vec<&str> = file_section
+            .entries
+            .iter()
+            .map(|ranked| ranked.entry.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["zeta-report.txt", "report.txt", "alpha-report.txt"]);
     }
 }
