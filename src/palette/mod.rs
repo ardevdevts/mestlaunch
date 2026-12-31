@@ -179,6 +179,7 @@ pub struct PaletteView {
     pub(super) files_detail: Option<FileDetail>,
     pub(super) files_icons: HashMap<PathBuf, Arc<Vec<u8>>>,
     pub(super) files_indexing: bool,
+    pub(super) files_index_revision: u64,
     pub(super) previous_foreground: Option<isize>,
     pub(super) toast: Option<(String, Instant)>,
     pub(super) visible: bool,
@@ -259,6 +260,7 @@ impl PaletteView {
             files_detail: None,
             files_icons: HashMap::new(),
             files_indexing: false,
+            files_index_revision: 0,
             previous_foreground: None,
             toast: None,
             visible: !agent,
@@ -634,17 +636,19 @@ impl PaletteView {
             }
         }
         if self.files_open {
-            let indexing = self
-                .core
-                .files_index()
-                .is_some_and(|index| index.is_indexing());
-            if indexing != self.files_indexing {
-                self.files_indexing = indexing;
-                self.refresh_files_rows();
-                changed = true;
-            }
-            if indexing {
-                tx.wake_after(Duration::from_millis(200));
+            let status = self.core.files_index().map(|index| {
+                (index.is_indexing(), index.revision())
+            });
+            if let Some((indexing, revision)) = status {
+                if indexing != self.files_indexing || revision != self.files_index_revision {
+                    self.files_indexing = indexing;
+                    self.files_index_revision = revision;
+                    self.refresh_files_rows();
+                    changed = true;
+                }
+                if indexing {
+                    tx.wake_after(Duration::from_millis(200));
+                }
             }
         }
         if self.clipboard_dirty {

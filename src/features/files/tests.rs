@@ -406,9 +406,13 @@ fn feature_registers_command_and_provides_primary_open_action() {
     assert_eq!(SettingsTab::ALL.len(), 6);
 
     let actions: Vec<ActionSpec> = feature.actions(&entry, &ctx);
-    assert_eq!(actions.len(), 1);
+    assert_eq!(actions.len(), 3);
     assert!(actions[0].primary);
-    assert_eq!(actions[0].command, ActionCommand::OpenFile(file));
+    assert_eq!(actions[0].command, ActionCommand::OpenFile(file.clone()));
+    assert_eq!(actions[1].title, "Index Files");
+    assert_eq!(actions[1].command, ActionCommand::IndexFiles);
+    assert_eq!(actions[2].title, "Stop Indexing");
+    assert_eq!(actions[2].command, ActionCommand::StopIndexing);
 }
 
 #[test]

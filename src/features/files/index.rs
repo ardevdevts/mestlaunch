@@ -1,13 +1,15 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::thread::JoinHandle;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::core::path::path_key;
 use crate::core::settings::Settings;
 use crate::features::files::model::{CACHE_VERSION, FileIndex, IndexConfig};
 use crate::features::files::recent::RecentFiles;
 use crate::features::files::scan::{self, ScanResult};
+use crate::features::files::watch::{self, DEFAULT_DEBOUNCE, RECONNECT_POLL, RefreshKind};
 use crate::storage;
 
 #[derive(Clone)]
@@ -16,9 +18,23 @@ struct IndexState {
     config: Arc<RwLock<IndexConfig>>,
     recent: Arc<RwLock<RecentFiles>>,
     gate: Arc<Mutex<()>>,
+    revision: Arc<AtomicU64>,
 }
 
-/// Owns the atomic snapshot, config, recent list, and serialized scan worker.
+/// Status exposed for Settings → Files (PER-91) and diagnostics.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct IndexStatus {
+    pub started: bool,
+    pub indexing: bool,
+    pub watcher_active: bool,
+    pub records: usize,
+    pub offline_scopes: Vec<PathBuf>,
+    pub scanned_at: Option<u64>,
+}
+
+/// Owns the atomic snapshot, config, recent list, serialized scan worker, and
+/// recursive scope watchers.
 ///
 /// Readers clone the snapshot under a short read lock and never wait on a scan.
 /// Scans are cooperative and swap the snapshot only on completion; cancelling
@@ -28,11 +44,23 @@ pub struct FileIndexService {
     started: AtomicBool,
     active_cancel: Mutex<Option<Arc<AtomicBool>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    watcher: Mutex<Option<watch::Watcher>>,
+    backend: Mutex<Option<Box<dyn watch::WatchBackend>>>,
+    debounce: Duration,
+    reconnect_poll: Duration,
 }
 
 impl Default for FileIndexService {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl watch::RefreshSink for Weak<FileIndexService> {
+    fn request_refresh(&self, kind: RefreshKind) {
+        if let Some(service) = self.upgrade() {
+            service.apply_refresh(kind);
+        }
     }
 }
 
@@ -48,19 +76,74 @@ impl FileIndexService {
                 })),
                 recent: Arc::new(RwLock::new(RecentFiles::default())),
                 gate: Arc::new(Mutex::new(())),
+                revision: Arc::new(AtomicU64::new(0)),
             },
             started: AtomicBool::new(false),
             active_cancel: Mutex::new(None),
             worker: Mutex::new(None),
+            watcher: Mutex::new(None),
+            backend: Mutex::new(None),
+            debounce: DEFAULT_DEBOUNCE,
+            reconnect_poll: RECONNECT_POLL,
         }
+    }
+
+    /// Override the debounce window (used by watcher tests).
+    #[allow(dead_code)]
+    pub fn with_debounce(mut self, debounce: Duration) -> Self {
+        self.debounce = debounce;
+        self
+    }
+
+    /// Inject a faked watcher backend (used by watcher tests).
+    #[allow(dead_code)]
+    pub fn with_watch_backend(self, backend: Box<dyn watch::WatchBackend>) -> Self {
+        *self
+            .backend
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(backend);
+        self
     }
 
     pub fn started(&self) -> bool {
         self.started.load(Ordering::SeqCst)
     }
 
-    /// Status for Settings → Files (PER-91) and the watcher (PER-90).
+    /// Increments whenever a new snapshot is published, so the open Files view
+    /// can re-filter in place even if a scan finishes between poll ticks.
+    pub fn revision(&self) -> u64 {
+        self.state.revision.load(Ordering::SeqCst)
+    }
+
+    /// Status for Settings → Files (PER-91) and the watcher.
     #[allow(dead_code)]
+    pub fn status(&self) -> IndexStatus {
+        let snapshot = self.snapshot();
+        let config = self.config();
+        let mut offline = snapshot.offline_scopes;
+        for scope in &config.scopes {
+            if !crate::platform::is_indexable_location(scope)
+                && !offline
+                    .iter()
+                    .any(|existing| path_key(existing) == path_key(scope))
+            {
+                offline.push(scope.clone());
+            }
+        }
+        IndexStatus {
+            started: self.started(),
+            indexing: self.is_indexing(),
+            watcher_active: self
+                .watcher
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .is_some(),
+            records: snapshot.records.len(),
+            offline_scopes: offline,
+            scanned_at: snapshot.scanned_at,
+        }
+    }
+
     pub fn is_indexing(&self) -> bool {
         self.worker
             .lock()
@@ -92,6 +175,23 @@ impl FileIndexService {
         true
     }
 
+    /// Apply live scope/hidden/ignore changes from Settings → Files (PER-91)
+    /// and schedule a reindex without restarting. Returns true when a reindex
+    /// was scheduled; an unstarted index stays lazy.
+    pub fn apply_settings(self: &Arc<Self>, settings: &Settings) -> bool {
+        if !self.started() {
+            self.sync_config(settings);
+            return false;
+        }
+        if self.sync_config(settings) {
+            self.sync_watcher_roots();
+            self.start_scan_with_cache(storage::files_index_path(), true);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn snapshot(&self) -> FileIndex {
         self.state
             .snapshot
@@ -101,7 +201,6 @@ impl FileIndexService {
     }
 
     /// Empty-query rows in the Files view (PER-86) and tests.
-    #[allow(dead_code)]
     pub fn recent(&self) -> Vec<PathBuf> {
         self.state
             .recent
@@ -126,9 +225,9 @@ impl FileIndexService {
         }
     }
 
-    /// Lazy start: loads the warm cache and recent list, then scans in the
-    /// background. A second call is a cheap no-op.
-    pub fn ensure_started(&self, settings: &Settings) {
+    /// Lazy start: loads the warm cache and recent list, starts the recursive
+    /// scope watchers, then scans in the background. A second call is a no-op.
+    pub fn ensure_started(self: &Arc<Self>, settings: &Settings) {
         if self.started.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -149,22 +248,29 @@ impl FileIndexService {
             .recent
             .write()
             .unwrap_or_else(|error| error.into_inner()) = storage::load_files_recent();
+        self.start_watcher();
         self.start_scan_with_cache(storage::files_index_path(), false);
     }
 
     pub fn refresh(&self) {
         if self.started() {
+            self.sync_watcher_roots();
             self.start_scan_with_cache(storage::files_index_path(), true);
         }
     }
 
-    pub fn rescan(&self, settings: &Settings) {
+    /// `Index Files`: force a full scan through the single scan gate, starting
+    /// the watcher if the index had not started yet.
+    pub fn rescan(self: &Arc<Self>, settings: &Settings) {
         self.started.store(true, Ordering::SeqCst);
         self.sync_config(settings);
+        self.start_watcher();
+        self.sync_watcher_roots();
         self.start_scan_with_cache(storage::files_index_path(), true);
     }
 
-    /// Cancels any in-flight scan while keeping the last good snapshot.
+    /// `Stop Indexing`: cancels any in-flight scan and pending debounced
+    /// refresh while keeping the last good snapshot.
     pub fn cancel(&self) {
         if let Some(token) = self
             .active_cancel
@@ -173,6 +279,58 @@ impl FileIndexService {
             .as_ref()
         {
             token.store(true, Ordering::SeqCst);
+        }
+        if let Some(watcher) = self
+            .watcher
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+        {
+            watcher.cancel_pending();
+        }
+    }
+
+    /// Handles one coalesced request from the watcher supervisor.
+    fn apply_refresh(&self, _kind: RefreshKind) {
+        if self.started() {
+            self.sync_watcher_roots();
+            self.start_scan_with_cache(storage::files_index_path(), true);
+        }
+    }
+
+    fn start_watcher(self: &Arc<Self>) {
+        let mut guard = self
+            .watcher
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if guard.is_some() {
+            return;
+        }
+        let backend = self
+            .backend
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+            .unwrap_or_else(|| Box::new(watch::NotifyBackend));
+        let roots = self.config().scopes;
+        *guard = Some(watch::Watcher::start(
+            backend,
+            Arc::new(Arc::downgrade(self)),
+            roots,
+            self.debounce,
+            self.reconnect_poll,
+        ));
+    }
+
+    fn sync_watcher_roots(&self) {
+        let roots = self.config().scopes;
+        if let Some(watcher) = self
+            .watcher
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+        {
+            watcher.update_roots(roots);
         }
     }
 
@@ -204,6 +362,7 @@ impl FileIndexService {
             .snapshot
             .write()
             .unwrap_or_else(|error| error.into_inner()) = index;
+        self.state.revision.fetch_add(1, Ordering::SeqCst);
         true
     }
 
@@ -251,6 +410,7 @@ impl FileIndexService {
             .snapshot
             .write()
             .unwrap_or_else(|error| error.into_inner()) = index.clone();
+        self.state.revision.fetch_add(1, Ordering::SeqCst);
         if let Some(path) = cache_path {
             if let Err(error) = storage::write_json_atomic_at(path, &index) {
                 eprintln!("mestlauch: failed to save file index cache: {error}");
@@ -277,7 +437,6 @@ impl FileIndexService {
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(handle);
     }
-
 }
 
 fn build_index(config: &IndexConfig, result: &ScanResult) -> FileIndex {
@@ -311,6 +470,7 @@ fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
         .snapshot
         .write()
         .unwrap_or_else(|error| error.into_inner()) = index.clone();
+    state.revision.fetch_add(1, Ordering::SeqCst);
     if let Err(error) = storage::write_json_atomic_at(&cache_path, &index) {
         eprintln!("mestlauch: failed to save file index cache: {error}");
     }

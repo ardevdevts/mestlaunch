@@ -13,6 +13,7 @@ pub mod model;
 pub mod recent;
 pub mod scan;
 pub mod search;
+pub mod watch;
 
 #[cfg(test)]
 mod tests;
@@ -49,9 +50,8 @@ impl FilesFeature {
     fn ensure_index_started(&self, settings: &Settings) {
         if !self.index.started() {
             self.index.ensure_started(settings);
-        } else if self.index.sync_config(settings) {
-            self.index
-                .start_scan_with_cache(crate::storage::files_index_path(), true);
+        } else {
+            self.index.apply_settings(settings);
         }
     }
 }
@@ -94,6 +94,8 @@ impl Feature for FilesFeature {
                 .shortcut("Enter")
                 .icon(entry.icon)
                 .primary(),
+            ActionSpec::new("Index Files", ActionCommand::IndexFiles).icon(Icon::RefreshCw),
+            ActionSpec::new("Stop Indexing", ActionCommand::StopIndexing).icon(Icon::X),
         ]
     }
 

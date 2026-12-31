@@ -103,8 +103,17 @@ impl PaletteView {
             return;
         };
         index.ensure_started(settings);
-        if index.sync_config(settings) {
-            index.start_scan_with_cache(crate::storage::files_index_path(), true);
+        if index.apply_settings(settings) {
+            return;
+        }
+        // Disconnected external scopes are rescanned when the view opens.
+        if index
+            .config()
+            .scopes
+            .iter()
+            .any(|scope| !crate::platform::is_indexable_location(scope))
+        {
+            index.rescan(settings);
         }
     }
 
@@ -122,6 +131,7 @@ impl PaletteView {
             return;
         };
         self.files_indexing = index.is_indexing();
+        self.files_index_revision = index.revision();
         let snapshot = index.snapshot();
         let query = self.query.trim();
         let rows: Vec<FileRow> = if query.is_empty() {
