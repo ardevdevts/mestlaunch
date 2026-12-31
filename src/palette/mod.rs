@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rune::{
@@ -11,12 +13,15 @@ use crate::app::{now_secs, AppCore};
 use crate::core::clipboard::{ClipboardFilter, ClipboardItem};
 use crate::core::fuzzy::match_query;
 use crate::core::hotkey::HotkeyTarget;
+use crate::core::path::path_key;
 use crate::core::ranking::{RankedEntry, Section};
 use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
+use crate::features::files::model::FileRecord;
 use crate::ui::{self, HEADER_HEIGHT};
 
 mod actions;
 mod clipboard;
+mod files;
 mod hotkeys;
 mod input;
 mod lifecycle;
@@ -74,6 +79,33 @@ pub(super) enum PaletteRow {
 pub(super) enum ClipboardRow {
     Header { title: &'static str },
     Item { index: usize },
+}
+
+/// One selectable row in the Files view. `entry` is shared with `AppCore::actions_for`
+/// so the Files view and inline root rows expose the same actions.
+#[derive(Clone, Debug)]
+pub(super) struct FileRow {
+    pub(super) path: PathBuf,
+    pub(super) entry: Entry,
+    pub(super) is_dir: bool,
+    pub(super) record: Option<FileRecord>,
+}
+
+impl FileRow {
+    pub(super) fn key(&self) -> String {
+        path_key(&self.path)
+    }
+}
+
+/// Detail slot for the selected Files row. PER-88 enriches this with OS metadata.
+#[derive(Clone, Debug)]
+pub(super) struct FileDetail {
+    pub(super) path: PathBuf,
+    pub(super) name: String,
+    pub(super) kind: String,
+    pub(super) size: Option<u64>,
+    pub(super) created: Option<u64>,
+    pub(super) modified: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -141,6 +173,12 @@ pub struct PaletteView {
     pub(super) clipboard_thumbs: HashMap<String, Pixels>,
     pub(super) clipboard_preview_image: Option<(String, Pixels)>,
     pub(super) clipboard_suppress_until: Option<Instant>,
+    pub(super) files_open: bool,
+    pub(super) files_rows: Vec<FileRow>,
+    pub(super) files_selected: usize,
+    pub(super) files_detail: Option<FileDetail>,
+    pub(super) files_icons: HashMap<PathBuf, Arc<Vec<u8>>>,
+    pub(super) files_indexing: bool,
     pub(super) previous_foreground: Option<isize>,
     pub(super) toast: Option<(String, Instant)>,
     pub(super) visible: bool,
@@ -215,6 +253,12 @@ impl PaletteView {
             clipboard_thumbs: HashMap::new(),
             clipboard_preview_image: None,
             clipboard_suppress_until: None,
+            files_open: false,
+            files_rows: Vec::new(),
+            files_selected: 0,
+            files_detail: None,
+            files_icons: HashMap::new(),
+            files_indexing: false,
             previous_foreground: None,
             toast: None,
             visible: !agent,
@@ -261,6 +305,7 @@ impl PaletteView {
         self.core.settings.compact_empty_state
             && self.query.trim().is_empty()
             && !self.clipboard_open
+            && !self.files_open
             && self.action_panel.is_none()
             && self.modal.is_none()
     }
@@ -586,6 +631,20 @@ impl PaletteView {
             if at.elapsed() >= std::time::Duration::from_millis(1800) {
                 self.toast = None;
                 changed = true;
+            }
+        }
+        if self.files_open {
+            let indexing = self
+                .core
+                .files_index()
+                .is_some_and(|index| index.is_indexing());
+            if indexing != self.files_indexing {
+                self.files_indexing = indexing;
+                self.refresh_files_rows();
+                changed = true;
+            }
+            if indexing {
+                tx.wake_after(Duration::from_millis(200));
             }
         }
         if self.clipboard_dirty {

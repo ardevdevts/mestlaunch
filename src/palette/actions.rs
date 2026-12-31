@@ -347,7 +347,7 @@ impl PaletteView {
             action
         };
         self.execute_action(action.command, tx);
-        if self.clipboard_open && self.modal.is_none() {
+        if (self.clipboard_open || self.files_open) && self.modal.is_none() {
             self.action_panel = None;
             tx.focus("search-input", false);
         }

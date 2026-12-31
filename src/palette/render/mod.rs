@@ -51,6 +51,8 @@ fn on_search_change(s: &mut PaletteView, tx: &mut Tx) {
         s.clipboard_selected = 0;
         s.refresh_clipboard_items();
         tx.scroll_into_view(format!("clipboard-row-{}", s.clipboard_selected));
+    } else if s.files_open {
+        s.set_files_query(s.query.clone(), tx);
     } else {
         s.selected = 0;
         s.refresh_results();
@@ -235,6 +237,19 @@ fn render_footer(s: &PaletteView) -> El {
     let k = &s.kit;
     let (primary_label, primary_key) = if s.action_panel.is_some() {
         ("Run".to_string(), "Enter")
+    } else if s.files_open {
+        (
+            if s.files_rows
+                .get(s.files_selected)
+                .is_some_and(|row| row.is_dir)
+            {
+                "Open Folder"
+            } else {
+                "Open File"
+            }
+            .to_string(),
+            "Enter",
+        )
     } else if let Some(ranked) = s.flat_entries.get(s.selected) {
         (
             ranked.entry.kind.descriptor().open_verb.to_string(),
@@ -257,6 +272,8 @@ fn render_footer(s: &PaletteView) -> El {
         .on_press(|s: &mut PaletteView, tx: &mut Tx| {
             if s.action_panel.is_some() {
                 s.confirm_action_panel(tx);
+            } else if s.files_open {
+                s.confirm_files_selection(tx);
             } else {
                 s.confirm_selected(tx);
             }
@@ -278,6 +295,8 @@ fn render_footer(s: &PaletteView) -> El {
             .on_press(|s: &mut PaletteView, tx: &mut Tx| {
                 if s.action_panel.is_some() {
                     s.action_panel_back(tx);
+                } else if s.files_open {
+                    s.open_files_action_panel(tx);
                 } else {
                     s.open_action_panel(tx);
                 }
@@ -285,6 +304,19 @@ fn render_footer(s: &PaletteView) -> El {
             .build(k)
             .key("actions-button");
         controls = controls.child(secondary_button);
+    }
+    if s.files_open && s.action_panel.is_none() {
+        let back_button = Button::new("Back")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .icon(mono_icon(CoreIcon::ArrowLeft))
+            .trailing(widgets::kbd_symbol_chip(shortcut_symbol("Esc"), k))
+            .on_press(|s: &mut PaletteView, tx: &mut Tx| {
+                s.close_files_view(tx);
+            })
+            .build(k)
+            .key("files-footer-back");
+        controls = controls.child(back_button);
     }
 
     let menu_button = IconButton::new(mono_icon(CoreIcon::Menu))

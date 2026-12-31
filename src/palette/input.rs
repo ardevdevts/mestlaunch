@@ -108,6 +108,33 @@ pub(super) fn palette_key_capture(s: &mut PaletteView, event: &KeyEvent, tx: &mu
         }
     }
 
+    if s.files_open {
+        match &event.key {
+            Key::Escape => {
+                s.files_escape(tx);
+                return true;
+            }
+            Key::Up => {
+                s.move_files_selection(-1, tx);
+                return true;
+            }
+            Key::Down => {
+                s.move_files_selection(1, tx);
+                return true;
+            }
+            Key::Enter if is_unmodified(mods) => {
+                s.confirm_files_selection(tx);
+                return true;
+            }
+            _ => {}
+        }
+        if ctrl && !shift && ch == Some('k') {
+            s.open_files_action_panel(tx);
+            return true;
+        }
+        return false;
+    }
+
     if s.clipboard_open {
         if s.clipboard_filter_open {
             match &event.key {

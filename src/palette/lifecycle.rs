@@ -151,6 +151,7 @@ impl PaletteView {
         self.action_panel = None;
         self.modal = None;
         self.clipboard_open = false;
+        self.files_open = false;
         self.clipboard_filter_open = false;
         self.open_select = None;
         self.query.clear();
@@ -189,7 +190,7 @@ impl PaletteView {
                 Effect::OpenView(view) => match view {
                     CommandView::Settings(tab) => self.open_settings_window(tab, tx),
                     CommandView::Clipboard => self.open_clipboard_view(tx),
-                    CommandView::Files => {}
+                    CommandView::Files => self.open_files_view(tx),
                 },
                 Effect::ClosePalette => {
                     if tx.window_key() == Some("settings") {
@@ -210,6 +211,9 @@ impl PaletteView {
                 Effect::RefreshEntries => {
                     self.refresh_results();
                     self.refresh_settings_entries();
+                    if self.files_open {
+                        self.refresh_files_rows();
+                    }
                 }
                 Effect::RefreshClipboard => {
                     self.refresh_clipboard_items();
