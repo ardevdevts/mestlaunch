@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::core::command::{SettingsTab, SystemActionKind};
+use crate::core::command::SystemActionKind;
 use crate::core::icon::Icon;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,17 +36,21 @@ pub enum ActionCommand {
     ResetRanking {
         preference_key: String,
     },
-    OpenSettings(SettingsTab),
     RefreshApplications,
     ClipboardPaste(String),
     ClipboardCopy(String),
     ClipboardPastePlain(String),
     ClipboardTogglePin(String),
     ClipboardDelete(String),
-    ClipboardDeleteOlder { minutes: u32 },
+    ClipboardDeleteOlder {
+        minutes: u32,
+    },
     ClipboardClearAll,
     ClipboardSaveToFile(String),
-    ClipboardRename { id: String, name: String },
+    ClipboardRename {
+        id: String,
+        name: String,
+    },
     ClipboardOpenLink(String),
     ClipboardRevealFile(String),
     CalculatorCopy {
@@ -74,17 +78,14 @@ pub enum ActionCommand {
     },
     CalculatorShowHistory,
     CalculatorRefreshCurrencies,
-    ClosePalette,
     PopToRoot,
     Quit,
 }
 
 #[derive(Clone, Debug)]
 pub struct ActionSpec {
-    pub id: String,
     pub title: String,
     pub shortcut: Option<String>,
-    pub section: String,
     pub command: ActionCommand,
     pub children: Vec<ActionSpec>,
     pub primary: bool,
@@ -93,17 +94,10 @@ pub struct ActionSpec {
 }
 
 impl ActionSpec {
-    pub fn new(
-        id: impl Into<String>,
-        title: impl Into<String>,
-        section: impl Into<String>,
-        command: ActionCommand,
-    ) -> Self {
+    pub fn new(title: impl Into<String>, command: ActionCommand) -> Self {
         Self {
-            id: id.into(),
             title: title.into(),
             shortcut: None,
-            section: section.into(),
             command,
             children: Vec::new(),
             primary: false,

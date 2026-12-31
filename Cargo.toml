@@ -51,7 +51,6 @@ tiny-skia = { opt-level = 3 }
 usvg = { opt-level = 3 }
 harfrust = { opt-level = 3 }
 skrifa = { opt-level = 3 }
-ttf-parser = { opt-level = 3 }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

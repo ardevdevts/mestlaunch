@@ -23,54 +23,40 @@ pub struct KindDescriptor {
     pub label: &'static str,
     pub section_title: &'static str,
     pub open_verb: &'static str,
-    pub can_hide_from_search: bool,
     pub rank_priority: u8,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 5] = [
-        EntryKind::Calculator,
-        EntryKind::SystemAction,
-        EntryKind::Command,
-        EntryKind::Application,
-        EntryKind::QueryResult,
-    ];
-
     pub fn descriptor(self) -> KindDescriptor {
         match self {
             EntryKind::Application => KindDescriptor {
                 label: "Application",
                 section_title: "Applications",
                 open_verb: "Open Application",
-                can_hide_from_search: true,
                 rank_priority: 3,
             },
             EntryKind::Command => KindDescriptor {
                 label: "Command",
                 section_title: "Commands",
                 open_verb: "Run Command",
-                can_hide_from_search: true,
                 rank_priority: 2,
             },
             EntryKind::SystemAction => KindDescriptor {
                 label: "System Action",
                 section_title: "System Actions",
                 open_verb: "Run System Action",
-                can_hide_from_search: true,
                 rank_priority: 1,
             },
             EntryKind::QueryResult => KindDescriptor {
                 label: "Result",
                 section_title: "Results",
                 open_verb: "Open Result",
-                can_hide_from_search: false,
                 rank_priority: 4,
             },
             EntryKind::Calculator => KindDescriptor {
                 label: "Calculator",
                 section_title: "Calculator",
                 open_verb: "Copy Answer",
-                can_hide_from_search: false,
                 rank_priority: 0,
             },
         }
@@ -79,10 +65,18 @@ impl EntryKind {
 
 #[derive(Clone, Debug)]
 pub enum EntryPayload {
-    Application { path: PathBuf },
-    Command { command_id: String },
-    SystemAction { action: SystemActionKind },
-    QueryResult { action: ActionCommand },
+    Application {
+        path: PathBuf,
+    },
+    Command {
+        command_id: String,
+    },
+    SystemAction {
+        action: SystemActionKind,
+    },
+    QueryResult {
+        action: ActionCommand,
+    },
     Calculator {
         expression: String,
         answer: String,
@@ -149,18 +143,6 @@ impl Entry {
         self
     }
 
-    pub fn alternate_titles(mut self, titles: &[&str]) -> Self {
-        self.alternate_titles = titles.iter().map(|t| t.to_string()).collect();
-        self.rebuild_search();
-        self
-    }
-
-    pub fn owner_name(mut self, owner: impl Into<String>) -> Self {
-        self.owner_name = Some(owner.into());
-        self.rebuild_search();
-        self
-    }
-
     pub fn preference_key(mut self, key: impl Into<String>) -> Self {
         self.preference_key = key.into();
         self
@@ -173,7 +155,6 @@ impl Entry {
 
     pub fn rebuild_search(&mut self) {
         self.search = SearchProfile::build(
-            &self.name,
             &self.alternate_titles,
             self.subtitle.as_deref(),
             &self.keywords,

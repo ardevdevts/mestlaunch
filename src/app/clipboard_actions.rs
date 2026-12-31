@@ -13,9 +13,7 @@ impl AppCore {
         if primary_is_copy {
             actions.push(
                 ActionSpec::new(
-                    "clipboard.copy",
                     "Copy to Clipboard",
-                    "Actions",
                     ActionCommand::ClipboardCopy(id.clone()),
                 )
                 .shortcut("Enter")
@@ -24,9 +22,7 @@ impl AppCore {
             );
             actions.push(
                 ActionSpec::new(
-                    "clipboard.paste",
                     "Paste to Active App",
-                    "Actions",
                     ActionCommand::ClipboardPaste(id.clone()),
                 )
                 .shortcut("Ctrl+Enter")
@@ -35,9 +31,7 @@ impl AppCore {
         } else {
             actions.push(
                 ActionSpec::new(
-                    "clipboard.paste",
                     "Paste to Active App",
-                    "Actions",
                     ActionCommand::ClipboardPaste(id.clone()),
                 )
                 .shortcut("Enter")
@@ -46,9 +40,7 @@ impl AppCore {
             );
             actions.push(
                 ActionSpec::new(
-                    "clipboard.copy",
                     "Copy to Clipboard",
-                    "Actions",
                     ActionCommand::ClipboardCopy(id.clone()),
                 )
                 .shortcut("Ctrl+Enter")
@@ -58,9 +50,7 @@ impl AppCore {
         if item.kind.is_textual() {
             actions.push(
                 ActionSpec::new(
-                    "clipboard.paste-plain",
                     "Paste as Plain Text",
-                    "Actions",
                     ActionCommand::ClipboardPastePlain(id.clone()),
                 )
                 .icon(Icon::Type),
@@ -69,13 +59,8 @@ impl AppCore {
         if item.kind == ClipboardKind::Link {
             if let Some(url) = &item.text {
                 actions.push(
-                    ActionSpec::new(
-                        "clipboard.open-link",
-                        "Open Link",
-                        "Actions",
-                        ActionCommand::ClipboardOpenLink(url.clone()),
-                    )
-                    .icon(Icon::ExternalLink),
+                    ActionSpec::new("Open Link", ActionCommand::ClipboardOpenLink(url.clone()))
+                        .icon(Icon::ExternalLink),
                 );
             }
         }
@@ -83,9 +68,7 @@ impl AppCore {
             if let Some(email) = &item.text {
                 actions.push(
                     ActionSpec::new(
-                        "clipboard.compose-email",
                         "Compose Email",
-                        "Actions",
                         ActionCommand::ClipboardOpenLink(format!("mailto:{email}")),
                     )
                     .icon(Icon::Mail),
@@ -96,9 +79,7 @@ impl AppCore {
             if let Some(first) = item.files.first() {
                 actions.push(
                     ActionSpec::new(
-                        "clipboard.reveal",
                         format!("Show in {}", crate::platform::file_manager_name()),
-                        "Actions",
                         ActionCommand::ClipboardRevealFile(first.clone()),
                     )
                     .icon(Icon::FolderOpen),
@@ -107,18 +88,14 @@ impl AppCore {
         }
         actions.push(
             ActionSpec::new(
-                "clipboard.save",
                 "Save to File",
-                "Actions",
                 ActionCommand::ClipboardSaveToFile(id.clone()),
             )
             .icon(Icon::Save),
         );
         actions.push(
             ActionSpec::new(
-                "clipboard.rename",
                 "Rename Entry",
-                "Manage",
                 ActionCommand::ClipboardRename {
                     id: id.clone(),
                     name: String::new(),
@@ -129,28 +106,21 @@ impl AppCore {
         );
         actions.push(
             ActionSpec::new(
-                "clipboard.pin",
                 if item.pinned {
                     "Unpin Entry"
                 } else {
                     "Pin Entry"
                 },
-                "Manage",
                 ActionCommand::ClipboardTogglePin(id.clone()),
             )
             .shortcut("Ctrl+.")
             .icon(if item.pinned { Icon::PinOff } else { Icon::Pin }),
         );
         actions.push(
-            ActionSpec::new(
-                "clipboard.delete",
-                "Delete Entry",
-                "Manage",
-                ActionCommand::ClipboardDelete(id.clone()),
-            )
-            .shortcut("Ctrl+X")
-            .icon(Icon::Trash)
-            .dangerous(),
+            ActionSpec::new("Delete Entry", ActionCommand::ClipboardDelete(id.clone()))
+                .shortcut("Ctrl+X")
+                .icon(Icon::Trash)
+                .dangerous(),
         );
         let mut delete_children = Vec::new();
         for (label, minutes) in [
@@ -161,37 +131,22 @@ impl AppCore {
             ("Last 24 Hours", 1440),
         ] {
             delete_children.push(
-                ActionSpec::new(
-                    format!("clipboard.delete-{minutes}"),
-                    label,
-                    "Manage",
-                    ActionCommand::ClipboardDeleteOlder { minutes },
-                )
-                .icon(Icon::Trash)
-                .dangerous(),
+                ActionSpec::new(label, ActionCommand::ClipboardDeleteOlder { minutes })
+                    .icon(Icon::Trash)
+                    .dangerous(),
             );
         }
         actions.push(
-            ActionSpec::new(
-                "clipboard.delete-older",
-                "Delete Entries…",
-                "Manage",
-                ActionCommand::PopToRoot,
-            )
-            .icon(Icon::Eraser)
-            .dangerous()
-            .children(delete_children),
+            ActionSpec::new("Delete Entries…", ActionCommand::PopToRoot)
+                .icon(Icon::Eraser)
+                .dangerous()
+                .children(delete_children),
         );
         actions.push(
-            ActionSpec::new(
-                "clipboard.clear-all",
-                "Delete All Entries",
-                "Manage",
-                ActionCommand::ClipboardClearAll,
-            )
-            .shortcut("Ctrl+Shift+X")
-            .icon(Icon::Eraser)
-            .dangerous(),
+            ActionSpec::new("Delete All Entries", ActionCommand::ClipboardClearAll)
+                .shortcut("Ctrl+Shift+X")
+                .icon(Icon::Eraser)
+                .dangerous(),
         );
         actions
     }

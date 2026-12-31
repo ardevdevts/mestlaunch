@@ -149,6 +149,7 @@ pub fn color_hex(rgb: u32) -> String {
     format!("#{:06X}", rgb & 0x00FF_FFFF)
 }
 
+#[cfg(test)]
 pub fn color_rgb_label(rgb: u32) -> String {
     let r = (rgb >> 16) & 0xFF;
     let g = (rgb >> 8) & 0xFF;

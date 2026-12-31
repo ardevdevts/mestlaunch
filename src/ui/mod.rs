@@ -17,11 +17,14 @@ pub const HEADER_HEIGHT: f32 = 56.0;
 pub const FOOTER_HEIGHT: f32 = 64.0;
 pub const ACTION_PANEL_BOTTOM: f32 = 52.0;
 pub const RADIUS_SM: f32 = 6.0;
+#[cfg(test)]
 pub const RADIUS_MD: f32 = 8.0;
+#[cfg(test)]
 pub const RADIUS_LG: f32 = 12.0;
 
 pub const BORDER_WIDTH: f32 = 1.0;
 pub const WINDOW_RADIUS: f32 = 16.0;
+#[cfg(test)]
 pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
 pub const WINDOW_SHADOW_GUTTER: f32 = 40.0;
 pub const WINDOW_SHADOW_Y: f32 = 8.0;
@@ -73,7 +76,6 @@ pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
         Icon::Keyboard => ColorIcon::Keyboard,
         Icon::Info => ColorIcon::Info,
         Icon::Search => ColorIcon::Search,
-        Icon::Sparkles => ColorIcon::Sparkles,
         Icon::Monitor => ColorIcon::Monitor,
         Icon::Clipboard => ColorIcon::Clipboard,
         Icon::Rocket => ColorIcon::Rocket,
@@ -95,23 +97,18 @@ pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
         Icon::FileText => ColorIcon::FileText,
         Icon::Files => ColorIcon::Files,
         Icon::Link => ColorIcon::Link,
-        Icon::Palette => ColorIcon::Palette,
         Icon::Type => ColorIcon::Type,
         Icon::Save => ColorIcon::Save,
         Icon::ClipboardPaste => ColorIcon::ClipboardPaste,
-        Icon::ClipboardCopy => ColorIcon::ClipboardCopy,
         Icon::ClipboardList => ColorIcon::ClipboardList,
         Icon::Eraser => ColorIcon::Eraser,
         Icon::Mail => ColorIcon::Mail,
-        Icon::AlertTriangle
-        | Icon::Check
+        Icon::Check
         | Icon::X
         | Icon::RefreshCw
         | Icon::ArrowLeft
-        | Icon::File
         | Icon::Clock
         | Icon::Hash
-        | Icon::ChevronDown
         | Icon::ChevronLeft
         | Icon::ChevronRight
         | Icon::Menu
@@ -135,7 +132,6 @@ pub fn icon_tint(entry: &Entry) -> Color {
         EntryKind::Calculator => Color::srgba(0x8B9CFFFF),
     }
 }
-
 
 #[cfg(test)]
 mod tests {

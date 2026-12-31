@@ -29,7 +29,6 @@ pub enum ColorIcon {
     Play,
     Copy,
     ClipboardPaste,
-    ClipboardCopy,
     ClipboardList,
     Type,
     ExternalLink,
@@ -45,11 +44,10 @@ pub enum ColorIcon {
     Search,
     Sparkles,
     Command,
-    Palette,
 }
 
 impl ColorIcon {
-    pub const COUNT: usize = 43;
+    pub const COUNT: usize = 41;
 
     #[cfg(test)]
     pub const ALL: [ColorIcon; Self::COUNT] = [
@@ -79,7 +77,6 @@ impl ColorIcon {
         Self::Play,
         Self::Copy,
         Self::ClipboardPaste,
-        Self::ClipboardCopy,
         Self::ClipboardList,
         Self::Type,
         Self::ExternalLink,
@@ -95,9 +92,9 @@ impl ColorIcon {
         Self::Search,
         Self::Sparkles,
         Self::Command,
-        Self::Palette,
     ];
 
+    #[cfg(test)]
     pub fn svg(self) -> &'static str {
         match self {
             Self::Settings => include_str!("../../assets/icons/color/settings.svg"),
@@ -126,7 +123,6 @@ impl ColorIcon {
             Self::Play => include_str!("../../assets/icons/color/play.svg"),
             Self::Copy => include_str!("../../assets/icons/color/copy.svg"),
             Self::ClipboardPaste => include_str!("../../assets/icons/color/clipboard-paste.svg"),
-            Self::ClipboardCopy => include_str!("../../assets/icons/color/clipboard-copy.svg"),
             Self::ClipboardList => include_str!("../../assets/icons/color/clipboard-list.svg"),
             Self::Type => include_str!("../../assets/icons/color/type.svg"),
             Self::ExternalLink => include_str!("../../assets/icons/color/external-link.svg"),
@@ -142,7 +138,6 @@ impl ColorIcon {
             Self::Search => include_str!("../../assets/icons/color/search.svg"),
             Self::Sparkles => include_str!("../../assets/icons/color/sparkles.svg"),
             Self::Command => include_str!("../../assets/icons/color/command.svg"),
-            Self::Palette => include_str!("../../assets/icons/color/palette.svg"),
         }
     }
 
@@ -174,7 +169,6 @@ impl ColorIcon {
             RuneIcon::svg("color-play", include_str!("../../assets/icons/color/play.svg")),
             RuneIcon::svg("color-copy", include_str!("../../assets/icons/color/copy.svg")),
             RuneIcon::svg("color-clipboard-paste", include_str!("../../assets/icons/color/clipboard-paste.svg")),
-            RuneIcon::svg("color-clipboard-copy", include_str!("../../assets/icons/color/clipboard-copy.svg")),
             RuneIcon::svg("color-clipboard-list", include_str!("../../assets/icons/color/clipboard-list.svg")),
             RuneIcon::svg("color-type", include_str!("../../assets/icons/color/type.svg")),
             RuneIcon::svg("color-external-link", include_str!("../../assets/icons/color/external-link.svg")),
@@ -190,7 +184,6 @@ impl ColorIcon {
             RuneIcon::svg("color-search", include_str!("../../assets/icons/color/search.svg")),
             RuneIcon::svg("color-sparkles", include_str!("../../assets/icons/color/sparkles.svg")),
             RuneIcon::svg("color-command", include_str!("../../assets/icons/color/command.svg")),
-            RuneIcon::svg("color-palette", include_str!("../../assets/icons/color/palette.svg")),
         ];
         &ICONS[self as usize]
     }

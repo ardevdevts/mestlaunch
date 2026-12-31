@@ -77,10 +77,7 @@ static ROTATE_CCW: RuneIcon = stroke_icon!(
     "mestlauch-rotate-ccw",
     r#"<path d="M4 4v5h5"/><path d="M4.8 9a8 8 0 1 1 2.2 7"/>"#
 );
-static PLAY: RuneIcon = stroke_icon!(
-    "mestlauch-play",
-    r#"<path d="M7 4l12 8-12 8V4z"/>"#
-);
+static PLAY: RuneIcon = stroke_icon!("mestlauch-play", r#"<path d="M7 4l12 8-12 8V4z"/>"#);
 static EXTERNAL_LINK: RuneIcon = stroke_icon!(
     "mestlauch-external-link",
     r#"<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>"#
@@ -117,10 +114,6 @@ static LINK: RuneIcon = stroke_icon!(
     "mestlauch-link",
     r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#
 );
-static PALETTE: RuneIcon = stroke_icon!(
-    "mestlauch-palette",
-    r#"<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 1.8-1.9-.2-1 .5-1.8 1.5-1.8H17a4 4 0 0 0 4-4c0-5.5-4-10.3-9-10.3z"/><circle cx="7.5" cy="10" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="14.5" cy="7" r="1"/><circle cx="17.2" cy="10.5" r="1"/>"#
-);
 static TYPE_ICON: RuneIcon = stroke_icon!(
     "mestlauch-type",
     r#"<path d="M5 6V4h14v2M12 4v16M9 20h6"/>"#
@@ -132,10 +125,6 @@ static SAVE: RuneIcon = stroke_icon!(
 static CLIPBOARD_PASTE: RuneIcon = stroke_icon!(
     "mestlauch-clipboard-paste",
     r#"<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M12 10v6M9 13l3 3 3-3"/>"#
-);
-static CLIPBOARD_COPY: RuneIcon = stroke_icon!(
-    "mestlauch-clipboard-copy",
-    r#"<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M8 14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2"/><path d="M12 12h4M12 16h4"/>"#
 );
 static CLIPBOARD_LIST: RuneIcon = stroke_icon!(
     "mestlauch-clipboard-list",
@@ -153,10 +142,7 @@ static MAIL: RuneIcon = stroke_icon!(
     "mestlauch-mail",
     r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>"#
 );
-static MENU: RuneIcon = stroke_icon!(
-    "mestlauch-menu",
-    r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#
-);
+static MENU: RuneIcon = stroke_icon!("mestlauch-menu", r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#);
 static LIST: RuneIcon = stroke_icon!(
     "mestlauch-list",
     r#"<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>"#
@@ -188,11 +174,9 @@ pub(super) fn custom(icon: Icon) -> &'static RuneIcon {
         Icon::PinOff => &PIN_OFF,
         Icon::Files => &FILES,
         Icon::Link => &LINK,
-        Icon::Palette => &PALETTE,
         Icon::Type => &TYPE_ICON,
         Icon::Save => &SAVE,
         Icon::ClipboardPaste => &CLIPBOARD_PASTE,
-        Icon::ClipboardCopy => &CLIPBOARD_COPY,
         Icon::ClipboardList => &CLIPBOARD_LIST,
         Icon::Eraser => &ERASER,
         Icon::Hash => &HASH,
@@ -206,19 +190,15 @@ pub(super) fn custom(icon: Icon) -> &'static RuneIcon {
         | Icon::Keyboard
         | Icon::Info
         | Icon::Search
-        | Icon::Sparkles
         | Icon::Eye
         | Icon::EyeOff
         | Icon::Copy
-        | Icon::AlertTriangle
         | Icon::Check
         | Icon::X
         | Icon::FolderOpen
         | Icon::Image
         | Icon::FileText
-        | Icon::File
         | Icon::Clock
-        | Icon::ChevronDown
         | Icon::ChevronLeft
         | Icon::ChevronRight => &APP,
     }
@@ -234,19 +214,15 @@ pub(super) fn rune_glyph(icon: Icon) -> Option<&'static RuneIcon> {
         Icon::Keyboard => &glyphs::KEYBOARD,
         Icon::Info => &glyphs::INFO,
         Icon::Search => &glyphs::SEARCH,
-        Icon::Sparkles => &glyphs::SPARKLE,
         Icon::Eye => &glyphs::EYE,
         Icon::EyeOff => &glyphs::EYE_OFF,
         Icon::Copy => &glyphs::COPY,
-        Icon::AlertTriangle => &glyphs::WARNING,
         Icon::Check => &glyphs::CHECK,
         Icon::X => &glyphs::CLOSE,
         Icon::FolderOpen => &glyphs::FOLDER_OPEN,
         Icon::Image => &glyphs::FILE_IMAGE,
         Icon::FileText => &glyphs::FILE_TEXT,
-        Icon::File => &glyphs::FILE,
         Icon::Clock => &glyphs::CLOCK,
-        Icon::ChevronDown => &glyphs::CHEVRON_DOWN,
         Icon::ChevronLeft => &glyphs::CHEVRON_LEFT,
         Icon::ChevronRight => &glyphs::CHEVRON_RIGHT,
         _ => return None,

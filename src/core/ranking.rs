@@ -1,12 +1,12 @@
 use std::cmp::Ordering;
 
 use crate::core::frecency::Usage;
-use crate::core::fuzzy::{alias_match, match_query, normalize, MatchTier};
+use crate::core::fuzzy::{MatchTier, alias_match, match_query, normalize};
 use crate::core::settings::Settings;
 use crate::core::{Entry, EntryKind};
 
+#[cfg(test)]
 pub const CELL_ALIAS_EXACT: i64 = 10_000;
-pub const CELL_ALIAS_PREFIX: i64 = 6_000;
 pub const CELL_RECENT_TERM: i64 = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,14 +23,11 @@ pub struct SearchAlias {
 
 #[derive(Clone, Debug, Default)]
 pub struct SearchProfile {
-    pub name: String,
     pub aliases: Vec<SearchAlias>,
-    pub subtitle: String,
 }
 
 impl SearchProfile {
     pub fn build(
-        name: &str,
         alternate_titles: &[String],
         subtitle: Option<&str>,
         keywords: &[String],
@@ -73,11 +70,7 @@ impl SearchProfile {
                 });
             }
         }
-        Self {
-            name: normalize(name),
-            aliases,
-            subtitle: normalize(subtitle.or(owner_name).unwrap_or("")),
-        }
+        Self { aliases }
     }
 }
 
@@ -126,7 +119,10 @@ pub fn rank_entries(
             continue;
         }
         let usage = settings.frecency.usage(&entry.preference_key, now);
-        let favorite = settings.favorites.iter().any(|key| key == &entry.preference_key);
+        let favorite = settings
+            .favorites
+            .iter()
+            .any(|key| key == &entry.preference_key);
 
         if query.is_empty() {
             ranked.push(RankedEntry {
@@ -260,7 +256,15 @@ mod tests {
     use crate::core::{Entry, EntryKind, EntryPayload, Icon};
 
     fn entry(id: &str, name: &str, kind: EntryKind) -> Entry {
-        Entry::new(id, name, kind, Icon::App, EntryPayload::Command { command_id: id.into() })
+        Entry::new(
+            id,
+            name,
+            kind,
+            Icon::App,
+            EntryPayload::Command {
+                command_id: id.into(),
+            },
+        )
     }
 
     #[test]
@@ -280,7 +284,11 @@ mod tests {
     fn disabled_entries_are_hidden() {
         let mut settings = Settings::default();
         settings.disabled_entries.insert("app:code".into());
-        let entries = vec![entry("app:code", "Visual Studio Code", EntryKind::Application)];
+        let entries = vec![entry(
+            "app:code",
+            "Visual Studio Code",
+            EntryKind::Application,
+        )];
         assert!(rank_entries(&entries, "code", &settings, 0.0).is_empty());
     }
 

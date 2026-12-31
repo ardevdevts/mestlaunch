@@ -17,14 +17,6 @@ impl ApplicationsFeature {
     pub fn new() -> Self {
         Self { apps: scan_apps() }
     }
-
-    pub fn refresh(&mut self) {
-        self.apps = scan_apps();
-    }
-
-    pub fn apps(&self) -> &[Entry] {
-        &self.apps
-    }
 }
 
 impl Default for ApplicationsFeature {
@@ -34,10 +26,6 @@ impl Default for ApplicationsFeature {
 }
 
 impl Feature for ApplicationsFeature {
-    fn id(&self) -> &'static str {
-        "applications"
-    }
-
     fn entries(&self, _query: &str, _ctx: &FeatureContext) -> Vec<Entry> {
         self.apps.clone()
     }
@@ -52,27 +40,15 @@ impl Feature for ApplicationsFeature {
         };
         let reveal_label = format!("Show in {}", crate::platform::file_manager_name());
         vec![
+            ActionSpec::new("Open", ActionCommand::OpenApplication(path.clone()))
+                .shortcut("Enter")
+                .icon(Icon::Play)
+                .primary(),
+            ActionSpec::new(reveal_label, ActionCommand::RevealPath(path.clone()))
+                .shortcut("Ctrl+Shift+O")
+                .icon(Icon::FolderOpen),
             ActionSpec::new(
-                "app.open",
-                "Open",
-                "Actions",
-                ActionCommand::OpenApplication(path.clone()),
-            )
-            .shortcut("Enter")
-            .icon(Icon::Play)
-            .primary(),
-            ActionSpec::new(
-                "app.reveal",
-                reveal_label,
-                "Actions",
-                ActionCommand::RevealPath(path.clone()),
-            )
-            .shortcut("Ctrl+Shift+O")
-            .icon(Icon::FolderOpen),
-            ActionSpec::new(
-                "app.copy-path",
                 "Copy Path",
-                "Actions",
                 ActionCommand::CopyText(path.to_string_lossy().to_string()),
             )
             .icon(Icon::Copy),

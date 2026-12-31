@@ -1,7 +1,6 @@
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{self, Atom, ConnectionExt as _, Window};
 use x11rb::rust_connection::RustConnection;
-use x11rb::wrapper::ConnectionExt as _;
 
 pub(crate) fn connect() -> Result<RustConnection, String> {
     RustConnection::connect(None)
@@ -107,4 +106,3 @@ pub(crate) fn send_client_message(
     .map_err(|error| error.to_string())?;
     conn.flush().map_err(|error| error.to_string())
 }
-

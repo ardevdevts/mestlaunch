@@ -6,10 +6,6 @@ use crate::features::calculator;
 pub struct WebSearchFeature;
 
 impl Feature for WebSearchFeature {
-    fn id(&self) -> &'static str {
-        "web-search"
-    }
-
     fn entries(&self, query: &str, ctx: &FeatureContext) -> Vec<Entry> {
         let query = query.trim();
         if query.is_empty() {
@@ -53,7 +49,7 @@ impl Feature for WebSearchFeature {
             return Vec::new();
         };
         vec![
-            ActionSpec::new("web.run", entry.kind.descriptor().open_verb, "Actions", action.clone())
+            ActionSpec::new(entry.kind.descriptor().open_verb, action.clone())
                 .shortcut("Enter")
                 .icon(Icon::ExternalLink)
                 .primary(),
@@ -103,8 +99,14 @@ mod tests {
 
     #[test]
     fn detects_urls() {
-        assert_eq!(detect_url("https://example.com"), Some("https://example.com".into()));
-        assert_eq!(detect_url("example.com"), Some("https://example.com".into()));
+        assert_eq!(
+            detect_url("https://example.com"),
+            Some("https://example.com".into())
+        );
+        assert_eq!(
+            detect_url("example.com"),
+            Some("https://example.com".into())
+        );
         assert_eq!(detect_url("code"), None);
         assert_eq!(detect_url("2.5"), None);
         assert_eq!(detect_url("hello world.com"), None);
@@ -112,6 +114,9 @@ mod tests {
 
     #[test]
     fn encodes_search_queries() {
-        assert_eq!(search_url("rust rune"), "https://www.google.com/search?q=rust+rune");
+        assert_eq!(
+            search_url("rust rune"),
+            "https://www.google.com/search?q=rust+rune"
+        );
     }
 }

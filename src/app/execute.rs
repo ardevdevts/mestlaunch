@@ -1,4 +1,4 @@
-use crate::core::{ActionCommand, CommandView, Entry, EntryPayload};
+use crate::core::{ActionCommand, Entry, EntryPayload};
 use crate::features::web_search;
 use crate::platform;
 
@@ -14,12 +14,10 @@ impl AppCore {
                 };
                 self.record_open(&entry, query, now);
                 match entry.payload.clone() {
-                    EntryPayload::Application { path } => {
-                        match platform::open_path(&path) {
-                            Ok(()) => vec![Effect::ClosePalette],
-                            Err(error) => vec![Effect::Toast(error)],
-                        }
-                    }
+                    EntryPayload::Application { path } => match platform::open_path(&path) {
+                        Ok(()) => vec![Effect::ClosePalette],
+                        Err(error) => vec![Effect::Toast(error)],
+                    },
                     EntryPayload::Command { command_id } => {
                         self.run_command(&command_id, query, now)
                     }
@@ -117,9 +115,6 @@ impl AppCore {
                 self.settings.frecency.reset(preference_key);
                 self.save();
                 vec![Effect::Toast("Ranking reset".to_string())]
-            }
-            ActionCommand::OpenSettings(tab) => {
-                vec![Effect::OpenView(CommandView::Settings(*tab))]
             }
             ActionCommand::RefreshApplications => {
                 for feature in &mut self.features {
@@ -271,9 +266,9 @@ impl AppCore {
             ActionCommand::ClipboardRevealFile(path) => {
                 match platform::reveal_path(std::path::Path::new(path)) {
                     Ok(()) => vec![Effect::Toast(format!(
-                    "Opened in {}",
-                    platform::file_manager_name()
-                ))],
+                        "Opened in {}",
+                        platform::file_manager_name()
+                    ))],
                     Err(error) => vec![Effect::Toast(error)],
                 }
             }
@@ -331,7 +326,6 @@ impl AppCore {
                     vec![Effect::Toast("Refreshing currency rates…".to_string())]
                 }
             }
-            ActionCommand::ClosePalette => vec![Effect::ClosePalette],
             ActionCommand::PopToRoot => Vec::new(),
             ActionCommand::Quit => vec![Effect::Quit],
         }

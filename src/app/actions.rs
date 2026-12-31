@@ -55,7 +55,7 @@ impl AppCore {
                 }
                 _ => false,
             };
-            let mut primary = ActionSpec::new("entry.primary", title, "Actions", command)
+            let mut primary = ActionSpec::new(title, command)
                 .shortcut("Enter")
                 .icon(entry.icon)
                 .primary();
@@ -77,9 +77,7 @@ impl AppCore {
             let title = entry.name.clone();
             let mut configure_children = vec![
                 ActionSpec::new(
-                    "configure.hotkey",
                     "Set Hotkey",
-                    "Configure",
                     ActionCommand::SetHotkey {
                         preference_key: key.clone(),
                         title: title.clone(),
@@ -87,9 +85,7 @@ impl AppCore {
                 )
                 .icon(Icon::Keyboard),
                 ActionSpec::new(
-                    "configure.alias",
                     "Set Alias",
-                    "Configure",
                     ActionCommand::SetAlias {
                         preference_key: key.clone(),
                         title: title.clone(),
@@ -100,9 +96,7 @@ impl AppCore {
             if self.settings.entry_hotkeys.contains_key(&key) {
                 configure_children.push(
                     ActionSpec::new(
-                        "configure.clear-hotkey",
                         "Delete Hotkey",
-                        "Configure",
                         ActionCommand::ClearHotkey {
                             preference_key: key.clone(),
                         },
@@ -114,9 +108,7 @@ impl AppCore {
             if self.settings.aliases.contains_key(&key) {
                 configure_children.push(
                     ActionSpec::new(
-                        "configure.clear-alias",
                         "Delete Alias",
-                        "Configure",
                         ActionCommand::ClearAlias {
                             preference_key: key.clone(),
                         },
@@ -126,14 +118,9 @@ impl AppCore {
                 );
             }
             actions.push(
-                ActionSpec::new(
-                    "configure",
-                    "Configure Command",
-                    "Configure",
-                    ActionCommand::PopToRoot,
-                )
-                .icon(Icon::Sliders)
-                .children(configure_children),
+                ActionSpec::new("Configure Command", ActionCommand::PopToRoot)
+                    .icon(Icon::Sliders)
+                    .children(configure_children),
             );
 
             let favorite_title = if self.settings.is_favorite(&key) {
@@ -148,9 +135,7 @@ impl AppCore {
             };
             actions.push(
                 ActionSpec::new(
-                    "manage.favorite",
                     favorite_title,
-                    "Manage",
                     ActionCommand::ToggleFavorite {
                         preference_key: key.clone(),
                     },
@@ -160,9 +145,7 @@ impl AppCore {
             );
             let disabled = self.settings.disabled_entries.contains(&key);
             let disable_action = ActionSpec::new(
-                "manage.disable",
                 if disabled { "Enable" } else { "Disable" },
-                "Manage",
                 ActionCommand::ToggleDisabled {
                     preference_key: key.clone(),
                 },
@@ -175,9 +158,7 @@ impl AppCore {
             });
             actions.push(
                 ActionSpec::new(
-                    "manage.reset",
                     "Reset Ranking",
-                    "Manage",
                     ActionCommand::ResetRanking {
                         preference_key: key.clone(),
                     },

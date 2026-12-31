@@ -108,8 +108,12 @@ impl SettingsTab {
         match self {
             SettingsTab::General => "Launcher, appearance, calculator, and search visibility",
             SettingsTab::Clipboard => "History, retention, and privacy",
-            SettingsTab::Shortcuts => "Aliases, hotkeys, and favorites for commands and system actions",
-            SettingsTab::Applications => "Visibility, favorites, aliases, and hotkeys for installed apps",
+            SettingsTab::Shortcuts => {
+                "Aliases, hotkeys, and favorites for commands and system actions"
+            }
+            SettingsTab::Applications => {
+                "Visibility, favorites, aliases, and hotkeys for installed apps"
+            }
             SettingsTab::About => "Version and application information",
         }
     }
@@ -164,11 +168,6 @@ impl Command {
 
     pub fn keywords(mut self, keywords: &[&str]) -> Self {
         self.keywords = keywords.iter().map(|k| k.to_string()).collect();
-        self
-    }
-
-    pub fn default_hotkey(mut self, hotkey: &str) -> Self {
-        self.default_hotkey = Hotkey::parse(hotkey);
         self
     }
 

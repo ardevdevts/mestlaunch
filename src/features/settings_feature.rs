@@ -5,10 +5,6 @@ use crate::core::{
 pub struct SettingsFeature;
 
 impl Feature for SettingsFeature {
-    fn id(&self) -> &'static str {
-        "settings"
-    }
-
     fn commands(&self) -> Vec<Command> {
         vec![
             Command::new("settings", "Settings", Icon::Settings)
@@ -38,17 +34,11 @@ impl Feature for SettingsFeature {
         ]
     }
 
-    fn view(&self, command_id: &str) -> Option<CommandView> {
-        match command_id {
-            "settings" => Some(CommandView::Settings(SettingsTab::General)),
-            "applications" => Some(CommandView::Settings(SettingsTab::Applications)),
-            "clipboard-settings" => Some(CommandView::Settings(SettingsTab::Clipboard)),
-            "about" => Some(CommandView::Settings(SettingsTab::About)),
-            _ => None,
-        }
-    }
-
-    fn actions(&self, _entry: &crate::core::Entry, _ctx: &FeatureContext) -> Vec<crate::core::ActionSpec> {
+    fn actions(
+        &self,
+        _entry: &crate::core::Entry,
+        _ctx: &FeatureContext,
+    ) -> Vec<crate::core::ActionSpec> {
         Vec::new()
     }
 }
