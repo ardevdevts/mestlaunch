@@ -456,3 +456,29 @@ fn settings_window_exposes_blur_and_opacity_controls() {
     })
     .unwrap();
 }
+
+#[test]
+fn window_shadow_gutter_insets_the_visible_panels() {
+    let (_guard, mut rt) = test_runtime();
+    let gutter = crate::ui::sp(crate::ui::window_shadow_gutter());
+    let (frame, _) = rt.presented("palette-frame").expect("palette frame");
+    let (root, _) = rt.presented("palette-root").expect("palette root");
+    assert!((root[0] - frame[0] - gutter).abs() < 0.5);
+    assert!((root[1] - frame[1] - gutter).abs() < 0.5);
+    assert!(root[2] > 0.0 && root[3] > 0.0);
+    assert!((frame[2] - root[2] - gutter * 2.0).abs() < 0.5);
+    assert!((frame[3] - root[3] - gutter * 2.0).abs() < 0.5);
+
+    open_settings_window(&mut rt);
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        let (frame, _) = settings_rt
+            .presented("settings-frame")
+            .expect("settings frame");
+        let (root, _) = settings_rt.presented("settings-root").expect("settings root");
+        assert!((root[0] - frame[0] - gutter).abs() < 0.5);
+        assert!((root[1] - frame[1] - gutter).abs() < 0.5);
+        assert!(root[2] > 0.0 && root[3] > 0.0);
+    })
+    .unwrap();
+}

@@ -61,10 +61,19 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     if let Some((message, _)) = s.toast.clone() {
         super::push_toast(&mut layer, message, k);
     }
-    rune_kit::root(
-        super::with_backdrop_material(root, s.core.settings.window_blur_sigma),
-        layer,
-    )
+    let panel = super::with_window_shadow(super::with_backdrop_material(
+        root,
+        s.core.settings.window_blur_sigma,
+    ));
+    let gutter = ui::sp(ui::window_shadow_gutter());
+    let frame = col()
+        .key("settings-frame")
+        .w_full()
+        .h_full()
+        .px(gutter)
+        .py(gutter)
+        .child(panel);
+    rune_kit::root(frame, layer)
 }
 
 fn render_settings_sidebar(s: &PaletteView) -> El {

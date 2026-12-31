@@ -23,6 +23,9 @@ pub const RADIUS_LG: f32 = 12.0;
 pub const BORDER_WIDTH: f32 = 1.0;
 pub const WINDOW_RADIUS: f32 = 16.0;
 pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
+pub const WINDOW_SHADOW_GUTTER: f32 = 40.0;
+pub const WINDOW_SHADOW_Y: f32 = 8.0;
+pub const WINDOW_SHADOW_BLUR: f32 = 28.0;
 
 pub fn set_ui_scale(scale: f32) {
     UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
@@ -34,6 +37,21 @@ pub fn ui_scale() -> f32 {
 
 pub fn sp(value: f32) -> f32 {
     value * ui_scale()
+}
+
+/// Transparent margin reserved around the visible window surface for the client-side shadow.
+pub fn window_shadow_gutter() -> f32 {
+    if cfg!(target_os = "linux") {
+        WINDOW_SHADOW_GUTTER
+    } else {
+        0.0
+    }
+}
+
+/// Converts a visible window panel size into the outer window size, including any shadow gutter.
+pub fn window_outer_size(width: f32, height: f32) -> (f32, f32) {
+    let gutter = sp(window_shadow_gutter());
+    (width + gutter * 2.0, height + gutter * 2.0)
 }
 
 pub fn mono_icon(icon: Icon) -> &'static RuneIcon {

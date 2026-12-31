@@ -137,6 +137,7 @@ impl PaletteView {
         } else {
             self.core.settings.window_height
         });
+        let (palette_width, palette_height) = ui::window_outer_size(palette_width, palette_height);
         let backdrop = window_backdrop_for_settings(&self.core.settings);
         let window_opacity = self.core.settings.window_opacity;
         let current_is_settings = tx.window_key() == Some("settings");
@@ -222,19 +223,22 @@ impl PaletteView {
         }
         let backdrop = window_backdrop_for_settings(&self.core.settings);
         let window_opacity = self.core.settings.window_opacity;
+        let settings_size = ui::window_outer_size(ui::sp(900.0), ui::sp(680.0));
+        let min_size = ui::window_outer_size(ui::sp(720.0), ui::sp(520.0));
         let spec = SharedWindowSpec::new(
             "settings",
             "Mestlauch Settings",
-            (ui::sp(900.0), ui::sp(680.0)),
+            settings_size,
             super::render::settings_view,
         )
-        .min_size((ui::sp(720.0), ui::sp(520.0)))
+        .min_size(min_size)
         .options(
             WindowOptions::default()
                 .borderless(true)
                 .resizable(true)
                 .transparent(true)
-                .min_size((ui::sp(720.0), ui::sp(520.0))),
+                .min_size(min_size)
+                .windows(|options| options.undecorated_shadow(true)),
         )
         .window_backdrop(backdrop)
         .color_scheme(rune::ColorScheme::Dark)

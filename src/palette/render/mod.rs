@@ -1,4 +1,4 @@
-use rune::{Cx, El, Transition, Tx, col, row};
+use rune::{Color, Cx, El, Transition, Tx, col, row};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput, Toast,
     ToastRegion,
@@ -21,6 +21,18 @@ mod widgets;
 pub use settings::settings_view;
 
 use widgets::{keybind, shortcut_symbol};
+
+pub(super) fn with_window_shadow(el: El) -> El {
+    if ui::window_shadow_gutter() > 0.0 {
+        el.shadow(
+            ui::sp(ui::WINDOW_SHADOW_Y),
+            ui::sp(ui::WINDOW_SHADOW_BLUR),
+            Color::srgba(0x00000099),
+        )
+    } else {
+        el
+    }
+}
 
 pub(super) fn with_backdrop_material(el: El, sigma: f32) -> El {
     if sigma > 0.0 && !cfg!(windows) {
@@ -101,7 +113,16 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     if let Some((message, _)) = toast {
         push_toast(&mut layer, message, k);
     }
-    rune_kit::root(with_backdrop_material(root, blur_sigma), layer)
+    let panel = with_window_shadow(with_backdrop_material(root, blur_sigma));
+    let gutter = ui::sp(ui::window_shadow_gutter());
+    let frame = col()
+        .key("palette-frame")
+        .w_full()
+        .h_full()
+        .px(gutter)
+        .py(gutter)
+        .child(panel);
+    rune_kit::root(frame, layer)
 }
 
 fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
@@ -224,7 +245,7 @@ fn render_footer(s: &PaletteView) -> El {
     }
 
     let menu_button = IconButton::new(mono_icon(CoreIcon::Menu))
-        .variant(IconButtonVariant::Outline)
+        .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
         .side(ui::sp(32.0))
         .label("Settings")
@@ -234,6 +255,36 @@ fn render_footer(s: &PaletteView) -> El {
         .build(k)
         .key("menu-button");
 
+    let island_height = ui::sp(40.0);
+    let menu_island = k.elevate(
+        row()
+            .key("menu-island")
+            .h(island_height)
+            .items_center()
+            .justify_center()
+            .px(ui::sp(4.0))
+            .radius(k.radius.lg)
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_base)
+            .clip_rounded(k.radius.lg)
+            .child(menu_button),
+        &k.elevation.floating,
+    );
+    let actions_island = k.elevate(
+        row()
+            .key("actions-island")
+            .h(island_height)
+            .items_center()
+            .px(ui::sp(4.0))
+            .gap(ui::sp(4.0))
+            .radius(k.radius.lg)
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_base)
+            .clip_rounded(k.radius.lg)
+            .child(controls),
+        &k.elevation.floating,
+    );
+
     row()
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .h(ui::sp(FOOTER_HEIGHT))
@@ -241,13 +292,12 @@ fn render_footer(s: &PaletteView) -> El {
         .justify_between()
         .px(ui::sp(16.0))
         .pb(ui::sp(12.0))
-        .fill(k.c.page.alpha(s.surface_opacity()))
         .transition(
             Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
         )
         .transition_motion(k.motion.control, k.motion.control)
-        .child(menu_button)
-        .child(controls)
+        .child(menu_island)
+        .child(actions_island)
 }
 
 pub(super) fn push_toast(layer: &mut Vec<El>, message: String, k: &Kit) {
@@ -260,7 +310,7 @@ pub(super) fn push_toast(layer: &mut Vec<El>, message: String, k: &Kit) {
                 None,
                 None,
                 Some(ui::sp(16.0)),
-                Some(ui::sp(FOOTER_HEIGHT + 8.0)),
+                Some(ui::sp(FOOTER_HEIGHT + 8.0 + ui::window_shadow_gutter())),
             )
             .toast(toast)
             .build(k),

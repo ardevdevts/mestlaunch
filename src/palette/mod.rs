@@ -233,6 +233,7 @@ impl PaletteView {
         } else {
             self.core.settings.window_height
         });
+        let (width, height) = ui::window_outer_size(width, height);
         tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
         tx.resize_window_instant((width, height));
     }
@@ -671,9 +672,11 @@ pub fn open_palette() {
     } else {
         expanded_height
     };
+    let (outer_width, outer_height) = ui::window_outer_size(width, height);
+    let (_, expanded_outer_height) = ui::window_outer_size(width, expanded_height);
     let spec = rune::AppSpec {
         poll: Some(PaletteView::poll),
-        ..rune::AppSpec::without_init("Mestlauch", (width, height), palette_view)
+        ..rune::AppSpec::without_init("Mestlauch", (outer_width, outer_height), palette_view)
     };
     let app = rune::App::new(spec);
     let handle = app.handle();
@@ -684,7 +687,7 @@ pub fn open_palette() {
         .transparent(true)
         .resizable(false)
         .min_size((0.0, 0.0))
-        .windows(|options| options.tool_window(true))
+        .windows(|options| options.tool_window(true).undecorated_shadow(true))
         .linux(|options| options.skip_taskbar(true));
     let app = app
         .init(move || state)
@@ -718,9 +721,9 @@ pub fn open_palette() {
             crate::platform::move_launcher_to_current_desktop_on_ready(window_handle);
             crate::platform::pin_launcher_top_left(
                 window_handle,
-                width,
-                height,
-                expanded_height,
+                outer_width,
+                outer_height,
+                expanded_outer_height,
                 saved_window_origin(&crate::storage::load_settings()),
             );
         }
