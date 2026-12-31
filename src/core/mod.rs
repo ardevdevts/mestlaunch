@@ -8,6 +8,7 @@ pub mod frecency;
 pub mod fuzzy;
 pub mod hotkey;
 pub mod icon;
+pub mod path;
 pub mod ranking;
 pub mod settings;
 

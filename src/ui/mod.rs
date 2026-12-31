@@ -128,6 +128,7 @@ pub fn icon_tint(entry: &Entry) -> Color {
         EntryKind::Application => Color::srgba(0xE6E9F0FF),
         EntryKind::Command => Color::srgba(0xFFB454FF),
         EntryKind::SystemAction => Color::srgba(0x9CA3AFFF),
+        EntryKind::File => Color::srgba(0x9CE6B0FF),
         EntryKind::QueryResult => Color::srgba(0x7FB2FFFF),
         EntryKind::Calculator => Color::srgba(0x8B9CFFFF),
     }

@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use crate::core::command::SystemActionKind;
 use crate::core::icon::Icon;
 
+/// File action variants beyond `OpenFile` are produced by PER-89.
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActionCommand {
     OpenEntry(String),
@@ -78,6 +80,21 @@ pub enum ActionCommand {
     },
     CalculatorShowHistory,
     CalculatorRefreshCurrencies,
+    OpenFile(PathBuf),
+    CopyFile(PathBuf),
+    OpenInTerminal(PathBuf),
+    RunAsAdmin(PathBuf),
+    RenameFile {
+        path: PathBuf,
+        new_name: String,
+    },
+    RecyclePath(PathBuf),
+    DuplicateFile(PathBuf),
+    PreviewFile(PathBuf),
+    ExcludeFromIndex(PathBuf),
+    IndexFiles,
+    StopIndexing,
+    ResetFileSearch,
     PopToRoot,
     Quit,
 }

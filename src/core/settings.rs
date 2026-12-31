@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::core::frecency::FrecencyStore;
+use crate::core::path::{normalize_path, path_key};
 use crate::core::hotkey::{Hotkey, HotkeyBinding, HotkeyTarget};
 use crate::core::{Entry, EntryKind};
 
@@ -109,6 +111,16 @@ pub struct Settings {
     pub cleared_hotkeys: HashSet<String>,
     #[serde(default)]
     pub calculator_decimal_separator: DecimalSeparator,
+    #[serde(default = "default_files_scopes")]
+    pub files_scopes: Vec<PathBuf>,
+    #[serde(default)]
+    pub files_ignore_patterns: Vec<String>,
+    #[serde(default)]
+    pub files_include_hidden: bool,
+    #[serde(default = "default_true")]
+    pub files_inline_in_root: bool,
+    #[serde(default = "default_files_max_results")]
+    pub files_max_results: usize,
 }
 
 fn default_launcher_hotkey() -> Hotkey {
@@ -161,6 +173,36 @@ fn default_clipboard_max_items() -> usize {
     200
 }
 
+pub fn default_files_scopes() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+
+    home.filter(|value| !value.is_empty())
+        .map(|value| vec![normalize_path(&PathBuf::from(value))])
+        .unwrap_or_default()
+}
+
+fn default_files_max_results() -> usize {
+    50
+}
+
+fn normalize_files_scopes(scopes: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for scope in scopes {
+        let normalized = normalize_path(scope);
+        if normalized.as_os_str().is_empty() {
+            continue;
+        }
+        if seen.insert(path_key(&normalized)) {
+            out.push(normalized);
+        }
+    }
+    out
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -191,6 +233,11 @@ impl Default for Settings {
             clipboard_primary_action: ClipboardPrimaryAction::default(),
             cleared_hotkeys: HashSet::new(),
             calculator_decimal_separator: DecimalSeparator::default(),
+            files_scopes: default_files_scopes(),
+            files_ignore_patterns: Vec::new(),
+            files_include_hidden: false,
+            files_inline_in_root: default_true(),
+            files_max_results: default_files_max_results(),
         }
     }
 }
@@ -229,6 +276,22 @@ impl Settings {
             .map(|app| app.trim().to_string())
             .filter(|app| !app.is_empty())
             .collect();
+        self.files_scopes = normalize_files_scopes(&self.files_scopes);
+        self.files_ignore_patterns = self
+            .files_ignore_patterns
+            .iter()
+            .map(|pattern| pattern.trim().to_string())
+            .filter(|pattern| !pattern.is_empty())
+            .collect();
+        self.files_max_results = self.files_max_results.clamp(10, 200);
+    }
+
+    pub fn reset_files_settings(&mut self) {
+        self.files_scopes = default_files_scopes();
+        self.files_ignore_patterns.clear();
+        self.files_include_hidden = false;
+        self.files_inline_in_root = default_true();
+        self.files_max_results = default_files_max_results();
     }
 
     pub fn is_app_ignored(&self, app: &str) -> bool {

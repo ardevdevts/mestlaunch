@@ -22,6 +22,8 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         SettingsTab::Clipboard => super::settings_clipboard::render_settings_clipboard(s, &mut layer),
         SettingsTab::Shortcuts => super::settings_lists::render_settings_shortcuts(s),
         SettingsTab::Applications => super::settings_lists::render_settings_applications(s),
+        // PER-91 replaces this placeholder with the Files settings page.
+        SettingsTab::Files => col().key("settings-files").grow(1.0).min_h(0.0),
         SettingsTab::About => render_settings_about(s),
     }
     .transition(
@@ -437,6 +439,7 @@ fn render_kind_switch(
         EntryKind::Application => "application",
         EntryKind::Command => "command",
         EntryKind::SystemAction => "system-action",
+        EntryKind::File => "file",
         EntryKind::QueryResult => "query-result",
         EntryKind::Calculator => "calculator",
     };
@@ -444,6 +447,7 @@ fn render_kind_switch(
         EntryKind::Application => CoreIcon::App,
         EntryKind::Command => CoreIcon::Command,
         EntryKind::SystemAction => CoreIcon::Monitor,
+        EntryKind::File => CoreIcon::Files,
         EntryKind::QueryResult => CoreIcon::Search,
         EntryKind::Calculator => CoreIcon::Calculator,
     };

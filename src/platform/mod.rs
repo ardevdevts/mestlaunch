@@ -1,3 +1,23 @@
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeKind {
+    Local,
+    Removable,
+    Network,
+    Optical,
+    Virtual,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FileMeta {
+    pub is_dir: bool,
+    pub size_bytes: Option<u64>,
+    pub created: Option<u64>,
+    pub modified: Option<u64>,
+}
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -7,6 +27,11 @@ pub use windows::*;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+
+/// Whether a scope root lives on a local fixed or removable volume.
+pub fn is_indexable_location(path: &Path) -> bool {
+    matches!(classify_mount(path), VolumeKind::Local | VolumeKind::Removable) && path.is_dir()
+}
 
 pub fn file_manager_name() -> &'static str {
     if cfg!(windows) {
@@ -111,6 +136,26 @@ mod fallback {
 
     pub fn locale_number_format() -> (char, char) {
         ('.', ',')
+    }
+
+    pub fn classify_mount(_path: &Path) -> super::VolumeKind {
+        super::VolumeKind::Unknown
+    }
+
+    pub fn is_symlink(_path: &Path) -> bool {
+        false
+    }
+
+    pub fn is_hidden_or_system(_path: &Path) -> bool {
+        false
+    }
+
+    pub fn is_cloud_placeholder(_path: &Path) -> bool {
+        false
+    }
+
+    pub fn file_metadata(_path: &Path) -> Option<super::FileMeta> {
+        None
     }
 
 }

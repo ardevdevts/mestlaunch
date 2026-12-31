@@ -75,15 +75,17 @@ pub enum SettingsTab {
     Clipboard,
     Shortcuts,
     Applications,
+    Files,
     About,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 5] = [
+    pub const ALL: [SettingsTab; 6] = [
         SettingsTab::General,
         SettingsTab::Clipboard,
         SettingsTab::Shortcuts,
         SettingsTab::Applications,
+        SettingsTab::Files,
         SettingsTab::About,
     ];
 
@@ -93,6 +95,7 @@ impl SettingsTab {
             SettingsTab::Clipboard => "Clipboard",
             SettingsTab::Shortcuts => "Commands & Shortcuts",
             SettingsTab::Applications => "Applications",
+            SettingsTab::Files => "Files",
             SettingsTab::About => "About",
         }
     }
@@ -114,6 +117,7 @@ impl SettingsTab {
             SettingsTab::Applications => {
                 "Visibility, favorites, aliases, and hotkeys for installed apps"
             }
+            SettingsTab::Files => "Search scopes, ignore rules, and file results",
             SettingsTab::About => "Version and application information",
         }
     }
@@ -124,6 +128,7 @@ impl SettingsTab {
             SettingsTab::Clipboard => Icon::Clipboard,
             SettingsTab::Shortcuts => Icon::Keyboard,
             SettingsTab::Applications => Icon::App,
+            SettingsTab::Files => Icon::Files,
             SettingsTab::About => Icon::Info,
         }
     }
@@ -133,6 +138,7 @@ impl SettingsTab {
 pub enum CommandView {
     Settings(SettingsTab),
     Clipboard,
+    Files,
 }
 
 #[derive(Clone, Debug)]

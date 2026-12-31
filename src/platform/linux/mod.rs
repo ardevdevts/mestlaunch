@@ -2,6 +2,7 @@ mod clipboard;
 mod datetime;
 mod desktop;
 mod desktop_entry;
+mod fs;
 mod http;
 mod icon;
 mod kde;
@@ -19,6 +20,9 @@ pub use datetime::format_local_datetime;
 pub use desktop::DesktopApp;
 pub use desktop::scan_desktop_apps;
 pub use desktop_entry::ensure_desktop_entry;
+pub use fs::{
+    classify_mount, file_metadata, is_cloud_placeholder, is_hidden_or_system, is_symlink,
+};
 pub use http::http_get;
 pub use icon::extract_icon_png;
 pub use kde::cleanup_legacy_shortcuts;

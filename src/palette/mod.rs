@@ -752,8 +752,9 @@ fn suggestion_priority(kind: EntryKind) -> u8 {
         EntryKind::Application => 0,
         EntryKind::Command => 1,
         EntryKind::SystemAction => 2,
-        EntryKind::QueryResult => 3,
-        EntryKind::Calculator => 4,
+        EntryKind::File => 3,
+        EntryKind::QueryResult => 4,
+        EntryKind::Calculator => 5,
     }
 }
 

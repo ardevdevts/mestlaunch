@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::sync::{Arc, RwLock};
 
 use crate::core::action::ActionSpec;
@@ -12,7 +13,7 @@ pub struct FeatureContext<'a> {
     pub currency: &'a Arc<RwLock<CurrencyRates>>,
 }
 
-pub trait Feature: Send + Sync {
+pub trait Feature: Any + Send + Sync {
     fn commands(&self) -> Vec<Command> {
         Vec::new()
     }

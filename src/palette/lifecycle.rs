@@ -189,6 +189,7 @@ impl PaletteView {
                 Effect::OpenView(view) => match view {
                     CommandView::Settings(tab) => self.open_settings_window(tab, tx),
                     CommandView::Clipboard => self.open_clipboard_view(tx),
+                    CommandView::Files => {}
                 },
                 Effect::ClosePalette => {
                     if tx.window_key() == Some("settings") {

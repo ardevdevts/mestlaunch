@@ -30,6 +30,10 @@ impl AppCore {
                     entry.kind.descriptor().open_verb.to_string(),
                     ActionCommand::SystemAction(*action),
                 ),
+                EntryPayload::File { path, .. } => (
+                    entry.kind.descriptor().open_verb.to_string(),
+                    ActionCommand::OpenFile(path.clone()),
+                ),
                 EntryPayload::QueryResult { action } => (
                     entry.kind.descriptor().open_verb.to_string(),
                     action.clone(),

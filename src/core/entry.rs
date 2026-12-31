@@ -14,6 +14,7 @@ pub enum EntryKind {
     Application,
     Command,
     SystemAction,
+    File,
     QueryResult,
     Calculator,
 }
@@ -47,11 +48,17 @@ impl EntryKind {
                 open_verb: "Run System Action",
                 rank_priority: 1,
             },
+            EntryKind::File => KindDescriptor {
+                label: "File",
+                section_title: "Files",
+                open_verb: "Open File",
+                rank_priority: 4,
+            },
             EntryKind::QueryResult => KindDescriptor {
                 label: "Result",
                 section_title: "Results",
                 open_verb: "Open Result",
-                rank_priority: 4,
+                rank_priority: 5,
             },
             EntryKind::Calculator => KindDescriptor {
                 label: "Calculator",
@@ -73,6 +80,12 @@ pub enum EntryPayload {
     },
     SystemAction {
         action: SystemActionKind,
+    },
+    File {
+        path: PathBuf,
+        /// Read by the detail pane and folder actions (PER-88 / PER-89).
+        #[allow(dead_code)]
+        is_dir: bool,
     },
     QueryResult {
         action: ActionCommand,
@@ -163,6 +176,9 @@ impl Entry {
     }
 
     pub fn is_query_driven(&self) -> bool {
-        matches!(self.kind, EntryKind::QueryResult | EntryKind::Calculator)
+        matches!(
+            self.kind,
+            EntryKind::QueryResult | EntryKind::Calculator | EntryKind::File
+        )
     }
 }
