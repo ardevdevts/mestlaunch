@@ -78,6 +78,8 @@ mod fallback {
         Err("pasting is not implemented on this platform".to_string())
     }
 
+    pub fn move_launcher_to_current_desktop(_window: &rune::WindowHandle) {}
+
     pub fn consume_self_write(_payload: &crate::core::clipboard::ClipboardPayload) -> bool {
         false
     }

@@ -11,6 +11,9 @@ use std::time::Duration;
 use rune::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use rune::WindowHandle;
 use wayland_client::backend::{Backend, ObjectId};
+use x11rb::protocol::xproto::{self, AtomEnum};
+
+use super::x11;
 use wayland_client::protocol::{wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols_plasma::plasma_shell::client::org_kde_plasma_shell::OrgKdePlasmaShell;
@@ -84,12 +87,68 @@ impl WindowPositionReceiver {
 }
 
 static KWIN_QUERY_ID: AtomicU64 = AtomicU64::new(0);
+static KWIN_SCRIPT_ID: AtomicU64 = AtomicU64::new(0);
+
+fn palette_captions_literal() -> String {
+    serde_json::to_string(&["Mestlauch", "Clipboard History"])
+        .unwrap_or_else(|_| r#"["Mestlauch","Clipboard History"]"#.to_string())
+}
+
+fn run_kwin_script(connection: &zbus::blocking::Connection, script: &str) -> bool {
+    let script_id = KWIN_SCRIPT_ID.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "mestlauch-kwin-script-{}-{}.js",
+        std::process::id(),
+        script_id
+    ));
+    if std::fs::write(&path, script).is_err() {
+        return false;
+    }
+    let plugin_name = format!(
+        "mestlauch-script-{}-{}",
+        std::process::id(),
+        script_id
+    );
+    let ran = (|| -> Option<()> {
+        let reply = connection
+            .call_method(
+                Some("org.kde.KWin"),
+                "/Scripting",
+                Some("org.kde.kwin.Scripting"),
+                "loadScript",
+                &(path.to_string_lossy().as_ref(), plugin_name.as_str()),
+            )
+            .ok()?;
+        let script_id: i32 = reply.body().deserialize().ok()?;
+        let script_path = format!("/Scripting/Script{script_id}");
+        connection
+            .call_method(
+                Some("org.kde.KWin"),
+                script_path.as_str(),
+                Some("org.kde.kwin.Script"),
+                "run",
+                &(),
+            )
+            .ok()?;
+        Some(())
+    })()
+    .is_some();
+    let _ = connection.call_method(
+        Some("org.kde.KWin"),
+        "/Scripting",
+        Some("org.kde.kwin.Scripting"),
+        "unloadScript",
+        &(plugin_name.as_str()),
+    );
+    let _ = std::fs::remove_file(&path);
+    ran
+}
 
 /// Query a window's frame origin from KWin's scripting API. Wayland doesn't expose a window's
 /// position to clients and KWin's old queryWindowInfo D-Bus call asks the user to pick a window,
 /// so load a one-shot script that looks the window up by pid and caption and reports it back over
 /// a short-lived D-Bus object owned by this process.
-fn query_kwin_window_position(pid: u32, caption: &str) -> Option<(i32, i32)> {
+fn query_kwin_window_position(pid: u32) -> Option<(i32, i32)> {
     if !is_kde_desktop() {
         return None;
     }
@@ -114,18 +173,18 @@ fn query_kwin_window_position(pid: u32, caption: &str) -> Option<(i32, i32)> {
         .ok()?;
 
     let bus_name_literal = serde_json::to_string(&bus_name).ok()?;
-    let caption_literal = serde_json::to_string(caption).ok()?;
+    let captions_literal = palette_captions_literal();
     let script = format!(
         r#"(function() {{
     var pid = {pid};
-    var caption = {caption_literal};
+    var captions = {captions_literal};
     var windows = workspace.stackingOrder;
     if (!windows && typeof workspace.windowList === "function") windows = workspace.windowList();
     if (!windows && typeof workspace.clientList === "function") windows = workspace.clientList();
     windows = windows || [];
     for (var i = 0; i < windows.length; i++) {{
         var w = windows[i];
-        if (w.pid === pid && (w.caption || "") === caption) {{
+        if (w.pid === pid && captions.indexOf(w.caption || "") !== -1) {{
             var g = w.frameGeometry;
             callDBus({bus_name_literal}, "/Position", "org.mestlauch.WindowPosition", "Report", String(g.x), String(g.y));
             break;
@@ -187,7 +246,86 @@ fn query_kwin_window_position(pid: u32, caption: &str) -> Option<(i32, i32)> {
 /// expose a window's own position to clients, so KDE Wayland uses this at hide/quit time to
 /// remember where the user dragged the launcher.
 pub fn active_window_position() -> Option<(i32, i32)> {
-    query_kwin_window_position(std::process::id(), "Mestlauch")
+    query_kwin_window_position(std::process::id())
+}
+
+fn move_launcher_to_current_desktop_via_kwin() -> bool {
+    if !is_kde_desktop() {
+        return false;
+    }
+    let Ok(connection) = zbus::blocking::Connection::session() else {
+        return false;
+    };
+    let captions_literal = palette_captions_literal();
+    let pid = std::process::id();
+    let script = format!(
+        r#"(function() {{
+    var pid = {pid};
+    var captions = {captions_literal};
+    var windows = workspace.stackingOrder;
+    if (!windows && typeof workspace.windowList === "function") windows = workspace.windowList();
+    if (!windows && typeof workspace.clientList === "function") windows = workspace.clientList();
+    windows = windows || [];
+    var target = workspace.currentDesktop;
+    for (var i = 0; i < windows.length; i++) {{
+        var w = windows[i];
+        if (w.pid === pid && captions.indexOf(w.caption || "") !== -1) {{
+            if (typeof target === "number") {{
+                w.desktop = target;
+            }} else if (target) {{
+                if ("onAllDesktops" in w) w.onAllDesktops = false;
+                w.desktops = [target];
+            }}
+            break;
+        }}
+    }}
+}})();"#
+    );
+    run_kwin_script(&connection, &script)
+}
+
+/// On KDE Wayland, move the newly created palette to the virtual desktop the user is currently on.
+pub fn move_launcher_to_current_desktop_on_ready(window: &WindowHandle) {
+    if wayland_surface(window).is_some() {
+        let _ = move_launcher_to_current_desktop_via_kwin();
+    }
+}
+
+/// Move the palette to the active virtual desktop before showing it where the window handle is
+/// available (X11). Wayland handles this in `move_launcher_to_current_desktop_on_ready`.
+pub fn move_launcher_to_current_desktop(window: &WindowHandle) {
+    let Some(xwindow) = x11_window(window) else {
+        return;
+    };
+    let Ok(conn) = x11::connect() else {
+        return;
+    };
+    let root = x11::root(&conn);
+    let Ok(current_atom) = x11::intern(&conn, "_NET_CURRENT_DESKTOP") else {
+        return;
+    };
+    let Ok(Some(values)) = x11::get_property_32(
+        &conn,
+        false,
+        root,
+        current_atom,
+        AtomEnum::CARDINAL,
+    ) else {
+        return;
+    };
+    let Some(&desktop) = values.first() else {
+        return;
+    };
+    let Ok(wm_desktop) = x11::intern(&conn, "_NET_WM_DESKTOP") else {
+        return;
+    };
+    let event = xproto::ClientMessageEvent::new(
+        32,
+        xwindow,
+        wm_desktop,
+        [desktop, 1, 0, 0, 0],
+    );
+    let _ = x11::send_client_message(&conn, root, event);
 }
 
 /// On KDE Wayland, pins the palette at its saved top-left, or where a centered compact launcher
@@ -283,6 +421,17 @@ fn wayland_surface(window: &WindowHandle) -> Option<*mut c_void> {
     window
         .with_raw_handle(|handle| match handle.as_raw() {
             RawWindowHandle::Wayland(raw) => Some(raw.surface.as_ptr()),
+            _ => None,
+        })
+        .ok()
+        .flatten()
+}
+
+fn x11_window(window: &WindowHandle) -> Option<u32> {
+    window
+        .with_raw_handle(|handle| match handle.as_raw() {
+            RawWindowHandle::Xcb(raw) => Some(raw.window.get()),
+            RawWindowHandle::Xlib(raw) => u32::try_from(raw.window).ok(),
             _ => None,
         })
         .ok()

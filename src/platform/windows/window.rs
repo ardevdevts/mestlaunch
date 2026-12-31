@@ -1,5 +1,10 @@
+use std::ffi::c_void;
 use std::path::Path;
 
+use rune::raw_window_handle::RawWindowHandle;
+use windows::Win32::Foundation::HWND as WinHwnd;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -8,6 +13,38 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+
+pub fn move_launcher_to_current_desktop(window: &rune::WindowHandle) {
+    if super::agent_dry_run("move launcher to current desktop", "launcher") {
+        return;
+    }
+    let Some(hwnd) = window
+        .with_raw_handle(|handle| match handle.as_raw() {
+            RawWindowHandle::Win32(raw) => Some(raw.hwnd.get()),
+            _ => None,
+        })
+        .ok()
+        .flatten()
+    else {
+        return;
+    };
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.is_null() || foreground as isize == hwnd {
+        return;
+    }
+    let Ok(manager) = (unsafe {
+        CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_ALL)
+    }) else {
+        return;
+    };
+    let Ok(desktop_id) =
+        (unsafe { manager.GetWindowDesktopId(WinHwnd(foreground)) })
+    else {
+        return;
+    };
+    let target = WinHwnd(hwnd as *mut c_void);
+    let _ = unsafe { manager.MoveWindowToDesktop(target, &desktop_id) };
+}
 
 pub fn foreground_window() -> Option<isize> {
     let hwnd = unsafe { GetForegroundWindow() };

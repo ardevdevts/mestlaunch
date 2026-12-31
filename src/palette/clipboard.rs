@@ -13,6 +13,7 @@ use super::{ActionLevel, ActionPanelState, ClipboardRow, PaletteView, decode_png
 impl PaletteView {
     pub(super) fn open_clipboard_view(&mut self, tx: &mut Tx) {
         if !self.visible {
+            self.prepare_window_show();
             self.app_handle.open();
             self.visible = true;
         }

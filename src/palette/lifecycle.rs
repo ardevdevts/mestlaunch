@@ -89,6 +89,7 @@ impl PaletteView {
                 if self.visible && self.palette_focused {
                     self.hide(tx);
                 } else {
+                    self.prepare_window_show();
                     let foreground = platform::foreground_window();
                     if platform::foreground_app_name().is_some() {
                         self.previous_foreground = foreground;
@@ -102,6 +103,7 @@ impl PaletteView {
                 }
             }
             TrayAction::Clipboard { token } => {
+                self.prepare_window_show();
                 let foreground = platform::foreground_window();
                 if platform::foreground_app_name().is_some() {
                     self.previous_foreground = foreground;
@@ -124,11 +126,22 @@ impl PaletteView {
         }
     }
 
+    pub(super) fn prepare_window_show(&self) {
+        if let Some(window) = self
+            .palette_window
+            .as_ref()
+            .filter(|window| !window.is_closed())
+        {
+            platform::move_launcher_to_current_desktop(window);
+        }
+    }
+
     pub(super) fn show(&mut self, tx: &mut Tx) {
         let foreground = platform::foreground_window();
         if platform::foreground_app_name().is_some() {
             self.previous_foreground = foreground;
         }
+        self.prepare_window_show();
         self.app_handle.open();
         self.show_state(tx);
     }

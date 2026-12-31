@@ -684,13 +684,16 @@ pub fn open_palette() {
         let handle = ready_handle.clone();
         let wh = window_handle.clone();
         #[cfg(target_os = "linux")]
-        crate::platform::pin_launcher_top_left(
-            window_handle,
-            width,
-            height,
-            expanded_height,
-            saved_window_origin(&crate::storage::load_settings()),
-        );
+        {
+            crate::platform::move_launcher_to_current_desktop_on_ready(window_handle);
+            crate::platform::pin_launcher_top_left(
+                window_handle,
+                width,
+                height,
+                expanded_height,
+                saved_window_origin(&crate::storage::load_settings()),
+            );
+        }
         handle.update(move |s, tx| {
             if s.palette_window.is_none() {
                 s.palette_window = Some(wh);
