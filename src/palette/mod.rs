@@ -9,7 +9,7 @@ use rune::{
 };
 use rune_kit::Kit;
 
-use crate::app::{now_secs, AppCore};
+use crate::app::{FileMutationResult, now_secs, AppCore};
 use crate::core::clipboard::{ClipboardFilter, ClipboardItem};
 use crate::core::fuzzy::match_query;
 use crate::core::hotkey::HotkeyTarget;
@@ -192,6 +192,8 @@ pub struct PaletteView {
     pub(super) files_icon_failed: HashSet<PathBuf>,
     pub(super) files_indexing: bool,
     pub(super) files_index_revision: u64,
+    pub(super) pending_files_selection: Option<PathBuf>,
+    pub(super) file_action_rx: mpsc::Receiver<FileMutationResult>,
     pub(super) previous_foreground: Option<isize>,
     pub(super) toast: Option<(String, Instant)>,
     pub(super) visible: bool,
@@ -224,7 +226,7 @@ pub struct PaletteView {
 
 impl PaletteView {
     pub fn new(app_handle: AppHandle<PaletteView>) -> Self {
-        let core = AppCore::new();
+        let mut core = AppCore::new();
         let compact_layout = core.settings.compact_empty_state;
         let compact_progress = if compact_layout { 0.0 } else { 1.0 };
         let window_position = saved_window_placement(&core.settings).map(|p| p.position);
@@ -253,6 +255,8 @@ impl PaletteView {
         {
             eprintln!("mestlauch: could not start file icon worker");
         }
+        let (file_action_tx, file_action_rx) = mpsc::channel::<FileMutationResult>();
+        core.set_file_action_sender(file_action_tx);
         let mut view = Self {
             kit,
             font_family_input: TextEdit::new(core.settings.font_family.clone()),
@@ -296,6 +300,8 @@ impl PaletteView {
             files_icon_failed: HashSet::new(),
             files_indexing: false,
             files_index_revision: 0,
+            pending_files_selection: None,
+            file_action_rx,
             previous_foreground: None,
             toast: None,
             visible: !agent,
@@ -644,6 +650,14 @@ impl PaletteView {
 
     pub(super) fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        let mut completed = Vec::new();
+        while let Ok(result) = self.file_action_rx.try_recv() {
+            completed.extend(crate::app::file_mutation_effects(result));
+        }
+        if !completed.is_empty() {
+            self.apply_effects(completed, tx);
+            changed = true;
+        }
         if self.drain_file_icon_results() {
             changed = true;
         }

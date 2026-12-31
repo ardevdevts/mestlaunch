@@ -85,18 +85,66 @@ impl Feature for FilesFeature {
     }
 
     fn actions(&self, entry: &Entry, _ctx: &FeatureContext) -> Vec<ActionSpec> {
-        // PER-89 adds the remaining file actions and modals.
-        let EntryPayload::File { path, .. } = &entry.payload else {
+        let EntryPayload::File { path, is_dir } = &entry.payload else {
             return Vec::new();
         };
-        vec![
-            ActionSpec::new(entry.kind.descriptor().open_verb, ActionCommand::OpenFile(path.clone()))
-                .shortcut("Enter")
-                .icon(entry.icon)
-                .primary(),
+        let mut actions = vec![
+            ActionSpec::new(
+                entry.kind.descriptor().open_verb,
+                ActionCommand::OpenFile(path.clone()),
+            )
+            .shortcut("Enter")
+            .icon(entry.icon)
+            .primary(),
+            ActionSpec::new("Open File Location", ActionCommand::RevealPath(path.clone()))
+                .icon(Icon::FolderOpen),
+            ActionSpec::new(
+                "Copy Path",
+                ActionCommand::CopyText(path.display().to_string()),
+            )
+            .icon(Icon::Link),
+            ActionSpec::new("Copy File", ActionCommand::CopyFile(path.clone())).icon(Icon::Copy),
+        ];
+        if *is_dir {
+            actions.push(
+                ActionSpec::new("Open in Terminal", ActionCommand::OpenInTerminal(path.clone()))
+                    .icon(Icon::Terminal),
+            );
+        }
+        if !*is_dir && crate::platform::is_executable_file(path) {
+            actions.push(
+                ActionSpec::new("Run as Admin", ActionCommand::RunAsAdmin(path.clone()))
+                    .icon(Icon::Rocket),
+            );
+        }
+        actions.extend([
+            ActionSpec::new(
+                "Rename…",
+                ActionCommand::RenameFile {
+                    path: path.clone(),
+                    new_name: String::new(),
+                },
+            )
+            .icon(Icon::Pencil),
+            ActionSpec::new(
+                if cfg!(windows) {
+                    "Move to Recycle Bin"
+                } else {
+                    "Move to Trash"
+                },
+                ActionCommand::RecyclePath(path.clone()),
+            )
+            .icon(Icon::Trash)
+            .dangerous(),
+            ActionSpec::new("Save as Duplicate", ActionCommand::DuplicateFile(path.clone()))
+                .icon(Icon::Files),
+            ActionSpec::new("Preview", ActionCommand::PreviewFile(path.clone())).icon(Icon::Eye),
+            ActionSpec::new("Exclude from Index", ActionCommand::ExcludeFromIndex(path.clone()))
+                .icon(Icon::EyeOff),
             ActionSpec::new("Index Files", ActionCommand::IndexFiles).icon(Icon::RefreshCw),
             ActionSpec::new("Stop Indexing", ActionCommand::StopIndexing).icon(Icon::X),
-        ]
+        ]);
+        actions
     }
 
     fn refresh(&mut self) {

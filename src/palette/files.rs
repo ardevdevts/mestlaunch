@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use rune::Tx;
 
-use crate::app::now_secs;
+use crate::app::{Effect, now_secs};
+use crate::core::file_actions::validate_file_name;
 use crate::core::path::{glob_path, normalize_path, path_key};
 use crate::core::settings::Settings;
 use crate::core::{Entry, EntryKind, EntryPayload, Icon};
@@ -122,11 +123,16 @@ impl PaletteView {
     }
 
     pub(super) fn refresh_files_rows(&mut self) {
+        self.refresh_files_rows_with(&[]);
+    }
+
+    fn refresh_files_rows_with(&mut self, extra_records: &[FileRecord]) {
         let selected_key = self
             .files_rows
             .get(self.files_selected)
             .map(FileRow::key);
         let previous_index = self.files_selected;
+        let pending = self.pending_files_selection.clone();
         let Some(index) = self.core.files_index() else {
             self.files_rows.clear();
             self.files_selected = 0;
@@ -138,6 +144,16 @@ impl PaletteView {
         self.files_index_revision = index.revision();
         let snapshot = index.snapshot();
         let query = self.query.trim();
+        let records: Vec<FileRecord> = if extra_records.is_empty() {
+            snapshot.records
+        } else {
+            snapshot
+                .records
+                .iter()
+                .chain(extra_records)
+                .cloned()
+                .collect()
+        };
         let rows: Vec<FileRow> = if query.is_empty() {
             index
                 .recent()
@@ -145,8 +161,7 @@ impl PaletteView {
                 .map(|path| {
                     let normalized = normalize_path(&path);
                     let key = path_key(&normalized);
-                    let record = snapshot
-                        .records
+                    let record = records
                         .iter()
                         .find(|record| record.key() == key)
                         .cloned();
@@ -154,17 +169,20 @@ impl PaletteView {
                 })
                 .collect()
         } else {
-            search::search_records(
-                &snapshot.records,
-                query,
-                self.core.settings.files_max_results,
-            )
-            .into_iter()
-            .map(|record| file_row(record.path.clone(), Some(record)))
-            .collect()
+            search::search_records(&records, query, self.core.settings.files_max_results)
+                .into_iter()
+                .map(|record| file_row(record.path.clone(), Some(record)))
+                .collect()
         };
         self.files_rows = rows;
-        if self.files_rows.is_empty() {
+        if let Some(target) = pending.as_ref().and_then(|pending| {
+            self.files_rows
+                .iter()
+                .position(|row| &row.path == pending)
+        }) {
+            self.files_selected = target;
+            self.pending_files_selection = None;
+        } else if self.files_rows.is_empty() {
             self.files_selected = 0;
         } else if let Some(key) = selected_key {
             if let Some(found) = self.files_rows.iter().position(|row| row.key() == key) {
@@ -177,6 +195,82 @@ impl PaletteView {
             self.files_selected = previous_index.min(self.files_rows.len() - 1);
         }
         self.refresh_files_detail();
+        self.request_visible_file_icons();
+    }
+
+    /// Applies completed off-UI-thread file mutations in place so successful
+    /// updates are visible immediately while the watcher reindexes in the
+    /// background; failures only ever toast and leave rows untouched.
+    pub(super) fn apply_file_mutation_effect(&mut self, effect: Effect, tx: &mut Tx) {
+        match effect {
+            Effect::FileRenamed { from, to } => self.apply_file_renamed(from, to),
+            Effect::FileRecycled(path) => {
+                if let Some(index) = self
+                    .files_rows
+                    .iter()
+                    .position(|row| row.path == path)
+                {
+                    self.files_rows.remove(index);
+                    self.files_selected = self
+                        .files_selected
+                        .min(self.files_rows.len().saturating_sub(1));
+                    self.refresh_files_detail();
+                    self.request_visible_file_icons();
+                }
+            }
+            Effect::FileDuplicated(target) => {
+                let is_dir = target.is_dir();
+                let meta = crate::platform::file_metadata(&target).unwrap_or(crate::platform::FileMeta {
+                    is_dir,
+                    size_bytes: None,
+                    created: None,
+                    modified: None,
+                });
+                let record = FileRecord::from_path(target.clone(), meta, false);
+                self.pending_files_selection = Some(target);
+                self.refresh_files_rows_with(&[record]);
+            }
+            _ => return,
+        }
+        self.refresh_results();
+        self.sync_compact_layout(tx);
+    }
+
+    fn apply_file_renamed(&mut self, from: PathBuf, to: PathBuf) {
+        let Some(name) = to
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| validate_file_name(name, cfg!(windows)).is_ok())
+        else {
+            return;
+        };
+        let selected = self.files_selected;
+        if let Some(row) = self
+            .files_rows
+            .get_mut(selected)
+            .filter(|row| row.path == from)
+        {
+            let id = format!("file:{}", glob_path(&to));
+            row.path = to.clone();
+            row.entry.id = id.clone();
+            row.entry.preference_key = id;
+            row.entry.name = name.clone();
+            row.entry.payload = EntryPayload::File {
+                path: to.clone(),
+                is_dir: row.is_dir,
+            };
+            if let Some(record) = row.record.as_mut() {
+                record.path = to.clone();
+                record.name = name;
+                record.parent = to.parent().map(normalize_path).unwrap_or_default();
+            }
+            if let Some(png) = self.files_icons.remove(&from) {
+                self.files_icons.insert(to.clone(), png);
+            }
+        }
+        self.pending_files_selection = Some(to.clone());
+        self.refresh_files_detail();
+        self.request_file_icon(&to, self.files_rows.get(selected).is_some_and(|row| row.is_dir));
         self.request_visible_file_icons();
     }
 

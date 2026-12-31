@@ -231,6 +231,9 @@ impl PaletteView {
                 Effect::OpenCalculatorHistory => {
                     self.open_calculator_history(tx);
                 }
+                Effect::FileRenamed { .. } | Effect::FileRecycled(_) | Effect::FileDuplicated(_) => {
+                    self.apply_file_mutation_effect(effect, tx);
+                }
             }
         }
     }
