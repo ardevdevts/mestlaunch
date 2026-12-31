@@ -2060,9 +2060,14 @@ fn install_fake_folder_picker(path: Option<PathBuf>) -> (Arc<FakeFolderPicker>, 
 fn open_files_settings(rt: &mut Runtime<PaletteView>) {
     open_settings_window(rt);
     rt.with_window("settings", |settings_rt| {
-        settings_rt.update(|s, tx| s.set_settings_tab(SettingsTab::Files, tx));
         settings_rt.frame(1.0 / 30.0);
+        let (x, y) = settings_rt
+            .find("settings-tab-4")
+            .expect("Files tab sidebar row");
+        settings_rt.pointer_down(x, y);
+        settings_rt.pointer_up(x, y);
         settings_rt.frame(1.0 / 30.0);
+        assert_eq!(settings_rt.state.settings_tab, SettingsTab::Files);
     })
     .unwrap();
     rt.frame(1.0 / 30.0);
