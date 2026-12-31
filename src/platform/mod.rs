@@ -79,7 +79,6 @@ fn test_file_icon_extractor() -> Option<std::sync::Arc<FileIconExtractor>> {
 
 /// Installs a faked file-icon extractor for headless view tests.
 #[cfg(test)]
-#[allow(dead_code)]
 pub fn set_file_icon_extractor_for_tests(extractor: std::sync::Arc<FileIconExtractor>) {
     if let Ok(mut guard) = TEST_FILE_ICON_EXTRACTOR
         .get_or_init(|| std::sync::Mutex::new(None))
@@ -91,7 +90,6 @@ pub fn set_file_icon_extractor_for_tests(extractor: std::sync::Arc<FileIconExtra
 
 /// Removes the faked file-icon extractor installed for tests.
 #[cfg(test)]
-#[allow(dead_code)]
 pub fn clear_file_icon_extractor_for_tests() {
     if let Ok(mut guard) = TEST_FILE_ICON_EXTRACTOR
         .get_or_init(|| std::sync::Mutex::new(None))

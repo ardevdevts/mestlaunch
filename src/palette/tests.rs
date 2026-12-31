@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
@@ -25,6 +25,13 @@ fn test_runtime() -> (MutexGuard<'static, ()>, Runtime<PaletteView>) {
 
 fn test_runtime_sized(size: (f32, f32)) -> (MutexGuard<'static, ()>, Runtime<PaletteView>) {
     let guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let rt = test_runtime_sized_locked(size);
+    (guard, rt)
+}
+
+/// Caller must hold `TEST_LOCK`; needed when installing a process-wide platform
+/// seam before constructing the palette view.
+fn test_runtime_sized_locked(size: (f32, f32)) -> Runtime<PaletteView> {
     crate::runtime::init_test_profile();
     crate::runtime::reset_test_profile();
     let spec = AppSpec {
@@ -44,7 +51,7 @@ fn test_runtime_sized(size: (f32, f32)) -> (MutexGuard<'static, ()>, Runtime<Pal
     });
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
-    (guard, rt)
+    rt
 }
 
 fn key(key: Key, mods: Mods) -> KeyEvent {
@@ -1001,6 +1008,227 @@ fn files_view_ctrl_k_opens_file_actions() {
     rt.key(key(Key::Enter, Mods::default()));
     rt.frame(1.0 / 30.0);
     assert!(!rt.state.visible);
+}
+
+fn test_icon_png() -> Vec<u8> {
+    let image = image::RgbaImage::from_fn(8, 8, |x, y| {
+        if (x + y) % 2 == 0 {
+            image::Rgba([80, 160, 240, 255])
+        } else {
+            image::Rgba([0, 0, 0, 0])
+        }
+    });
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encode test icon");
+    png
+}
+
+struct FileIconSeamGuard;
+
+impl Drop for FileIconSeamGuard {
+    fn drop(&mut self) {
+        crate::platform::clear_file_icon_extractor_for_tests();
+    }
+}
+
+fn install_file_icon_seam(calls: Arc<Mutex<Vec<(PathBuf, bool)>>>, png: Option<Vec<u8>>) -> FileIconSeamGuard {
+    crate::platform::set_file_icon_extractor_for_tests(Arc::new(move |path, is_dir| {
+        calls
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((path.to_path_buf(), is_dir));
+        if path.file_name().and_then(|name| name.to_str()) == Some("missing.xyz") {
+            return None;
+        }
+        png.clone()
+    }));
+    FileIconSeamGuard
+}
+
+fn rendered_texts(rt: &mut Runtime<PaletteView>) -> Vec<String> {
+    rt.elements()
+        .into_iter()
+        .filter_map(|element| element.text)
+        .collect()
+}
+
+fn wait_for_file_icons(rt: &mut Runtime<PaletteView>, expected: usize) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while rt.state.files_icons.len() + rt.state.files_icon_failed.len() < expected
+        && Instant::now() < deadline
+    {
+        rt.frame(1.0 / 30.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(1.0 / 30.0);
+}
+
+#[test]
+fn files_detail_pane_renders_metadata_and_degrades_on_missing_metadata() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("detail-pane");
+    let pdf = scope.join("quarterly.pdf");
+    let unknown = scope.join("mystery.xyz");
+    let folder = scope.join("Reports");
+    let records = vec![
+        FileRecord::from_path(
+            pdf.clone(),
+            crate::platform::FileMeta {
+                is_dir: false,
+                size_bytes: Some(2_097_152),
+                created: Some(1_700_000_000),
+                modified: Some(1_700_000_100),
+            },
+            false,
+        ),
+        FileRecord::from_path(
+            unknown.clone(),
+            crate::platform::FileMeta {
+                is_dir: false,
+                size_bytes: None,
+                created: None,
+                modified: None,
+            },
+            false,
+        ),
+        FileRecord::from_path(
+            folder.clone(),
+            crate::platform::FileMeta {
+                is_dir: true,
+                size_bytes: Some(999),
+                created: Some(1_700_000_000),
+                modified: None,
+            },
+            false,
+        ),
+    ];
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        records,
+        vec![pdf.clone(), unknown.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+    assert!(rt.find("files-detail").is_some());
+
+    let texts = rendered_texts(&mut rt);
+    assert!(texts.iter().any(|text| text == "quarterly.pdf"));
+    assert!(texts.iter().any(|text| text.as_str() == pdf.display().to_string()));
+    assert!(texts.iter().any(|text| text == "PDF Document"));
+    assert!(texts.iter().any(|text| text == "2.0 MB"));
+    let created = crate::platform::format_local_datetime(1_700_000_000.0);
+    assert!(texts.iter().any(|text| text == &created));
+
+    // Missing size and dates degrade gracefully to an em dash.
+    rt.key(key(Key::Down, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    let detail = rt.state.files_detail.as_ref().expect("file detail");
+    assert_eq!(detail.name, "mystery.xyz");
+    assert_eq!(detail.kind, "XYZ File");
+    assert_eq!(detail.size, None);
+    assert_eq!(detail.created, None);
+    assert_eq!(detail.modified, None);
+    let texts = rendered_texts(&mut rt);
+    assert!(texts.iter().any(|text| text == "—"));
+
+    // Folders show kind "Folder" and dates, with no file size.
+    rt.key(key(Key::Down, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    let detail = rt.state.files_detail.as_ref().expect("folder detail");
+    assert_eq!(detail.kind, "Folder");
+    assert!(detail.is_dir);
+    assert_eq!(detail.size, None);
+    let texts = rendered_texts(&mut rt);
+    assert!(texts.iter().any(|text| text == "Folder"));
+    assert!(texts.iter().any(|text| text == &created));
+}
+
+#[test]
+fn files_detail_pane_hides_on_compact_width() {
+    let (_guard, mut rt) = test_runtime_sized((500.0, 600.0));
+    let scope = files_fixture_dir("compact-detail");
+    let file = scope.join("notes.txt");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![test_file_record(file.clone(), false)],
+        vec![file],
+    );
+    open_files_via_command(&mut rt);
+    assert!(rt.find("files-list").is_some());
+    assert!(rt.find("files-detail").is_none());
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().name, "notes.txt");
+}
+
+#[test]
+fn files_view_lazy_icons_use_fake_seam_and_cache_fallbacks() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let calls = Arc::new(Mutex::new(Vec::<(PathBuf, bool)>::new()));
+    let _seam = install_file_icon_seam(calls.clone(), Some(test_icon_png()));
+    let mut rt = test_runtime_sized_locked((860.0, 600.0));
+    let scope = files_fixture_dir("lazy-icons");
+    let names: Vec<String> = (0..40).map(|index| format!("f{index:02}.bin")).collect();
+    let missing = scope.join("missing.xyz");
+    let mut paths = vec![missing.clone()];
+    let mut records = Vec::new();
+    for name in &names {
+        let path = scope.join(name);
+        paths.push(path.clone());
+        records.push(test_file_record(path, false));
+    }
+    records.push(test_file_record(missing.clone(), false));
+    seed_files_snapshot(&mut rt, &scope, records, paths);
+    open_files_via_command(&mut rt);
+
+    // Only the initial visible window is requested, never all 41 rows eagerly.
+    wait_for_file_icons(&mut rt, 24);
+    let initial_calls = calls.lock().unwrap_or_else(|e| e.into_inner()).len();
+    assert!(
+        initial_calls <= 24,
+        "lazy icon extraction must stay bounded to visible rows, got {initial_calls}"
+    );
+    assert!(initial_calls > 0);
+    assert!(rt.state.files_icon_failed.contains(&missing));
+    assert!(!rt.state.files_icons.contains_key(&missing));
+    let first_path = scope.join("f00.bin");
+    let png = rt
+        .state
+        .files_row_icon_bytes(&first_path)
+        .expect("cached icon png");
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let first_row = rt
+        .state
+        .files_rows
+        .iter()
+        .find(|row| row.path == first_path)
+        .expect("first icon row");
+    assert_eq!(first_row.entry.icon_png.as_deref(), Some(&*png));
+    assert!(rt.state.entry_icons.contains_key(&first_row.entry.id));
+
+    // Fallback glyphs map through ColorIcon when extraction returns None.
+    let missing_row = rt
+        .state
+        .files_rows
+        .iter()
+        .find(|row| row.path == missing)
+        .expect("missing icon row");
+    assert!(missing_row.entry.icon_png.is_none());
+    assert_eq!(
+        crate::ui::color_icon_for(missing_row.entry.icon),
+        Some(crate::ui::ColorIcon::Files)
+    );
+    assert!(rt.find("files-row-0").is_some());
+
+    // Scrolling to a lower row requests the newly visible window lazily.
+    rt.update(|s, tx| s.set_files_selection(30, tx));
+    wait_for_file_icons(&mut rt, 41);
+    let total_calls = calls.lock().unwrap_or_else(|e| e.into_inner()).len();
+    assert!(total_calls > initial_calls);
+    assert!(total_calls <= 41);
+    let lower_path = scope.join("f39.bin");
+    assert!(rt.state.files_icons.contains_key(&lower_path));
 }
 
 fn inline_root_scope(name: &str, files: &[&str]) -> PathBuf {
