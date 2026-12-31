@@ -25,7 +25,7 @@ pub use kde::cleanup_legacy_shortcuts;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use window::{foreground_app_name, foreground_window, paste_to_window};
-pub use window_gravity::pin_launcher_top_left;
+pub use window_gravity::{active_window_position, pin_launcher_top_left};
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};

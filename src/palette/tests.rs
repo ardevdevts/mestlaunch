@@ -286,6 +286,111 @@ fn clipboard_view_renders_captured_item_and_escapes_back() {
 }
 
 #[test]
+fn window_position_is_persisted_on_placement_and_restored() {
+    let (_guard, mut rt) = test_runtime();
+    let placement = rune::WindowPlacement {
+        position: (420, -180),
+        scale: 1.5,
+        ..Default::default()
+    };
+    rt.update(|s, tx| {
+        assert!(!s.on_placement(placement, tx));
+    });
+    rt.update(|s, _| s.flush_window_position_save());
+    let saved = crate::storage::load_settings();
+    assert_eq!(saved.window_position, Some([420.0, -180.0]));
+    let restored = super::saved_window_placement(&saved).expect("saved placement restores");
+    assert_eq!(restored.position, (420, -180));
+    assert_eq!(restored.content_size, (0, 0));
+    assert_eq!(restored.scale, 1.0);
+}
+
+#[test]
+fn palette_hides_when_it_loses_focus() {
+    let (_guard, mut rt) = test_runtime();
+    rt.update(|s, tx| {
+        s.palette_focused = true;
+        s.on_focus_change(false, tx);
+    });
+    assert!(!rt.state.visible);
+    assert!(!rt.state.palette_focused);
+}
+
+#[test]
+fn window_position_flushes_when_the_palette_hides() {
+    let (_guard, mut rt) = test_runtime();
+    rt.update(|s, tx| {
+        s.on_placement(
+            rune::WindowPlacement {
+                position: (64, 96),
+                ..Default::default()
+            },
+            tx,
+        );
+        s.hide(tx);
+    });
+    assert_eq!(
+        crate::storage::load_settings().window_position,
+        Some([64.0, 96.0])
+    );
+}
+
+#[test]
+fn invalid_saved_window_positions_are_discarded() {
+    let mut settings = crate::core::settings::Settings {
+        window_position: Some([f32::NAN, 10.0]),
+        ..Default::default()
+    };
+    settings.clamp_appearance();
+    assert_eq!(settings.window_position, None);
+    assert!(super::saved_window_placement(&settings).is_none());
+
+    settings.window_position = Some([12.4, -8.6]);
+    assert_eq!(
+        super::saved_window_placement(&settings).unwrap().position,
+        (12, -9)
+    );
+}
+
+fn drag_titlebar_at(rt: &mut Runtime<PaletteView>, x: f32, y: f32) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    let action = rt.take_titlebar_action();
+    if action.is_none() {
+        rt.pointer_move(x + 12.0, y);
+    }
+    let action = action.or_else(|| rt.take_titlebar_action());
+    rt.pointer_up(x + 12.0, y);
+    assert_eq!(action, Some(rune::TitlebarAction::Drag), "drag at {x}, {y}");
+}
+
+#[test]
+fn headers_allow_dragging_the_window_but_search_keeps_its_press() {
+    let (_guard, mut rt) = test_runtime();
+    let (header, _) = rt.presented("palette-header").expect("palette header");
+    drag_titlebar_at(&mut rt, header[0] + header[2] * 0.5, header[1] + 4.0);
+
+    let (search, _) = rt.presented("search-input").expect("search input");
+    rt.pointer_move(search[0] + search[2] * 0.5, search[1] + search[3] * 0.5);
+    rt.pointer_down(search[0] + search[2] * 0.5, search[1] + search[3] * 0.5);
+    let action = rt.take_titlebar_action();
+    if action.is_none() {
+        rt.pointer_move(search[0] + search[2] * 0.5 + 12.0, search[1] + search[3] * 0.5);
+    }
+    assert_eq!(rt.take_titlebar_action(), None);
+    rt.pointer_up(search[0] + search[2] * 0.5 + 12.0, search[1] + search[3] * 0.5);
+
+    rt.update(|s, tx| s.open_clipboard_view(tx));
+    rt.frame(1.0 / 30.0);
+    let (clipboard_header, _) = rt.presented("clipboard-header").expect("clipboard header");
+    drag_titlebar_at(
+        &mut rt,
+        clipboard_header[0] + clipboard_header[2] * 0.25,
+        clipboard_header[1] + 4.0,
+    );
+}
+
+#[test]
 fn clipboard_filter_dropdown_opens_and_selects_filter() {
     let (_guard, mut rt) = test_runtime();
     rt.update(|s, tx| s.open_clipboard_view(tx));

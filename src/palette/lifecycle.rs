@@ -117,6 +117,7 @@ impl PaletteView {
                 self.open_settings_window(SettingsTab::General, tx);
             }
             TrayAction::Quit => {
+                self.flush_window_position_save();
                 self._tray = None;
                 tx.quit();
             }
@@ -149,7 +150,9 @@ impl PaletteView {
     }
 
     pub(super) fn hide(&mut self, tx: &mut Tx) {
+        self.flush_window_position_save();
         self.visible = false;
+        self.palette_focused = false;
         self.app_handle.hide();
         self.action_panel = None;
         self.modal = None;
@@ -174,6 +177,7 @@ impl PaletteView {
                     return;
                 }
                 Effect::Quit => {
+                    self.flush_window_position_save();
                     self._tray = None;
                     tx.quit();
                     return;

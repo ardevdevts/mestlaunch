@@ -29,6 +29,8 @@ pub mod render;
 
 pub(super) use settings_controls::SelectKind;
 
+const WINDOW_POSITION_SAVE_DELAY_MS: u64 = 250;
+
 #[derive(Clone)]
 pub(super) enum PaletteRow {
     Header { title: &'static str },
@@ -122,6 +124,9 @@ pub struct PaletteView {
     pub(super) runtime_services: bool,
     pub(super) clipboard_dirty: bool,
     pub(super) clipboard_pending_since: Option<Instant>,
+    pub(super) window_position: Option<(i32, i32)>,
+    pub(super) window_position_save_pending: bool,
+    pub(super) window_position_pending_since: Option<Instant>,
     pub(super) pending_paste: Option<isize>,
     pub(super) entry_icons: HashMap<String, Pixels>,
     pub(super) app_icon: Pixels,
@@ -132,6 +137,7 @@ impl PaletteView {
     pub fn new(app_handle: AppHandle<PaletteView>) -> Self {
         let core = AppCore::new();
         let compact_layout = core.settings.compact_empty_state;
+        let window_position = saved_window_placement(&core.settings).map(|p| p.position);
         let agent = crate::runtime::is_agent();
         apply_appearance_values(&core.settings);
         let app_icon = decode_png_to_pixels(include_bytes!("../../assets/icon.png"))
@@ -186,6 +192,9 @@ impl PaletteView {
             runtime_services: !agent && !cfg!(test) && !rune::is_headless(),
             clipboard_dirty: false,
             clipboard_pending_since: None,
+            window_position,
+            window_position_save_pending: false,
+            window_position_pending_since: None,
             pending_paste: None,
             entry_icons: HashMap::new(),
             app_icon,
@@ -218,6 +227,53 @@ impl PaletteView {
         });
         tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
         tx.resize_window_instant((width, height));
+    }
+
+    pub(super) fn on_placement(
+        &mut self,
+        placement: rune::WindowPlacement,
+        tx: &mut Tx,
+    ) -> bool {
+        if self.record_window_position(placement.position) {
+            self.window_position_save_pending = true;
+            self.window_position_pending_since = Some(Instant::now());
+            tx.wake_after(std::time::Duration::from_millis(
+                WINDOW_POSITION_SAVE_DELAY_MS,
+            ));
+        }
+        false
+    }
+
+    fn record_window_position(&mut self, position: (i32, i32)) -> bool {
+        if self.window_position == Some(position) {
+            return false;
+        }
+        self.window_position = Some(position);
+        self.core.settings.window_position = Some([position.0 as f32, position.1 as f32]);
+        true
+    }
+
+    pub(super) fn flush_window_position_save(&mut self) {
+        let mut save = self.window_position_save_pending;
+        if let Some(handle) = self
+            .palette_window
+            .clone()
+            .filter(|handle| !handle.is_closed())
+        {
+            if let Some(placement) = handle.placement() {
+                save |= self.record_window_position(placement.position);
+            } else if self.visible && cfg!(target_os = "linux") {
+                #[cfg(target_os = "linux")]
+                if let Some(position) = crate::platform::active_window_position() {
+                    save |= self.record_window_position(position);
+                }
+            }
+        }
+        if save {
+            self.window_position_save_pending = false;
+            self.window_position_pending_since = None;
+            self.core.save();
+        }
     }
 
     pub(super) fn refresh_results(&mut self) {
@@ -411,6 +467,20 @@ impl PaletteView {
                 changed = true;
             }
         }
+        if self.window_position_save_pending {
+            let wait = std::time::Duration::from_millis(WINDOW_POSITION_SAVE_DELAY_MS);
+            let elapsed = self
+                .window_position_pending_since
+                .map(|at| at.elapsed())
+                .unwrap_or(wait);
+            if elapsed < wait {
+                tx.wake_after(wait - elapsed);
+            } else {
+                self.window_position_save_pending = false;
+                self.window_position_pending_since = None;
+                self.core.save();
+            }
+        }
         if let Some(hwnd) = self.pending_paste.take() {
             if let Err(error) = crate::platform::paste_to_window(hwnd) {
                 eprintln!("mestlauch: failed to paste: {error}");
@@ -440,9 +510,13 @@ impl PaletteView {
     pub(super) fn on_focus_change(&mut self, focused: bool, tx: &mut Tx) {
         let is_settings = tx.window_key() == Some("settings");
         if !is_settings {
+            let lost_focus = self.palette_focused && !focused;
             self.palette_focused = focused;
             if focused && !self.visible {
                 self.visible = true;
+            }
+            if lost_focus && self.visible {
+                self.hide(tx);
             }
         }
     }
@@ -524,6 +598,27 @@ pub fn palette_view(s: &PaletteView, cx: &mut rune::Cx<PaletteView>) -> rune::El
     render::palette_view(s, cx)
 }
 
+pub(super) fn saved_window_origin(
+    settings: &crate::core::settings::Settings,
+) -> Option<(i32, i32)> {
+    let [x, y] = settings.window_position?;
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    Some((x.round() as i32, y.round() as i32))
+}
+
+pub(super) fn saved_window_placement(
+    settings: &crate::core::settings::Settings,
+) -> Option<rune::WindowPlacement> {
+    let position = saved_window_origin(settings)?;
+    Some(rune::WindowPlacement {
+        position,
+        scale: 1.0,
+        ..Default::default()
+    })
+}
+
 pub fn open_palette() {
     let agent = crate::runtime::is_agent();
     if agent {
@@ -540,6 +635,7 @@ pub fn open_palette() {
         crate::platform::cleanup_legacy_shortcuts();
     }
     let settings = crate::storage::load_settings();
+    let saved_placement = saved_window_placement(&settings);
     apply_appearance_values(&settings);
     let width = ui::sp(settings.window_width);
     let compact_height = ui::sp(HEADER_HEIGHT);
@@ -572,7 +668,12 @@ pub fn open_palette() {
         .color_scheme(rune::ColorScheme::Dark)
         .on_key_capture(PaletteView::on_key_capture)
         .on_focus(PaletteView::on_focus_change)
+        .on_placement(PaletteView::on_placement)
         .on_close_request(PaletteView::on_close_request);
+    let app = match saved_placement {
+        Some(placement) => app.window_placement(placement),
+        None => app,
+    };
     let app = if agent || rune::is_headless() {
         app
     } else {
@@ -583,7 +684,13 @@ pub fn open_palette() {
         let handle = ready_handle.clone();
         let wh = window_handle.clone();
         #[cfg(target_os = "linux")]
-        crate::platform::pin_launcher_top_left(window_handle, width, height, expanded_height);
+        crate::platform::pin_launcher_top_left(
+            window_handle,
+            width,
+            height,
+            expanded_height,
+            saved_window_origin(&crate::storage::load_settings()),
+        );
         handle.update(move |s, tx| {
             if s.palette_window.is_none() {
                 s.palette_window = Some(wh);

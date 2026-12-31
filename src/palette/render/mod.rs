@@ -118,7 +118,6 @@ fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
             row()
                 .grow(1.0)
                 .min_w(0.0)
-                .no_window_drag()
                 .child(input),
         );
     if !compact {
