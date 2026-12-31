@@ -434,6 +434,70 @@ fn exclude_pattern_is_relative_to_deepest_scope_and_ignored_by_scanner() {
 }
 
 #[test]
+fn inline_root_entries_are_bounded_ordered_and_never_personalized() {
+    crate::runtime::init_test_profile();
+    let dir = TempDir::new("inline-root");
+    for name in [
+        "report.txt",
+        "report1.txt",
+        "report2.txt",
+        "report3.txt",
+        "report4.txt",
+        "report5.txt",
+        "report6.txt",
+    ] {
+        dir.write(name, "content");
+    }
+    let settings = settings_with_scopes(&[dir.path.clone()]);
+    let feature = FilesFeature::new();
+    feature.index().scan_sync(&settings, None);
+    let ctx = FeatureContext {
+        settings: &settings,
+        now: 0.0,
+        currency: &Arc::new(std::sync::RwLock::new(CurrencyRates::default())),
+    };
+
+    let entries = feature.entries("report", &ctx);
+    let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "report.txt",
+            "report1.txt",
+            "report2.txt",
+            "report3.txt",
+            "report4.txt"
+        ]
+    );
+    for entry in &entries {
+        assert_eq!(entry.kind, EntryKind::File);
+        assert!(entry.id.starts_with("file:"));
+        assert_eq!(entry.preference_key, entry.id);
+        assert!(entry.is_query_driven());
+        let EntryPayload::File { path, .. } = &entry.payload else {
+            panic!("inline rows must carry EntryPayload::File");
+        };
+        assert_eq!(entry.id, format!("file:{}", glob_path(path)));
+    }
+    assert!(feature.entries("", &ctx).is_empty());
+    assert!(feature.entries("   ", &ctx).is_empty());
+    assert!(feature.entries("zzzznomatch", &ctx).is_empty());
+    assert!(
+        !feature.index().started(),
+        "headless tests must never implicitly scan the developer's real $HOME"
+    );
+
+    let mut disabled = settings.clone();
+    disabled.files_inline_in_root = false;
+    let disabled_ctx = FeatureContext {
+        settings: &disabled,
+        now: 0.0,
+        currency: ctx.currency,
+    };
+    assert!(feature.entries("report", &disabled_ctx).is_empty());
+}
+
+#[test]
 fn opening_a_file_records_recent_without_frecency() {
     crate::runtime::init_test_profile();
     crate::runtime::reset_test_profile();

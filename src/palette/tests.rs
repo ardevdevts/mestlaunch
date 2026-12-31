@@ -7,8 +7,9 @@ use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use crate::app::{Effect, now_secs};
 use crate::core::clipboard::ClipboardPayload;
 use crate::core::hotkey::Hotkey;
+use crate::core::path::glob_path;
 use crate::core::settings::Settings;
-use crate::core::{ActionCommand, CommandView, SettingsTab};
+use crate::core::{ActionCommand, CommandView, Entry, EntryKind, EntryPayload, SettingsTab};
 use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord};
 use crate::features::files::recent::RecentFiles;
 use crate::palette::SelectKind;
@@ -943,6 +944,260 @@ fn files_view_ctrl_k_opens_file_actions() {
             .title,
         "Open File"
     );
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+}
+
+fn inline_root_scope(name: &str, files: &[&str]) -> PathBuf {
+    let dir = files_fixture_dir(name);
+    for rel in files {
+        let path = dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create inline fixture parent");
+        }
+        std::fs::write(&path, "inline fixture").expect("write inline fixture");
+    }
+    dir
+}
+
+fn seed_inline_root_index(rt: &mut Runtime<PaletteView>, scope: &Path) {
+    let settings = Settings {
+        files_scopes: vec![scope.to_path_buf()],
+        ..Settings::default()
+    };
+    rt.update(|s, _| {
+        s.core.settings = settings.clone();
+        let index = s.core.files_index().expect("file index service");
+        assert!(!index.scan_sync(&settings, None).cancelled);
+    });
+    rt.frame(1.0 / 30.0);
+}
+
+fn type_root_query(rt: &mut Runtime<PaletteView>, query: &str) {
+    if !query.is_empty() {
+        rt.key(key(Key::Text(query.into()), Mods::default()));
+    } else {
+        rt.update(|s, tx| s.set_search_query(String::new(), tx));
+    }
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.query, query);
+}
+
+fn root_section_kinds(rt: &Runtime<PaletteView>) -> Vec<EntryKind> {
+    rt.state.sections.iter().map(|section| section.kind).collect()
+}
+
+fn root_file_entries(rt: &Runtime<PaletteView>) -> Vec<Entry> {
+    rt.state
+        .sections
+        .iter()
+        .filter(|section| section.kind == EntryKind::File)
+        .flat_map(|section| section.entries.iter().map(|ranked| ranked.entry.clone()))
+        .collect()
+}
+
+fn wait_for_index_idle(rt: &Runtime<PaletteView>) {
+    let index = rt.state.core.files_index().expect("file index service");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while index.is_indexing() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!index.is_indexing(), "background file scan did not finish");
+}
+
+#[test]
+fn root_search_blends_top_five_inline_files_between_apps_and_web_fallback() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope(
+        "root-blend",
+        &[
+            "report.txt",
+            "report1.txt",
+            "report2.txt",
+            "report3.txt",
+            "report4.txt",
+            "report5.txt",
+            "report6.txt",
+        ],
+    );
+    seed_inline_root_index(&mut rt, &scope);
+    type_root_query(&mut rt, "report");
+
+    let kinds = root_section_kinds(&rt);
+    let files_pos = kinds
+        .iter()
+        .position(|kind| *kind == EntryKind::File)
+        .expect("Files section");
+    let web_pos = kinds
+        .iter()
+        .position(|kind| *kind == EntryKind::QueryResult)
+        .expect("web fallback section");
+    assert!(files_pos < web_pos, "Files must sit above web search");
+    assert!(kinds[..files_pos].iter().all(|kind| matches!(
+        kind,
+        EntryKind::Calculator | EntryKind::SystemAction | EntryKind::Command | EntryKind::Application
+    )));
+    assert_eq!(rt.state.sections[files_pos].title, "Files");
+
+    let files = root_file_entries(&rt);
+    let names: Vec<&str> = files.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "report.txt",
+            "report1.txt",
+            "report2.txt",
+            "report3.txt",
+            "report4.txt"
+        ]
+    );
+    for entry in &files {
+        assert_eq!(entry.kind, EntryKind::File);
+        assert_eq!(entry.preference_key, entry.id);
+        assert!(entry.is_query_driven());
+        let EntryPayload::File { path, .. } = &entry.payload else {
+            panic!("inline rows must carry EntryPayload::File");
+        };
+        assert!(path.starts_with(&scope));
+        assert_eq!(entry.id, format!("file:{}", glob_path(path)));
+    }
+    assert!(rt.find("entry-row-0").is_some());
+    assert!(rt.state.core.settings.aliases.is_empty());
+    assert!(rt.state.core.settings.favorites.is_empty());
+    assert!(rt.state.core.settings.disabled_entries.is_empty());
+    assert!(rt.state.core.settings.entry_hotkeys.is_empty());
+    assert!(rt.state.core.settings.frecency.visits.is_empty());
+}
+
+#[test]
+fn root_search_inline_files_honor_toggle_and_empty_query() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope("root-toggle", &["report.txt", "report1.txt"]);
+    seed_inline_root_index(&mut rt, &scope);
+    type_root_query(&mut rt, "report");
+    assert_eq!(root_file_entries(&rt).len(), 2);
+
+    rt.update(|s, _| s.core.settings.files_inline_in_root = false);
+    rt.update(|s, tx| s.apply_effects(vec![Effect::RefreshEntries], tx));
+    rt.frame(1.0 / 30.0);
+    assert!(root_file_entries(&rt).is_empty());
+    assert!(root_section_kinds(&rt).contains(&EntryKind::QueryResult));
+
+    rt.update(|s, _| s.core.settings.files_inline_in_root = true);
+    type_root_query(&mut rt, "");
+    assert!(!root_section_kinds(&rt).contains(&EntryKind::File));
+    assert!(root_file_entries(&rt).is_empty());
+
+    type_root_query(&mut rt, "report");
+    assert_eq!(root_file_entries(&rt).len(), 2);
+}
+
+#[test]
+fn root_search_inline_files_lazy_start_with_isolated_temp_scope() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope("root-lazy", &["alpha.txt"]);
+    let settings = Settings {
+        files_scopes: vec![scope.clone()],
+        ..Settings::default()
+    };
+    rt.update(|s, _| s.core.settings = settings.clone());
+    assert!(
+        !rt.state
+            .core
+            .files_index()
+            .expect("file index service")
+            .started()
+    );
+
+    // Explicit isolated-scope seam (PER-86 pattern); headless root typing never
+    // implicitly scans the developer's real $HOME.
+    rt.update(|s, _| s.ensure_files_index_started_with(&settings));
+    assert!(
+        rt.state
+            .core
+            .files_index()
+            .expect("file index service")
+            .started()
+    );
+    wait_for_index_idle(&rt);
+
+    rt.update(|s, tx| s.set_search_query("alpha".into(), tx));
+    rt.frame(1.0 / 30.0);
+    let files = root_file_entries(&rt);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "alpha.txt");
+    assert!(matches!(
+        &files[0].payload,
+        EntryPayload::File { path, .. } if path == &scope.join("alpha.txt")
+    ));
+}
+
+#[test]
+fn root_search_failing_or_empty_index_adds_no_rows_without_breaking_typing() {
+    let (_guard, mut rt) = test_runtime();
+    let cache_path = crate::runtime::data_dir()
+        .expect("test profile data dir")
+        .join("files_index.json");
+    std::fs::write(&cache_path, "{ not valid json").expect("write corrupt cache");
+    let settings = Settings {
+        files_scopes: Vec::new(),
+        ..Settings::default()
+    };
+    rt.update(|s, _| s.core.settings = settings.clone());
+    rt.update(|s, _| s.ensure_files_index_started_with(&settings));
+    wait_for_index_idle(&rt);
+    assert!(
+        rt.state
+            .core
+            .files_index()
+            .expect("file index service")
+            .snapshot()
+            .records
+            .is_empty()
+    );
+
+    type_root_query(&mut rt, "xyz");
+    assert_eq!(rt.state.query, "xyz");
+    assert!(root_file_entries(&rt).is_empty());
+    assert!(root_section_kinds(&rt).contains(&EntryKind::QueryResult));
+    assert!(rt.find("entry-row-0").is_some());
+}
+
+#[test]
+fn root_search_inline_file_ctrl_k_exposes_open_action_without_configure_actions() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope("root-actions", &["notes.txt"]);
+    seed_inline_root_index(&mut rt, &scope);
+    type_root_query(&mut rt, "notes");
+    let files = root_file_entries(&rt);
+    assert_eq!(files.len(), 1);
+    let file_path = match &files[0].payload {
+        EntryPayload::File { path, .. } => path.clone(),
+        _ => panic!("inline row must carry EntryPayload::File"),
+    };
+    let selected = rt
+        .state
+        .flat_entries
+        .iter()
+        .position(|ranked| ranked.entry.id == files[0].id)
+        .expect("inline file in flat entries");
+    rt.update(|s, _| s.selected = selected);
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+
+    let panel = rt.state.action_panel.as_ref().expect("action panel");
+    assert_eq!(panel.current_level().title, "notes.txt");
+    let actions = &panel.current_level().actions;
+    assert_eq!(actions[0].title, "Open File");
+    assert!(actions[0].primary);
+    assert_eq!(actions[0].command, ActionCommand::OpenFile(file_path));
+    assert!(actions.iter().all(|action| !matches!(
+        action.title.as_str(),
+        "Configure Command" | "Add to Favorites" | "Set Hotkey" | "Set Alias" | "Disable"
+    )));
+    assert!(rt.find("action-row-0").is_some());
+
     rt.key(key(Key::Enter, Mods::default()));
     rt.frame(1.0 / 30.0);
     assert!(!rt.state.visible);
