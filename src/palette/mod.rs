@@ -532,6 +532,13 @@ pub fn open_palette() {
             crate::runtime::profile_label()
         );
     }
+    #[cfg(target_os = "linux")]
+    if !agent && !rune::is_headless() && !cfg!(test) {
+        if let Err(error) = crate::platform::ensure_desktop_entry() {
+            eprintln!("mestlauch: failed to install desktop entry: {error}");
+        }
+        crate::platform::cleanup_legacy_shortcuts();
+    }
     let settings = crate::storage::load_settings();
     apply_appearance_values(&settings);
     let width = ui::sp(settings.window_width);

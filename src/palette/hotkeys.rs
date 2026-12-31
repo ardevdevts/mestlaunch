@@ -13,6 +13,40 @@ fn rune_shortcut(hotkey: &Hotkey) -> Result<Shortcut, String> {
         .map_err(|error| format!("{}: {error}", hotkey.display()))
 }
 
+fn slug(value: &str) -> String {
+    let mut out = String::new();
+    let mut pending_dash = false;
+    for ch in value.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            pending_dash = false;
+        } else if !out.is_empty() && !pending_dash {
+            out.push('-');
+            pending_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "shortcut".to_string()
+    } else {
+        out
+    }
+}
+
+/// Stable, readable GlobalShortcuts portal id. The chord is part of the id so
+/// KDE treats a changed binding as a new shortcut and prompts to rebind it;
+/// KDE ignores `preferred_trigger` for shortcut ids it has already seen.
+fn portal_shortcut_id(target: &HotkeyTarget, shortcut: &Shortcut) -> String {
+    let target = match target {
+        HotkeyTarget::ToggleLauncher => "launcher".to_string(),
+        HotkeyTarget::RunCommand(command_id) => format!("command-{}", slug(command_id)),
+        HotkeyTarget::OpenEntry(preference_key) => format!("entry-{}", slug(preference_key)),
+    };
+    format!("{target}-{}", slug(&shortcut.to_string()))
+}
+
 impl PaletteView {
     pub(super) fn reload_hotkeys(&mut self, _tx: &mut Tx) {
         for id in self.hotkeys.drain(..) {
@@ -52,9 +86,16 @@ impl PaletteView {
                         continue;
                     }
                 };
-                match self.app_handle.register_shortcut(shortcut, |s, tx| {
-                    s.on_hotkey_event(0, tx);
-                }) {
+                let portal_id =
+                    portal_shortcut_id(&HotkeyTarget::ToggleLauncher, &shortcut);
+                match self.app_handle.register_shortcut_named(
+                    shortcut,
+                    portal_id,
+                    "Open Launcher",
+                    |s, tx| {
+                        s.on_hotkey_event(0, tx);
+                    },
+                ) {
                     Ok(handle) => {
                         if candidate != self.core.settings.launcher_hotkey {
                             self.core.settings.launcher_hotkey = candidate;
@@ -112,9 +153,15 @@ impl PaletteView {
                     continue;
                 }
             };
-            match self.app_handle.register_shortcut(shortcut, move |s, tx| {
-                s.on_hotkey_event(event_id, tx);
-            }) {
+            let portal_id = portal_shortcut_id(&binding.target, &shortcut);
+            match self.app_handle.register_shortcut_named(
+                shortcut,
+                portal_id,
+                label.clone(),
+                move |s, tx| {
+                    s.on_hotkey_event(event_id, tx);
+                },
+            ) {
                 Ok(handle) => {
                     self.hotkeys.push(handle);
                     self.hotkey_targets.insert(event_id, binding.target.clone());

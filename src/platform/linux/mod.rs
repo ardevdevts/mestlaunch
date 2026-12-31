@@ -1,8 +1,10 @@
 mod clipboard;
 mod datetime;
 mod desktop;
+mod desktop_entry;
 mod http;
 mod icon;
+mod kde;
 mod locale;
 mod shell;
 mod uri;
@@ -16,8 +18,10 @@ pub use datetime::format_local_datetime;
 #[allow(unused_imports)]
 pub use desktop::DesktopApp;
 pub use desktop::scan_desktop_apps;
+pub use desktop_entry::ensure_desktop_entry;
 pub use http::http_get;
 pub use icon::extract_icon_png;
+pub use kde::cleanup_legacy_shortcuts;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use window::{foreground_app_name, foreground_window, paste_to_window};
