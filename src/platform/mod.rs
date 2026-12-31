@@ -1,11 +1,13 @@
 use std::path::Path;
 
 pub mod file_actions;
+pub mod folder_picker;
 
 pub use file_actions::{
     copy_file_to_clipboard, duplicate_file, open_in_terminal, preview_file, recycle_path,
     rename_file, run_as_admin,
 };
+pub use folder_picker::pick_folder;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolumeKind {
