@@ -3,13 +3,68 @@ name: Release
 on:
   push:
     tags:
-      - "**"
+      - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  test:
+    name: Test (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-test
+
+      - name: Run tests
+        run: cargo test --locked
+
+  build-linux:
+    name: Build Linux packages (x86_64)
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-release
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm file desktop-file-utils
+
+      - name: Validate desktop entry
+        run: desktop-file-validate packaging/linux/mestlauch.desktop
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Build deb, rpm, AppImage and tarball
+        run: ./packaging/linux/build-packages.sh
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/*
+          if-no-files-found: error
+
   build-windows:
+    name: Build Windows executable (x64)
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +72,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-release
 
       - name: Build release
         run: cargo build --release --locked
@@ -25,17 +82,32 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/mestlauch.exe "dist/mestlauch-${{ github.ref_name }}-windows-x64.exe"
+          Copy-Item target/release/mestlaunch.exe "dist/mestlauch-${{ github.ref_name }}-windows-x64.exe"
 
-      - name: Upload artifact
+      - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mestlauch-${{ github.ref_name }}-windows-x64
+          name: windows-exe
           path: dist/mestlauch-${{ github.ref_name }}-windows-x64.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh dist
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/mestlauch-${{ github.ref_name }}-windows-x64.exe
+          files: dist/*
           generate_release_notes: true
           fail_on_unmatched_files: true
