@@ -865,6 +865,59 @@ fn files_view_selection_preserves_path_and_falls_to_neighbor_on_refresh() {
 }
 
 #[test]
+fn files_view_poll_refreshes_in_place_on_index_revision_and_keeps_selection() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("poll-refresh");
+    let a = scope.join("a.txt");
+    let b = scope.join("b.txt");
+    let c = scope.join("c.txt");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![test_file_record(a.clone(), false), test_file_record(b.clone(), false)],
+        Vec::new(),
+    );
+    open_files_via_command(&mut rt);
+    rt.key(key(Key::Text("t".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    rt.key(key(Key::Down, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_rows[rt.state.files_selected].path, b);
+    let revision_before = rt.state.files_index_revision;
+
+    // Publish a new snapshot while the view is open, without an explicit
+    // Effect::RefreshEntries. Polling must detect the revision and re-filter.
+    let cache = FileIndex {
+        version: CACHE_VERSION,
+        records: vec![
+            test_file_record(a.clone(), false),
+            test_file_record(b.clone(), false),
+            test_file_record(c, false),
+        ],
+        scopes: vec![scope.clone()],
+        offline_scopes: Vec::new(),
+        scanned_at: Some(now_secs() as u64),
+        include_hidden: false,
+        ignore_patterns: Vec::new(),
+    };
+    let cache_path = files_test_cache_path();
+    crate::storage::write_json_atomic_at(&cache_path, &cache).expect("write refreshed cache");
+    rt.update(|s, _| {
+        let index = s.core.files_index().expect("file index service");
+        assert!(index.load_cache_from(&cache_path));
+        assert!(index.revision() > revision_before);
+    });
+    rt.frame(1.0 / 30.0);
+
+    assert_eq!(rt.state.files_rows.len(), 3);
+    assert_eq!(rt.state.files_rows[rt.state.files_selected].path, b);
+    assert_eq!(
+        rt.state.files_index_revision,
+        rt.state.core.files_index().unwrap().revision()
+    );
+}
+
+#[test]
 fn files_view_empty_states_and_lazy_index_start_with_temp_scope() {
     let (_guard, mut rt) = test_runtime();
     let scope = files_fixture_dir("lazy");

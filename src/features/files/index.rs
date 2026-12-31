@@ -1,3 +1,4 @@
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -8,9 +9,12 @@ use crate::core::path::path_key;
 use crate::core::settings::Settings;
 use crate::features::files::model::{CACHE_VERSION, FileIndex, IndexConfig};
 use crate::features::files::recent::RecentFiles;
-use crate::features::files::scan::{self, ScanResult};
+use crate::features::files::scan::{self, DirItem, ScanResult};
 use crate::features::files::watch::{self, DEFAULT_DEBOUNCE, RECONNECT_POLL, RefreshKind};
 use crate::storage;
+
+/// Injectable directory reader for deterministic cancellation tests.
+type ReadDirFn = Arc<dyn Fn(&Path) -> io::Result<Vec<DirItem>> + Send + Sync>;
 
 #[derive(Clone)]
 struct IndexState {
@@ -19,6 +23,7 @@ struct IndexState {
     recent: Arc<RwLock<RecentFiles>>,
     gate: Arc<Mutex<()>>,
     revision: Arc<AtomicU64>,
+    read_dir: Option<ReadDirFn>,
 }
 
 /// Status exposed for Settings → Files (PER-91) and diagnostics.
@@ -77,6 +82,7 @@ impl FileIndexService {
                 recent: Arc::new(RwLock::new(RecentFiles::default())),
                 gate: Arc::new(Mutex::new(())),
                 revision: Arc::new(AtomicU64::new(0)),
+                read_dir: None,
             },
             started: AtomicBool::new(false),
             active_cancel: Mutex::new(None),
@@ -102,6 +108,13 @@ impl FileIndexService {
             .backend
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(backend);
+        self
+    }
+
+    /// Override directory enumeration (used by cancellation tests).
+    #[allow(dead_code)]
+    pub fn with_read_dir(mut self, read_dir: ReadDirFn) -> Self {
+        self.state.read_dir = Some(read_dir);
         self
     }
 
@@ -461,7 +474,13 @@ fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
         .read()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    let result = scan::scan_scopes(&config, &cancel);
+    let result = match &state.read_dir {
+        Some(read_dir) => {
+            let read_dir = Arc::clone(read_dir);
+            scan::scan_scopes_with(&config, &cancel, move |path| read_dir(path))
+        }
+        None => scan::scan_scopes(&config, &cancel),
+    };
     if result.cancelled || cancel.load(Ordering::SeqCst) {
         return;
     }

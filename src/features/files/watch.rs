@@ -319,10 +319,11 @@ impl<B: WatchBackend, S: RefreshSink> Supervisor<B, S> {
             }
             SignalKind::Overflow => {
                 // A dropped event buffer may have hidden structural changes:
-                // re-attach the root watch and force a full resync.
+                // re-attach the root watch and force a full resync, clearing
+                // any pending debounced refresh.
                 self.watched.remove(&root);
                 let _ = self.attach(&root);
-                Some(RefreshKind::Resync)
+                self.debounce.push(SignalKind::Overflow, now)
             }
             SignalKind::Disconnected => {
                 self.watched.remove(&root);
@@ -332,7 +333,7 @@ impl<B: WatchBackend, S: RefreshSink> Supervisor<B, S> {
             SignalKind::Reconnected => {
                 self.offline.remove(&root);
                 let _ = self.attach(&root);
-                Some(RefreshKind::Resync)
+                self.debounce.push(SignalKind::Reconnected, now)
             }
         };
         if let Some(kind) = immediate.or_else(|| self.debounce.poll(now)) {
@@ -465,30 +466,29 @@ pub mod testing {
         }
 
         pub fn set_unavailable(&self, root: &Path, unavailable: bool) {
+            let root = normalize_path(root);
             let mut state = self
                 .state
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             if unavailable {
-                state.unavailable.insert(root.to_path_buf());
+                state.unavailable.insert(root);
             } else {
-                state.unavailable.remove(root);
+                state.unavailable.remove(&root);
             }
         }
 
         pub fn signal(&self, root: &Path, kind: SignalKind) {
+            let root = normalize_path(root);
             let tx = self
                 .state
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .signals
-                .get(root)
+                .get(&root)
                 .cloned();
             if let Some(tx) = tx {
-                let _ = tx.send(WatchSignal {
-                    root: root.to_path_buf(),
-                    kind,
-                });
+                let _ = tx.send(WatchSignal { root, kind });
             }
         }
     }

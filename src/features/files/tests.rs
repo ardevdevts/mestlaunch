@@ -2,7 +2,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::app::{AppCore, Effect};
 use crate::core::path::glob_path;
@@ -16,6 +18,8 @@ use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord};
 use crate::features::files::recent::RecentFiles;
 use crate::features::files::scan::{self, DirItem, read_dir_items};
 use crate::features::files::search::search_records;
+use crate::features::files::watch::testing::{FakeBackend, RecordingSink};
+use crate::features::files::watch::{RefreshKind, SignalKind, Watcher};
 use crate::features::files::{FilesFeature, exclude_pattern_for};
 use crate::core::CurrencyRates;
 
@@ -512,4 +516,251 @@ fn opening_a_file_records_recent_without_frecency() {
     let index = core.files_index().expect("files index service");
     assert_eq!(index.recent().first(), Some(&path));
     assert!(core.settings.frecency.visits.is_empty());
+}
+
+fn wait_until<F: Fn() -> bool>(message: &str, predicate: F) {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < deadline {
+        if predicate() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("timed out waiting for: {message}");
+}
+
+#[test]
+fn watcher_burst_of_changes_coalesces_into_one_refresh() {
+    let dir = TempDir::new("watch-burst");
+    dir.write("first.txt", "first");
+    let fake = FakeBackend::default();
+    let service = Arc::new(
+        FileIndexService::new()
+            .with_debounce(Duration::from_millis(60))
+            .with_watch_backend(Box::new(fake.clone())),
+    );
+    let settings = settings_with_scopes(&[dir.path.clone()]);
+    service.ensure_started(&settings);
+    wait_until("initial scan", || {
+        service.revision() >= 1 && !service.is_indexing()
+    });
+    assert_eq!(service.snapshot().records.len(), 1);
+    assert_eq!(fake.watched_roots(), vec![crate::core::path::normalize_path(&dir.path)]);
+
+    // A burst of creates, a rename, and deletes all inside one debounce window.
+    dir.write("second.txt", "second");
+    fake.signal(&dir.path, SignalKind::Changed);
+    dir.write("temp.txt", "temp");
+    fake.signal(&dir.path, SignalKind::Changed);
+    fs::rename(dir.path.join("temp.txt"), dir.path.join("renamed.txt"))
+        .expect("rename fixture");
+    fake.signal(&dir.path, SignalKind::Changed);
+    fs::remove_file(dir.path.join("first.txt")).expect("delete fixture");
+    fake.signal(&dir.path, SignalKind::Changed);
+
+    let before = service.revision();
+    wait_until("one coalesced refresh", || {
+        service.revision() == before + 1 && !service.is_indexing()
+    });
+    std::thread::sleep(Duration::from_millis(130));
+    assert_eq!(
+        service.revision(),
+        before + 1,
+        "burst must produce exactly one refresh"
+    );
+    let names: Vec<String> = service
+        .snapshot()
+        .records
+        .iter()
+        .map(|record| record.name.clone())
+        .collect();
+    assert_eq!(names, vec!["renamed.txt", "second.txt"]);
+}
+
+#[test]
+fn watcher_overflow_forces_full_resync_and_cancels_pending_refresh() {
+    let dir = TempDir::new("watch-overflow");
+    let fake = FakeBackend::default();
+    let sink = Arc::new(RecordingSink::default());
+    let watcher = Watcher::start(
+        fake.clone(),
+        sink.clone(),
+        vec![dir.path.clone()],
+        Duration::from_millis(150),
+        Duration::from_millis(100),
+    );
+    wait_until("root watched", || fake.watched_roots().len() == 1);
+
+    fake.signal(&dir.path, SignalKind::Changed);
+    fake.signal(&dir.path, SignalKind::Changed);
+    fake.signal(&dir.path, SignalKind::Overflow);
+    wait_until("immediate resync", || !sink.events().is_empty());
+    assert_eq!(sink.events(), vec![RefreshKind::Resync]);
+    std::thread::sleep(Duration::from_millis(220));
+    assert_eq!(
+        sink.events(),
+        vec![RefreshKind::Resync],
+        "overflow replaces the pending debounced refresh"
+    );
+    drop(watcher);
+
+    // Overflow also resyncs the index service itself.
+    let service = Arc::new(
+        FileIndexService::new()
+            .with_debounce(Duration::from_millis(30))
+            .with_watch_backend(Box::new(fake.clone())),
+    );
+    let settings = settings_with_scopes(&[dir.path.clone()]);
+    service.ensure_started(&settings);
+    wait_until("initial empty scan", || {
+        service.revision() >= 1 && !service.is_indexing()
+    });
+    dir.write("late.txt", "late");
+    let before = service.revision();
+    fake.signal(&dir.path, SignalKind::Overflow);
+    wait_until("resync picks up missed change", || {
+        service.revision() == before + 1 && !service.is_indexing()
+    });
+    assert_eq!(service.snapshot().records.len(), 1);
+    assert_eq!(service.snapshot().records[0].name, "late.txt");
+}
+
+#[test]
+fn watcher_disconnected_root_resyncs_on_reconnect() {
+    let dir = TempDir::new("watch-reconnect");
+    let fake = FakeBackend::default();
+    let sink = Arc::new(RecordingSink::default());
+    let watcher = Watcher::start(
+        fake.clone(),
+        sink.clone(),
+        vec![dir.path.clone()],
+        Duration::from_millis(30),
+        Duration::from_millis(40),
+    );
+    wait_until("root watched", || fake.watched_roots().len() == 1);
+
+    fake.set_unavailable(&dir.path, true);
+    fake.signal(&dir.path, SignalKind::Disconnected);
+    wait_until("disconnect resync", || !sink.events().is_empty());
+    assert_eq!(sink.events(), vec![RefreshKind::Resync]);
+    assert!(fake.watched_roots().is_empty());
+
+    // No explicit Reconnected signal: the reconnect probe reattaches and
+    // requests a full resync.
+    fake.set_unavailable(&dir.path, false);
+    wait_until("reconnect probe resync", || sink.events().len() == 2);
+    assert_eq!(sink.events()[1], RefreshKind::Resync);
+    assert_eq!(fake.watched_roots().len(), 1);
+    drop(watcher);
+
+    // A missing scope root is reported offline and indexed when it reappears.
+    let scope = TempDir::new("detachable");
+    let external = dir.path.join("usb-mount");
+    let service = Arc::new(
+        FileIndexService::new()
+            .with_debounce(Duration::from_millis(20))
+            .with_watch_backend(Box::new(fake.clone())),
+    );
+    let settings = settings_with_scopes(&[scope.path.clone(), external.clone()]);
+    service.ensure_started(&settings);
+    wait_until("initial scan with offline scope", || {
+        service.revision() >= 1 && !service.is_indexing()
+    });
+    assert!(service
+        .status()
+        .offline_scopes
+        .iter()
+        .any(|root| root == &external));
+
+    fs::create_dir_all(&external).expect("attach external mount");
+    fs::write(external.join("from-usb.txt"), "usb").expect("write on external mount");
+    let before = service.revision();
+    wait_until("external mount rescanned", || {
+        service.revision() > before && !service.is_indexing()
+    });
+    assert!(service
+        .snapshot()
+        .records
+        .iter()
+        .any(|record| record.name == "from-usb.txt"));
+    assert!(service.status().offline_scopes.is_empty());
+}
+
+#[test]
+fn live_settings_changes_reindex_and_update_watched_roots_without_restart() {
+    let first = TempDir::new("live-first");
+    let second = TempDir::new("live-second");
+    first.write("keep.txt", "keep");
+    first.write("skip.txt", "skip");
+    let fake = FakeBackend::default();
+    let service = Arc::new(
+        FileIndexService::new()
+            .with_debounce(Duration::from_millis(30))
+            .with_watch_backend(Box::new(fake.clone())),
+    );
+    let mut settings = settings_with_scopes(&[first.path.clone()]);
+    service.ensure_started(&settings);
+    wait_until("initial live scan", || {
+        service.revision() >= 1 && !service.is_indexing()
+    });
+    let status = service.status();
+    assert!(status.started && status.watcher_active);
+    assert_eq!(status.records, 2);
+    assert_eq!(fake.watched_roots().len(), 1);
+
+    settings.files_ignore_patterns.push("skip.txt".into());
+    settings.files_scopes.push(second.path.clone());
+    let before = service.revision();
+    assert!(service.apply_settings(&settings), "crawl settings changed");
+    wait_until("reindex after settings change", || {
+        service.revision() == before + 1 && !service.is_indexing()
+    });
+    wait_until("new scope watched", || fake.watched_roots().len() == 2);
+    let names: Vec<String> = service
+        .snapshot()
+        .records
+        .iter()
+        .map(|record| record.name.clone())
+        .collect();
+    assert_eq!(names, vec!["keep.txt"]);
+    assert!(!service.apply_settings(&settings), "no redundant reindex");
+}
+
+#[test]
+fn stop_indexing_cancels_in_flight_scan_and_keeps_last_good_snapshot() {
+    let dir = TempDir::new("stop-scan");
+    dir.write("first.txt", "first");
+    let settings = settings_with_scopes(&[dir.path.clone()]);
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    let service = Arc::new(
+        FileIndexService::new()
+            .with_read_dir(Arc::new(move |path: &Path| {
+                let _ = entered_tx.send(());
+                let _ = release_rx
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .recv_timeout(Duration::from_secs(3));
+                read_dir_items(path)
+            })),
+    );
+    service.scan_sync(&settings, None);
+    let revision = service.revision();
+    assert_eq!(service.snapshot().records.len(), 1);
+
+    dir.write("second.txt", "second");
+    let cache = dir.path.join("should-not-write-cache.json");
+    service.start_scan_with_cache(cache.clone(), false);
+    entered_rx
+        .recv_timeout(Duration::from_secs(3))
+        .expect("scan entered read_dir");
+    service.cancel();
+    drop(release_tx);
+    wait_until("cancelled scan finishes", || !service.is_indexing());
+
+    assert_eq!(service.revision(), revision, "cancelled scan did not publish");
+    assert_eq!(service.snapshot().records.len(), 1);
+    assert_eq!(service.snapshot().records[0].name, "first.txt");
+    assert!(!cache.exists(), "cancelled scan did not write cache");
 }
