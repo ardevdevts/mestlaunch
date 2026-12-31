@@ -166,6 +166,14 @@ impl PaletteView {
         self.flush_window_position_save();
         self.visible = false;
         self.palette_focused = false;
+        self.window_animation_release_at = None;
+        if let Some(window) = self
+            .palette_window
+            .as_ref()
+            .filter(|handle| !handle.is_closed())
+        {
+            crate::platform::prepare_launcher_window_hide(window);
+        }
         self.app_handle.hide();
         self.action_panel = None;
         self.modal = None;

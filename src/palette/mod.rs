@@ -126,6 +126,7 @@ pub struct PaletteView {
     pub(super) clipboard_dirty: bool,
     pub(super) clipboard_pending_since: Option<Instant>,
     pub(super) window_position: Option<(i32, i32)>,
+    pub(super) window_animation_release_at: Option<Instant>,
     pub(super) window_position_save_pending: bool,
     pub(super) window_position_pending_since: Option<Instant>,
     pub(super) pending_paste: Option<isize>,
@@ -195,6 +196,7 @@ impl PaletteView {
             clipboard_dirty: false,
             clipboard_pending_since: None,
             window_position,
+            window_animation_release_at: None,
             window_position_save_pending: false,
             window_position_pending_since: None,
             pending_paste: None,
@@ -478,6 +480,22 @@ impl PaletteView {
                 changed = true;
             }
         }
+        if let Some(deadline) = self.window_animation_release_at {
+            let now = Instant::now();
+            if now >= deadline {
+                self.window_animation_release_at = None;
+                if let Some(window) = self
+                    .palette_window
+                    .as_ref()
+                    .filter(|handle| !handle.is_closed())
+                {
+                    crate::platform::finish_launcher_window(window);
+                }
+                changed = true;
+            } else {
+                tx.wake_after(deadline - now);
+            }
+        }
         if self.window_position_save_pending {
             let wait = std::time::Duration::from_millis(WINDOW_POSITION_SAVE_DELAY_MS);
             let elapsed = self
@@ -669,6 +687,7 @@ pub fn open_palette() {
     let settings = crate::storage::load_settings();
     let backdrop = window_backdrop_for_settings(&settings);
     let window_opacity = settings.window_opacity;
+    let saved_origin = saved_window_origin(&settings);
     let saved_placement = saved_window_placement(&settings);
     apply_appearance_values(&settings);
     let width = ui::sp(settings.window_width);
@@ -705,7 +724,16 @@ pub fn open_palette() {
         .on_key_capture(PaletteView::on_key_capture)
         .on_focus(PaletteView::on_focus_change)
         .on_placement(PaletteView::on_placement)
-        .on_close_request(PaletteView::on_close_request);
+        .on_close_request(PaletteView::on_close_request)
+        .on_window(move |window| {
+            crate::platform::prepare_launcher_window(
+                window,
+                outer_width,
+                outer_height,
+                expanded_outer_height,
+                saved_origin,
+            );
+        });
     let app = match saved_placement {
         Some(placement) => app.window_placement(placement),
         None => app,
@@ -724,20 +752,14 @@ pub fn open_palette() {
             window_handle.set_opacity(window_opacity, None);
         }
         #[cfg(target_os = "linux")]
-        {
-            crate::platform::move_launcher_to_current_desktop_on_ready(window_handle);
-            crate::platform::pin_launcher_top_left(
-                window_handle,
-                outer_width,
-                outer_height,
-                expanded_outer_height,
-                saved_window_origin(&crate::storage::load_settings()),
-            );
-        }
+        crate::platform::move_launcher_to_current_desktop_on_ready(window_handle);
         handle.update(move |s, tx| {
             if s.palette_window.is_none() {
                 s.palette_window = Some(wh);
             }
+            s.window_animation_release_at =
+                Some(Instant::now() + std::time::Duration::from_millis(120));
+            tx.wake_after(std::time::Duration::from_millis(120));
             if !crate::runtime::is_agent() {
                 s.on_ready_services(tx);
             }

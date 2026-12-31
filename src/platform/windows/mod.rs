@@ -13,7 +13,9 @@ pub use icon::extract_icon_png;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use window::{
-    foreground_app_name, foreground_window, move_launcher_to_current_desktop, paste_to_window,
+    finish_launcher_window, foreground_app_name, foreground_window,
+    move_launcher_to_current_desktop, paste_to_window, prepare_launcher_window,
+    prepare_launcher_window_hide,
 };
 
 use std::ffi::OsStr;

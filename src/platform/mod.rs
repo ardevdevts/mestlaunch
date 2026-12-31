@@ -80,6 +80,19 @@ mod fallback {
 
     pub fn move_launcher_to_current_desktop(_window: &rune::WindowHandle) {}
 
+    pub fn prepare_launcher_window(
+        _window: &rune::WindowHandle,
+        _width: f32,
+        _initial_height: f32,
+        _expanded_height: f32,
+        _saved_position: Option<(i32, i32)>,
+    ) {
+    }
+
+    pub fn finish_launcher_window(_window: &rune::WindowHandle) {}
+
+    pub fn prepare_launcher_window_hide(_window: &rune::WindowHandle) {}
+
     pub fn consume_self_write(_payload: &crate::core::clipboard::ClipboardPayload) -> bool {
         false
     }

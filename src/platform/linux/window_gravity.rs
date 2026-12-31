@@ -2,6 +2,7 @@
 //! launcher with a Plasma shell surface so its top-left stays fixed and it expands downward from
 //! the search input instead.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -11,13 +12,17 @@ use std::time::Duration;
 use rune::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use rune::WindowHandle;
 use wayland_client::backend::{Backend, ObjectId};
+use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{self, AtomEnum};
+use x11rb::wrapper::ConnectionExt as _;
 
 use super::x11;
 use wayland_client::protocol::{wl_registry, wl_surface};
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 use wayland_protocols_plasma::plasma_shell::client::org_kde_plasma_shell::OrgKdePlasmaShell;
-use wayland_protocols_plasma::plasma_shell::client::org_kde_plasma_surface::OrgKdePlasmaSurface;
+use wayland_protocols_plasma::plasma_shell::client::org_kde_plasma_surface::{
+    OrgKdePlasmaSurface, Role as PlasmaRole,
+};
 
 #[derive(Default)]
 struct ShellRegistry {
@@ -67,6 +72,17 @@ impl Dispatch<OrgKdePlasmaSurface, ()> for ShellRegistry {
         _qh: &QueueHandle<Self>,
     ) {
     }
+}
+
+struct LivePlasmaSurface {
+    conn: Connection,
+    _queue: EventQueue<ShellRegistry>,
+    plasma_surface: OrgKdePlasmaSurface,
+}
+
+thread_local! {
+    static KDE_LAUNCHER_SURFACE: RefCell<Option<LivePlasmaSurface>> =
+        const { RefCell::new(None) };
 }
 
 struct WindowPositionReceiver {
@@ -328,17 +344,23 @@ pub fn move_launcher_to_current_desktop(window: &WindowHandle) {
     let _ = x11::send_client_message(&conn, root, event);
 }
 
-/// On KDE Wayland, pins the palette at its saved top-left, or where a centered compact launcher
-/// starts when there is none, while reserving room below it for the expanded height. KWin keeps
-/// the top-left fixed for later client resizes once the Plasma shell surface has an explicit
-/// position.
-pub fn pin_launcher_top_left(
+/// Configure the palette window before its first frame so the compositor does not animate
+/// opening, closing, or (on Windows) hiding it. On X11 this sets the utility window type and
+/// KDE's skip-close-animation hint. On KDE Wayland the Plasma shell surface starts in KWin's
+/// non-animated panel role and is pinned at the saved top-left, or where a centered compact
+/// launcher starts when there is none; [`finish_launcher_window`] restores the normal role after
+/// the first frame lands so the window remains draggable.
+pub fn prepare_launcher_window(
     window: &WindowHandle,
     width: f32,
     initial_height: f32,
     expanded_height: f32,
     saved_position: Option<(i32, i32)>,
 ) {
+    if let Some(xwindow) = x11_window(window) {
+        disable_x11_window_animations(xwindow);
+        return;
+    }
     if !is_kde_desktop() {
         return;
     }
@@ -402,7 +424,71 @@ pub fn pin_launcher_top_left(
         return;
     };
     let plasma_surface = shell.get_surface(&surface, &qh, ());
+    plasma_surface.set_role(PlasmaRole::Panel.into());
+    plasma_surface.set_panel_takes_focus(1);
+    plasma_surface.set_skip_taskbar(1);
+    plasma_surface.set_skip_switcher(1);
     plasma_surface.set_position(x, y);
+    let _ = conn.flush();
+    KDE_LAUNCHER_SURFACE.with(|slot| {
+        *slot.borrow_mut() = Some(LivePlasmaSurface {
+            conn,
+            _queue: queue,
+            plasma_surface,
+        });
+    });
+}
+
+/// Restore the normal KWin window role after the first frame has been mapped, keeping header
+/// dragging and window placement behavior intact.
+pub fn finish_launcher_window(_window: &WindowHandle) {
+    KDE_LAUNCHER_SURFACE.with(|slot| {
+        if let Some(live) = slot.borrow().as_ref() {
+            live.plasma_surface.set_role(PlasmaRole::Normal.into());
+            let _ = live.conn.flush();
+        }
+    });
+}
+
+/// Return the palette to KWin's non-animated panel role just before hiding it so closing is
+/// instant too.
+pub fn prepare_launcher_window_hide(_window: &WindowHandle) {
+    KDE_LAUNCHER_SURFACE.with(|slot| {
+        if let Some(live) = slot.borrow().as_ref() {
+            live.plasma_surface.set_role(PlasmaRole::Panel.into());
+            let _ = live.conn.roundtrip();
+        }
+    });
+}
+
+fn disable_x11_window_animations(window: u32) {
+    let Ok(conn) = x11::connect() else {
+        return;
+    };
+    let Ok(atoms) = x11::intern_many(
+        &conn,
+        &[
+            "_KDE_NET_WM_SKIP_CLOSE_ANIMATION",
+            "_NET_WM_WINDOW_TYPE",
+            "_NET_WM_WINDOW_TYPE_UTILITY",
+        ],
+    ) else {
+        return;
+    };
+    let _ = conn.change_property32(
+        xproto::PropMode::REPLACE,
+        window,
+        atoms[0],
+        AtomEnum::CARDINAL,
+        &[1u32],
+    );
+    let _ = conn.change_property32(
+        xproto::PropMode::REPLACE,
+        window,
+        atoms[1],
+        AtomEnum::ATOM,
+        &[atoms[2]],
+    );
     let _ = conn.flush();
 }
 

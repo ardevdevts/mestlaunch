@@ -14,6 +14,39 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
+/// Disable DWM transitions for the palette window so showing, hiding, and closing it are instant.
+pub fn prepare_launcher_window(
+    window: &rune::WindowHandle,
+    _width: f32,
+    _initial_height: f32,
+    _expanded_height: f32,
+    _saved_position: Option<(i32, i32)>,
+) {
+    let Some(hwnd) = window
+        .with_raw_handle(|handle| match handle.as_raw() {
+            RawWindowHandle::Win32(raw) => Some(raw.hwnd.get()),
+            _ => None,
+        })
+        .ok()
+        .flatten()
+    else {
+        return;
+    };
+    let disabled: i32 = 1;
+    unsafe {
+        windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+            hwnd as _,
+            windows_sys::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            (&raw const disabled).cast(),
+            4,
+        );
+    }
+}
+
+pub fn finish_launcher_window(_window: &rune::WindowHandle) {}
+
+pub fn prepare_launcher_window_hide(_window: &rune::WindowHandle) {}
+
 pub fn move_launcher_to_current_desktop(window: &rune::WindowHandle) {
     if super::agent_dry_run("move launcher to current desktop", "launcher") {
         return;

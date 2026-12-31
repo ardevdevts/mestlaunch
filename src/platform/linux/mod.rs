@@ -26,8 +26,9 @@ pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use window::{foreground_app_name, foreground_window, paste_to_window};
 pub use window_gravity::{
-    active_window_position, move_launcher_to_current_desktop,
-    move_launcher_to_current_desktop_on_ready, pin_launcher_top_left,
+    active_window_position, finish_launcher_window, move_launcher_to_current_desktop,
+    move_launcher_to_current_desktop_on_ready, prepare_launcher_window,
+    prepare_launcher_window_hide,
 };
 
 use std::ffi::OsString;
