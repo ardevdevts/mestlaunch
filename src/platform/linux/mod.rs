@@ -7,8 +7,8 @@ mod http;
 mod icon;
 mod kde;
 mod locale;
-mod shell;
-mod uri;
+pub(crate) mod shell;
+pub(crate) mod uri;
 mod window;
 mod window_gravity;
 

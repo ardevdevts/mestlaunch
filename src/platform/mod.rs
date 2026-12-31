@@ -1,5 +1,12 @@
 use std::path::Path;
 
+pub mod file_actions;
+
+pub use file_actions::{
+    copy_file_to_clipboard, duplicate_file, open_in_terminal, preview_file, recycle_path,
+    rename_file, run_as_admin,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolumeKind {
     Local,
@@ -27,6 +34,31 @@ pub use windows::*;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+
+/// Whether a path is a runnable executable on this platform, used to decide
+/// whether to expose Run as admin.
+pub fn is_executable_file(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "exe" | "bat" | "cmd" | "com" | "msi" | "ps1" | "scr" | "pif" | "cpl"
+                )
+            })
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::is_executable(path)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = path;
+        false
+    }
+}
 
 /// Whether a scope root lives on a local fixed or removable volume.
 pub fn is_indexable_location(path: &Path) -> bool {

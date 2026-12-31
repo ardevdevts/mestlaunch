@@ -4,7 +4,7 @@ mod fs;
 mod http;
 mod icon;
 mod locale;
-mod shell;
+pub(crate) mod shell;
 mod window;
 
 pub use clipboard::{consume_self_write, copy_to_clipboard, read_clipboard, write_clipboard};
