@@ -1,11 +1,10 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::*;
+use rune::{
+    AppHandle, KeyEvent, Pixels, ShortcutId, TextEdit, Tx, WindowHandle,
+};
+use rune_kit::Kit;
 
 use crate::app::{now_secs, AppCore};
 use crate::core::clipboard::{ClipboardFilter, ClipboardItem};
@@ -14,48 +13,49 @@ use crate::core::hotkey::HotkeyTarget;
 use crate::core::ranking::{RankedEntry, Section};
 use crate::core::settings::BackgroundMaterial;
 use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
-use crate::platform::{self, GlobalHotkey};
-use crate::ui::{
-    set_background_opacity as set_global_background_opacity, set_ui_scale,
-    sync_component_window_theme, sp, HEADER_HEIGHT, PaletteTheme,
-};
+use crate::ui::{self, HEADER_HEIGHT};
 
 mod actions;
 mod clipboard;
 mod hotkeys;
 mod input;
 mod lifecycle;
-mod render;
 mod settings;
 mod settings_controls;
-mod settings_window;
+
+#[cfg(test)]
+mod tests;
+
+pub mod render;
+
+pub(super) use settings_controls::SelectKind;
 
 #[derive(Clone)]
-enum PaletteRow {
+pub(super) enum PaletteRow {
     Header { title: &'static str },
     Entry { entry_index: usize },
 }
 
 #[derive(Clone)]
-enum ClipboardRow {
+pub(super) enum ClipboardRow {
     Header { title: &'static str },
     Item { index: usize },
 }
 
 #[derive(Clone)]
-struct ActionLevel {
-    title: String,
-    actions: Vec<ActionSpec>,
+pub(super) struct ActionLevel {
+    pub title: String,
+    pub actions: Vec<ActionSpec>,
 }
 
-struct ActionPanelState {
-    levels: Vec<ActionLevel>,
-    selected: usize,
-    query: String,
+pub(super) struct ActionPanelState {
+    pub levels: Vec<ActionLevel>,
+    pub selected: usize,
+    pub query: String,
 }
 
 #[derive(Clone)]
-enum ModalState {
+pub(super) enum ModalState {
     HotkeyRecorder {
         target: HotkeyTarget,
         title: String,
@@ -75,163 +75,91 @@ enum ModalState {
 }
 
 pub struct PaletteView {
-    core: AppCore,
-    focus_handle: FocusHandle,
-    search_input: Entity<InputState>,
-    action_search_input: Entity<InputState>,
-    alias_input: Entity<InputState>,
-    font_family_input: Entity<InputState>,
-    settings_search_input: Entity<InputState>,
-    clipboard_rename_input: Entity<InputState>,
-    clipboard_ignore_input: Entity<InputState>,
-    query: String,
-    sections: Vec<Section>,
-    flat_entries: Vec<RankedEntry>,
-    rows: Vec<PaletteRow>,
-    selected: usize,
-    scroll_handle: ScrollHandle,
-    action_panel: Option<ActionPanelState>,
-    action_scroll_handle: ScrollHandle,
-    modal: Option<ModalState>,
-    settings_tab: SettingsTab,
-    settings_query: String,
-    settings_entries: Vec<Entry>,
-    settings_selected: usize,
-    settings_scroll_handle: ScrollHandle,
-    clipboard_open: bool,
-    clipboard_rows: Vec<ClipboardRow>,
-    clipboard_filter: ClipboardFilter,
-    clipboard_filter_open: bool,
-    clipboard_filter_selected: usize,
-    clipboard_items: Vec<ClipboardItem>,
-    clipboard_selected: usize,
-    clipboard_scroll_handle: ScrollHandle,
-    clipboard_thumbs: HashMap<String, Arc<Vec<u8>>>,
-    clipboard_preview_image: Option<(String, Arc<Vec<u8>>)>,
-    clipboard_suppress_until: Option<Instant>,
-    previous_foreground: Option<isize>,
-    _clipboard_watcher: Option<platform::ClipboardWatcher>,
-    tray: Option<platform::TrayIcon>,
-    toast: Option<(String, Instant)>,
-    hwnd: Option<isize>,
-    window_handle: AnyWindowHandle,
-    settings_window: Option<AnyWindowHandle>,
-    settings_focus_handle: Option<FocusHandle>,
-    visible: bool,
-    has_been_active: bool,
-    compact_layout: bool,
-    window_animation_generation: u64,
-    window_origin: Option<Point<Pixels>>,
-    window_position_save_generation: u64,
-    window_position_apply_generation: u64,
-    window_position_ready: bool,
-    window_drag_armed: bool,
-    hotkeys: Vec<GlobalHotkey>,
-    hotkey_targets: HashMap<u32, HotkeyTarget>,
-    hotkey_errors: Vec<String>,
-    hotkey_tx: async_channel::Sender<u32>,
-    key_intercepted: bool,
-    _subscriptions: Vec<Subscription>,
+    pub(super) kit: Kit,
+    pub(super) core: AppCore,
+    pub(super) app_handle: AppHandle<PaletteView>,
+    pub(super) search_input: TextEdit,
+    pub(super) action_search_input: TextEdit,
+    pub(super) alias_input: TextEdit,
+    pub(super) font_family_input: TextEdit,
+    pub(super) settings_search_input: TextEdit,
+    pub(super) clipboard_rename_input: TextEdit,
+    pub(super) clipboard_ignore_input: TextEdit,
+    pub(super) query: String,
+    pub(super) sections: Vec<Section>,
+    pub(super) flat_entries: Vec<RankedEntry>,
+    pub(super) rows: Vec<PaletteRow>,
+    pub(super) selected: usize,
+    pub(super) action_panel: Option<ActionPanelState>,
+    pub(super) modal: Option<ModalState>,
+    pub(super) settings_tab: SettingsTab,
+    pub(super) settings_query: String,
+    pub(super) settings_entries: Vec<Entry>,
+    pub(super) settings_selected: usize,
+    pub(super) clipboard_open: bool,
+    pub(super) clipboard_rows: Vec<ClipboardRow>,
+    pub(super) clipboard_filter: ClipboardFilter,
+    pub(super) clipboard_filter_open: bool,
+    pub(super) clipboard_filter_selected: usize,
+    pub(super) clipboard_items: Vec<ClipboardItem>,
+    pub(super) clipboard_selected: usize,
+    pub(super) clipboard_thumbs: HashMap<String, Pixels>,
+    pub(super) clipboard_preview_image: Option<(String, Pixels)>,
+    pub(super) clipboard_suppress_until: Option<Instant>,
+    pub(super) previous_foreground: Option<isize>,
+    pub(super) toast: Option<(String, Instant)>,
+    pub(super) visible: bool,
+    pub(super) palette_focused: bool,
+    pub(super) compact_layout: bool,
+    pub(super) hotkeys: Vec<ShortcutId>,
+    pub(super) hotkey_targets: HashMap<u32, HotkeyTarget>,
+    pub(super) hotkey_errors: Vec<String>,
+    pub(super) settings_window: Option<WindowHandle>,
+    pub(super) palette_window: Option<WindowHandle>,
+    pub(super) open_select: Option<SelectKind>,
+    pub(super) palette_pending_focus: Option<&'static str>,
+    pub(super) settings_pending_focus: Option<&'static str>,
+    pub(super) services_started: bool,
+    pub(super) runtime_services: bool,
+    pub(super) clipboard_dirty: bool,
+    pub(super) clipboard_pending_since: Option<Instant>,
+    pub(super) pending_paste: Option<isize>,
+    pub(super) entry_icons: HashMap<String, Pixels>,
+    pub(super) app_icon: Pixels,
+    pub(super) _tray: Option<rune::Tray>,
 }
 
 impl PaletteView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(app_handle: AppHandle<PaletteView>) -> Self {
         let core = AppCore::new();
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Search for apps and commands...")
-                .clean_on_escape()
-        });
-        let action_search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search for actions…")
-        });
-        let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder("Type an alias…"));
-        let font_family_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(if cfg!(windows) {
-                "Font family, e.g. Segoe UI"
-            } else {
-                "Font family, e.g. Noto Sans"
-            })
-        });
-        let settings_search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search commands and applications…")
-        });
-        let clipboard_rename_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Type a name for this entry…")
-        });
-        let clipboard_ignore_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("App name, e.g. KeePassXC")
-        });
-        let focus_handle = cx.focus_handle();
-        let agent = crate::runtime::is_agent();
-        let (hotkey_tx, hotkey_rx) = async_channel::unbounded::<u32>();
-        let (clipboard_tx, clipboard_rx) = async_channel::unbounded::<()>();
-        let clipboard_watcher = if agent {
-            drop(clipboard_tx);
-            None
-        } else {
-            match platform::ClipboardWatcher::start(clipboard_tx) {
-                Ok(watcher) => Some(watcher),
-                Err(error) => {
-                    eprintln!("mestlauch: clipboard watcher unavailable: {error}");
-                    None
-                }
-            }
-        };
-        let (tray_tx, tray_rx) = async_channel::unbounded::<platform::TrayEvent>();
-        let tray = if agent {
-            drop(tray_tx);
-            None
-        } else {
-            match platform::TrayIcon::start(tray_tx) {
-                Ok(tray) => Some(tray),
-                Err(error) => {
-                    eprintln!("mestlauch: system tray unavailable: {error}");
-                    None
-                }
-            }
-        };
-        let hwnd = platform::window_hwnd(window);
-        let material = core.settings.background_material;
-        let opacity = if material == BackgroundMaterial::None {
-            1.0
-        } else {
-            core.settings.background_opacity
-        };
-        set_global_background_opacity(opacity);
-        window.set_background_appearance(platform::window_background(material));
-        if let Some(hwnd) = hwnd {
-            platform::apply_window_effects(hwnd, material);
-            platform::apply_window_icon(hwnd);
-            platform::hide_from_taskbar(hwnd);
-        }
-
         let compact_layout = core.settings.compact_empty_state;
-        let window_origin = window.bounds().origin;
+        let agent = crate::runtime::is_agent();
+        apply_appearance_values(&core.settings);
+        let app_icon = decode_png_to_pixels(include_bytes!("../../assets/icon.png"))
+            .unwrap_or_else(empty_pixels);
+        let kit = kit_for_settings(&core.settings);
         let mut view = Self {
+            kit,
+            font_family_input: TextEdit::new(core.settings.font_family.clone()),
             core,
-            focus_handle,
-            search_input,
-            action_search_input,
-            alias_input,
-            font_family_input,
-            settings_search_input,
-            clipboard_rename_input,
-            clipboard_ignore_input,
+            app_handle,
+            search_input: TextEdit::new(""),
+            action_search_input: TextEdit::new(""),
+            alias_input: TextEdit::new(""),
+            settings_search_input: TextEdit::new(""),
+            clipboard_rename_input: TextEdit::new(""),
+            clipboard_ignore_input: TextEdit::new(""),
             query: String::new(),
             sections: Vec::new(),
             flat_entries: Vec::new(),
             rows: Vec::new(),
             selected: 0,
-            scroll_handle: ScrollHandle::new(),
             action_panel: None,
-            action_scroll_handle: ScrollHandle::new(),
             modal: None,
             settings_tab: SettingsTab::General,
             settings_query: String::new(),
             settings_entries: Vec::new(),
             settings_selected: 0,
-            settings_scroll_handle: ScrollHandle::new(),
             clipboard_open: false,
             clipboard_rows: Vec::new(),
             clipboard_filter: ClipboardFilter::All,
@@ -239,115 +167,34 @@ impl PaletteView {
             clipboard_filter_selected: 0,
             clipboard_items: Vec::new(),
             clipboard_selected: 0,
-            clipboard_scroll_handle: ScrollHandle::new(),
             clipboard_thumbs: HashMap::new(),
             clipboard_preview_image: None,
             clipboard_suppress_until: None,
             previous_foreground: None,
-            _clipboard_watcher: clipboard_watcher,
-            tray,
             toast: None,
-            hwnd,
-            window_handle: window.window_handle(),
-            settings_window: None,
-            settings_focus_handle: None,
-            visible: true,
-            has_been_active: window.is_window_active(),
+            visible: !agent,
+            palette_focused: false,
             compact_layout,
-            window_animation_generation: 0,
-            window_origin: Some(window_origin),
-            window_position_save_generation: 0,
-            window_position_apply_generation: 0,
-            window_position_ready: crate::runtime::is_agent(),
-            window_drag_armed: false,
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
             hotkey_errors: Vec::new(),
-            hotkey_tx,
-            key_intercepted: false,
-            _subscriptions: Vec::new(),
+            settings_window: None,
+            palette_window: None,
+            open_select: None,
+            palette_pending_focus: Some("search-input"),
+            settings_pending_focus: None,
+            services_started: false,
+            runtime_services: !agent && !cfg!(test) && !rune::is_headless(),
+            clipboard_dirty: false,
+            clipboard_pending_since: None,
+            pending_paste: None,
+            entry_icons: HashMap::new(),
+            app_icon,
+            _tray: None,
         };
-        view.install_subscriptions(window, cx);
         view.refresh_results();
         view.refresh_settings_entries();
-        if !agent {
-            view.reload_hotkeys(cx);
-        }
-        let font_family = view.core.settings.font_family.clone();
-        view.font_family_input
-            .update(cx, |state, cx| state.set_value(font_family, window, cx));
-        let rem = view.core.settings.font_size * view.core.settings.ui_scale;
-        window.set_rem_size(px(rem));
-        view.focus_search(window, cx);
-
-        cx.spawn_in(window, async move |this, cx| {
-            while let Ok(event_id) = hotkey_rx.recv().await {
-                update_palette_window(&this, cx, |view, window, cx| {
-                    view.on_hotkey_event(event_id, window, cx);
-                });
-            }
-        })
-        .detach();
-
-        if agent {
-            let tx = view.hotkey_tx.clone();
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1500))
-                    .await;
-                update_palette_window(&this, cx, |view, window, cx| {
-                    view.hotkey_targets.insert(0, HotkeyTarget::ToggleLauncher);
-                    view.show(window, cx);
-                });
-                cx.background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-                update_palette_window(&this, cx, |view, window, cx| {
-                    view.open_settings_window(SettingsTab::General, window, cx);
-                });
-                cx.background_executor()
-                    .timer(Duration::from_millis(1500))
-                    .await;
-                let _ = tx.try_send(0);
-                cx.background_executor()
-                    .timer(Duration::from_millis(1500))
-                    .await;
-                let _ = tx.try_send(0);
-            })
-            .detach();
-        }
-
-        cx.spawn_in(window, async move |this, cx| {
-            while clipboard_rx.recv().await.is_ok() {
-                cx.background_executor()
-                    .timer(Duration::from_millis(90))
-                    .await;
-                while clipboard_rx.try_recv().is_ok() {}
-                update_palette_window(&this, cx, |view, window, cx| {
-                    view.capture_clipboard_now(window, cx);
-                });
-            }
-        })
-        .detach();
-
-        cx.spawn_in(window, async move |this, cx| {
-            while let Ok(event) = tray_rx.recv().await {
-                update_palette_window(&this, cx, |view, window, cx| {
-                    view.on_tray_event(event, window, cx);
-                });
-            }
-        })
-        .detach();
-
-        if !agent {
-            view.capture_clipboard_now(window, cx);
-        }
         view
-    }
-
-    fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search_input
-            .update(cx, |state, cx| state.focus(window, cx));
     }
 
     pub(super) fn compact_empty_state(&self) -> bool {
@@ -358,115 +205,22 @@ impl PaletteView {
             && self.modal.is_none()
     }
 
-    pub(super) fn sync_compact_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_compact_layout(&mut self, tx: &mut Tx) {
         let compact = self.compact_empty_state();
         if compact == self.compact_layout {
             return;
         }
         self.compact_layout = compact;
-        let width = self.core.settings.window_width;
-        let height = if compact {
+        let width = ui::sp(self.core.settings.window_width);
+        let height = ui::sp(if compact {
             HEADER_HEIGHT
         } else {
             self.core.settings.window_height
-        };
-        if window.window_handle() == self.window_handle {
-            self.animate_palette_window_size(width, height, window, cx);
-        } else {
-            self.window_animation_generation = self.window_animation_generation.wrapping_add(1);
-            let _ = self.window_handle.update(cx, |_, window, _| {
-                let target = palette_outer_size(width, height, window);
-                window.resize(target);
-            });
-        }
-        cx.notify();
+        });
+        tx.resize_window_instant((width, height));
     }
 
-    pub(super) fn begin_window_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.window_drag_armed = false;
-        self.window_position_apply_generation =
-            self.window_position_apply_generation.wrapping_add(1);
-        self.window_position_ready = true;
-        self.window_origin = Some(window.bounds().origin);
-        cx.stop_active_drag(window);
-        #[cfg(target_os = "windows")]
-        platform::start_window_move(window);
-        #[cfg(not(target_os = "windows"))]
-        window.start_window_move();
-    }
-
-    pub(super) fn schedule_window_position_save(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.window_position_save_generation =
-            self.window_position_save_generation.wrapping_add(1);
-        let generation = self.window_position_save_generation;
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(250))
-                .await;
-            let _ = this.update(cx, |view, _| {
-                if view.window_position_save_generation == generation {
-                    view.core.save();
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn animate_palette_window_size(
-        &mut self,
-        width: f32,
-        height: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let target = palette_outer_size(width, height, window);
-        let current = window.window_bounds().get_bounds().size;
-        self.window_animation_generation = self.window_animation_generation.wrapping_add(1);
-        let generation = self.window_animation_generation;
-        if (current.width - target.width).abs() < px(1.0)
-            && (current.height - target.height).abs() < px(1.0)
-        {
-            window.resize(target);
-            return;
-        }
-        cx.spawn_in(window, async move |this, cx| {
-            const DURATION_MS: f32 = 180.0;
-            let started = Instant::now();
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(16))
-                    .await;
-                let progress =
-                    (started.elapsed().as_secs_f32() * 1000.0 / DURATION_MS).clamp(0.0, 1.0);
-                let eased = 1.0 - (1.0 - progress).powi(3);
-                let width = current.width + (target.width - current.width) * eased;
-                let height = current.height + (target.height - current.height) * eased;
-                let keep_going = cx
-                    .update(|window, cx| {
-                        this.update(cx, |view, cx| {
-                            if view.window_animation_generation != generation {
-                                return false;
-                            }
-                            window.resize(size(width, height));
-                            cx.notify();
-                            progress < 1.0
-                        })
-                        .unwrap_or(false)
-                    })
-                    .unwrap_or(false);
-                if !keep_going {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    fn refresh_results(&mut self) {
+    pub(super) fn refresh_results(&mut self) {
         let now = now_secs();
         self.sections = if self.query.trim().is_empty() {
             self.empty_query_sections(now)
@@ -490,7 +244,12 @@ impl PaletteView {
         } else if self.selected >= self.flat_entries.len() {
             self.selected = self.flat_entries.len() - 1;
         }
-        self.scroll_to_selected();
+        let entries: Vec<Entry> = self
+            .flat_entries
+            .iter()
+            .map(|ranked| ranked.entry.clone())
+            .collect();
+        self.cache_entry_icons(&entries);
     }
 
     fn empty_query_sections(&self, now: f64) -> Vec<Section> {
@@ -546,15 +305,15 @@ impl PaletteView {
         sections
     }
 
-    fn scroll_to_selected(&self) {
-        if let Some(row_index) = self.rows.iter().position(|row| {
+    pub(super) fn scroll_selected_into_view(&self, tx: &mut Tx) {
+        if self.rows.iter().any(|row| {
             matches!(row, PaletteRow::Entry { entry_index } if *entry_index == self.selected)
         }) {
-            self.scroll_handle.scroll_to_item(row_index);
+            tx.scroll_into_view(format!("entry-row-{}", self.selected));
         }
     }
 
-    fn refresh_settings_entries(&mut self) {
+    pub(super) fn refresh_settings_entries(&mut self) {
         let query = self.settings_query.trim();
         let entries = self.core.settings_entries();
         let filtered: Vec<Entry> = entries
@@ -583,32 +342,182 @@ impl PaletteView {
         } else if self.settings_selected >= self.settings_entries.len() {
             self.settings_selected = self.settings_entries.len() - 1;
         }
-        self.settings_scroll_handle
-            .scroll_to_item(self.settings_selected);
+        let entries = self.settings_entries.clone();
+        self.cache_entry_icons(&entries);
     }
 
+    pub(super) fn cache_entry_icons(&mut self, entries: &[Entry]) {
+        for entry in entries {
+            if self.entry_icons.contains_key(&entry.id) {
+                continue;
+            }
+            let Some(png) = &entry.icon_png else {
+                continue;
+            };
+            if let Some(pixels) = decode_png_to_pixels(png) {
+                self.entry_icons.insert(entry.id.clone(), pixels);
+            }
+        }
+    }
 
+    pub(super) fn on_ready_services(&mut self, tx: &mut Tx) {
+        if self.services_started || !self.runtime_services {
+            return;
+        }
+        self.services_started = true;
+        self.start_tray();
+        self.reload_hotkeys(tx);
+        self.capture_clipboard_now(tx);
+    }
 
+    pub(super) fn poll(&mut self, _now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if !self.services_started && self.runtime_services {
+            self.services_started = true;
+            self.start_tray();
+            self.reload_hotkeys(tx);
+            self.capture_clipboard_now(tx);
+            changed = true;
+        }
+        let window_key = tx.window_key().map(str::to_owned);
+        let is_settings = window_key.as_deref() == Some("settings");
+        if is_settings {
+            if let Some(key) = self.settings_pending_focus.take() {
+                tx.focus(key, false);
+                changed = true;
+            }
+        } else if let Some(key) = self.palette_pending_focus.take() {
+            tx.focus(key, false);
+            changed = true;
+        }
+        if let Some((_, at)) = &self.toast {
+            if at.elapsed() >= std::time::Duration::from_millis(1800) {
+                self.toast = None;
+                changed = true;
+            }
+        }
+        if self.clipboard_dirty {
+            let wait = std::time::Duration::from_millis(90);
+            let elapsed = self
+                .clipboard_pending_since
+                .map(|at| at.elapsed())
+                .unwrap_or(wait);
+            if elapsed < wait {
+                tx.wake_after(wait - elapsed);
+            } else {
+                self.clipboard_dirty = false;
+                self.clipboard_pending_since = None;
+                self.capture_clipboard_now(tx);
+                changed = true;
+            }
+        }
+        if let Some(hwnd) = self.pending_paste.take() {
+            if let Err(error) = crate::platform::paste_to_window(hwnd) {
+                eprintln!("mestlauch: failed to paste: {error}");
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    pub(super) fn on_key_capture(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        input::palette_key_capture(self, event, tx)
+    }
+
+    pub(super) fn on_settings_key_capture(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        input::settings_key_capture(self, event, tx)
+    }
+
+    pub(super) fn on_clipboard_change(&mut self, tx: &mut Tx) {
+        if crate::runtime::is_agent() || !self.core.settings.clipboard_enabled {
+            return;
+        }
+        self.clipboard_dirty = true;
+        self.clipboard_pending_since = Some(Instant::now());
+        tx.wake_after(std::time::Duration::from_millis(90));
+    }
+
+    pub(super) fn on_focus_change(&mut self, focused: bool, tx: &mut Tx) {
+        let is_settings = tx.window_key() == Some("settings");
+        if !is_settings {
+            self.palette_focused = focused;
+            if focused && !self.visible {
+                self.visible = true;
+            }
+        }
+    }
+
+    pub(super) fn on_close_request(&mut self, tx: &mut Tx) -> rune::CloseResponse {
+        if tx.window_key() == Some("settings") {
+            self.on_settings_closed(tx);
+            return rune::CloseResponse::Close;
+        }
+        self.hide(tx);
+        rune::CloseResponse::Defer
+    }
 }
 
-fn update_palette_window(
-    this: &WeakEntity<PaletteView>,
-    cx: &mut AsyncWindowContext,
-    update: impl FnOnce(&mut PaletteView, &mut Window, &mut Context<PaletteView>),
-) {
-    let _ = cx.update(|window, cx| {
-        let _ = this.update(cx, |view, cx| update(view, window, cx));
-    });
+pub(super) fn apply_appearance_values(settings: &crate::core::settings::Settings) {
+    ui::set_ui_scale(settings.ui_scale);
+    let opacity = if settings.background_material == BackgroundMaterial::None {
+        1.0
+    } else {
+        settings.background_opacity
+    };
+    ui::set_background_opacity(opacity);
 }
 
-/// Convert a desired visible palette size into the GPUI window size, including
-/// the transparent shadow gutter drawn by gpui-component's client frame.
-pub(super) fn palette_outer_size(width: f32, height: f32, window: &Window) -> Size<Pixels> {
-    let paddings = gpui_kit::component::window_paddings(window);
-    size(
-        sp(width) + paddings.left + paddings.right,
-        sp(height) + paddings.top + paddings.bottom,
-    )
+pub(super) fn kit_for_settings(settings: &crate::core::settings::Settings) -> Kit {
+    let scale = (settings.font_size / 16.0) * settings.ui_scale;
+    let mut kit = Kit::neutral(true).with_text_scale(scale);
+    let family_name = settings.font_family.trim();
+    let family = if family_name.is_empty() {
+        rune::tok::Family::Sans
+    } else {
+        rune::tok::Family::intern(family_name)
+    };
+    let delta = settings.font_weight as f32 - 400.0;
+    let adjust = |style: rune::TextStyle| rune::TextStyle {
+        weight: (style.weight + delta).clamp(100.0, 900.0),
+        family,
+        ..style
+    };
+    kit.ty.ui = adjust(kit.ty.ui);
+    kit.ty.ui_medium = adjust(kit.ty.ui_medium);
+    kit.ty.ui_compact = adjust(kit.ty.ui_compact);
+    kit.ty.small = adjust(kit.ty.small);
+    kit.ty.small_medium = adjust(kit.ty.small_medium);
+    kit.ty.body = adjust(kit.ty.body);
+    kit.ty.body_medium = adjust(kit.ty.body_medium);
+    kit.ty.text_small = adjust(kit.ty.text_small);
+    kit.ty.text_small_medium = adjust(kit.ty.text_small_medium);
+    kit.ty.text_xsmall = adjust(kit.ty.text_xsmall);
+    kit.ty.text_xsmall_medium = adjust(kit.ty.text_xsmall_medium);
+    kit
+}
+
+pub(super) fn window_backdrop(material: BackgroundMaterial) -> rune::WindowBackdrop {
+    #[cfg(windows)]
+    {
+        match material {
+            BackgroundMaterial::Acrylic => rune::WindowBackdrop::Acrylic,
+            BackgroundMaterial::Mica => rune::WindowBackdrop::Mica,
+            BackgroundMaterial::MicaAlt => rune::WindowBackdrop::MicaAlt,
+            BackgroundMaterial::None => rune::WindowBackdrop::None,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match material {
+            BackgroundMaterial::None => rune::WindowBackdrop::None,
+            _ => rune::WindowBackdrop::Blur,
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = material;
+        rune::WindowBackdrop::None
+    }
 }
 
 fn suggestion_priority(kind: EntryKind) -> u8 {
@@ -621,7 +530,21 @@ fn suggestion_priority(kind: EntryKind) -> u8 {
     }
 }
 
-pub fn open_palette(cx: &mut App) {
+pub(super) fn decode_png_to_pixels(bytes: &[u8]) -> Option<Pixels> {
+    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+    let rgba = image.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    Some(Pixels::from_rgba(w, h, rgba.into_raw()))
+}
+
+fn empty_pixels() -> Pixels {
+    Pixels::from_rgba(1, 1, vec![0, 0, 0, 0])
+}
+pub fn palette_view(s: &PaletteView, cx: &mut rune::Cx<PaletteView>) -> rune::El {
+    render::palette_view(s, cx)
+}
+
+pub fn open_palette() {
     let agent = crate::runtime::is_agent();
     if agent {
         eprintln!(
@@ -629,172 +552,59 @@ pub fn open_palette(cx: &mut App) {
             crate::runtime::profile_label()
         );
     }
-    Theme::change(ThemeMode::Dark, None, cx);
-    Theme::update(cx, |theme| {
-        theme.background = rgba(0x18181AFF).into();
-    });
-    // Theme::change resets the base theme, so the caret policy has to be set
-    // after it. Blinking spawns a timer task that re-enters the App borrow
-    // during input dispatch (gpui-base 1.1.0 blink_cursor) and panics the
-    // process, which takes the global launcher hotkey down with it.
-    gpui_kit::base::Theme::global_mut(cx).cursor_blink =
-        gpui_kit::base::input::CursorBlink::steady();
     let settings = crate::storage::load_settings();
-    set_ui_scale(settings.ui_scale);
-    sync_component_window_theme(cx);
-    let opacity = if settings.background_material == BackgroundMaterial::None {
-        1.0
-    } else {
-        settings.background_opacity
-    };
-    set_global_background_opacity(opacity);
-    let width = sp(settings.window_width);
-    let compact_height = sp(HEADER_HEIGHT);
+    apply_appearance_values(&settings);
+    let width = ui::sp(settings.window_width);
     let height = if settings.compact_empty_state {
-        compact_height
+        ui::sp(HEADER_HEIGHT)
     } else {
-        sp(settings.window_height)
+        ui::sp(settings.window_height)
     };
-    let shadow_padding = px(platform::window_frame_padding());
-    let outer_width = width + shadow_padding;
-    let outer_height = height + shadow_padding;
-    let window_size = size(outer_width, outer_height);
-    let saved_origin = settings.window_position.and_then(|[x, y]| {
-        if !x.is_finite() || !y.is_finite() {
-            return None;
-        }
-        let origin = point(px(x), px(y));
-        let window_bounds = Bounds::new(origin, window_size);
-        let visible = cx.displays().iter().any(|display| {
-            let display_bounds = display.visible_bounds();
-            window_bounds.origin.x < display_bounds.origin.x + display_bounds.size.width
-                && window_bounds.origin.x + window_bounds.size.width > display_bounds.origin.x
-                && window_bounds.origin.y < display_bounds.origin.y + display_bounds.size.height
-                && window_bounds.origin.y + window_bounds.size.height > display_bounds.origin.y
+    let spec = rune::AppSpec {
+        poll: Some(PaletteView::poll),
+        ..rune::AppSpec::without_init("Mestlauch", (width, height), palette_view)
+    };
+    let app = rune::App::new(spec);
+    let handle = app.handle();
+    let state = PaletteView::new(handle.clone());
+    let options = rune::WindowOptions::default()
+        .visible(!agent)
+        .borderless(true)
+        .transparent(true)
+        .resizable(false)
+        .min_size((0.0, 0.0))
+        .windows(|options| options.tool_window(true))
+        .linux(|options| options.skip_taskbar(true));
+    let app = app
+        .init(move || state)
+        .keep_running()
+        .window_options(options)
+        .window_backdrop(window_backdrop(settings.background_material))
+        .color_scheme(rune::ColorScheme::Dark)
+        .on_key_capture(PaletteView::on_key_capture)
+        .on_focus(PaletteView::on_focus_change)
+        .on_close_request(PaletteView::on_close_request);
+    let app = if agent || rune::is_headless() {
+        app
+    } else {
+        app.on_clipboard_change(PaletteView::on_clipboard_change)
+    };
+    let ready_handle = handle.clone();
+    let app = app.on_ready(move |window_handle| {
+        let handle = ready_handle.clone();
+        let wh = window_handle.clone();
+        handle.update(move |s, tx| {
+            if s.palette_window.is_none() {
+                s.palette_window = Some(wh);
+            }
+            if !crate::runtime::is_agent() {
+                s.on_ready_services(tx);
+            }
         });
-        visible.then_some(origin)
     });
-    let (x, y) = saved_origin
-        .map(|origin| (origin.x, origin.y))
-        .unwrap_or_else(|| {
-            cx.primary_display()
-                .map(|display| {
-                    let bounds = display.visible_bounds();
-                    let x = bounds.origin.x + (bounds.size.width - outer_width) / 2.0;
-                    let max_y = bounds.origin.y + bounds.size.height - outer_height - sp(24.0);
-                    let y = (bounds.origin.y + sp(120.0))
-                        .min(max_y)
-                        .max(bounds.origin.y);
-                    (x, y)
-                })
-                .unwrap_or((sp(100.0), sp(100.0)))
-        });
-    let initial_origin = point(x, y);
-    let palette_width = settings.window_width;
-    let palette_height = settings.window_height;
-    let has_saved_position = saved_origin.is_some();
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: initial_origin,
-            size: window_size,
-        })),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Mestlauch".into()),
-            appears_transparent: true,
-            traffic_light_position: None,
-        }),
-        window_background: platform::window_background(settings.background_material),
-        app_id: Some("mestlauch".to_string()),
-        kind: WindowKind::Normal,
-        window_decorations: Some(WindowDecorations::Client),
-        is_resizable: false,
-        is_minimizable: false,
-        focus: !agent,
-        show: !agent,
-        window_min_size: Some(size(outer_width, compact_height + shadow_padding)),
-        ..Default::default()
-    };
-    open_window(options, cx, move |window, cx| {
-        let view = cx.new(|cx| PaletteView::new(window, cx));
-        platform::move_window(window, initial_origin);
-        if agent
-            && cfg!(target_os = "linux")
-            && std::env::var_os("GPUI_KIT_DRIVER").is_none()
-        {
-            platform::hide_window(window);
-        } else if !agent && cfg!(target_os = "linux") && platform::uses_x11_window() {
-            platform::show_window(window);
-            platform::move_window(window, initial_origin);
-        }
-        if !agent {
-            // The X11 window manager applies its placement policy asynchronously
-            // after the first map, which can overwrite the initial position.
-            // Re-apply after mapping, then wait for the resulting configure to
-            // settle before recording bounds changes as user moves.
-            view.update(cx, |view, cx| {
-                view.window_position_apply_generation =
-                    view.window_position_apply_generation.wrapping_add(1);
-                let generation = view.window_position_apply_generation;
-                cx.spawn_in(window, async move |this, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(120))
-                        .await;
-                    let _ = cx.update(|window, app_cx| {
-                        let _ = this.update(app_cx, |view, cx| {
-                            if view.window_position_apply_generation == generation {
-                                platform::move_window(window, initial_origin);
-                                if view.window_animation_generation == 0 {
-                                    // Apply the actual frame gutter now that the
-                                    // window has rendered at least once.
-                                    let height = if view.compact_empty_state() {
-                                        HEADER_HEIGHT
-                                    } else {
-                                        palette_height
-                                    };
-                                    let target =
-                                        palette_outer_size(palette_width, height, window);
-                                    let current = window.window_bounds().get_bounds().size;
-                                    if (current.width - target.width).abs() > px(0.5)
-                                        || (current.height - target.height).abs() > px(0.5)
-                                    {
-                                        window.resize(target);
-                                    }
-                                }
-                            }
-                            cx.notify();
-                        });
-                    });
-                    cx.background_executor()
-                        .timer(Duration::from_millis(120))
-                        .await;
-                    let _ = cx.update(|window, app_cx| {
-                        let _ = this.update(app_cx, |view, cx| {
-                            if view.window_position_apply_generation != generation {
-                                return;
-                            }
-                            let origin = window.bounds().origin;
-                            view.window_origin = Some(origin);
-                            if !has_saved_position {
-                                view.core.settings.window_position =
-                                    Some([origin.x.as_f32(), origin.y.as_f32()]);
-                                view.core.save();
-                            }
-                            view.window_position_ready = true;
-                            cx.notify();
-                        });
-                    });
-                })
-                .detach();
-            });
-        }
-        let palette = view.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            let _ = palette.update(cx, |view, cx| {
-                view.hide(window, cx);
-            });
-            false
-        });
-        view
-    })
-    .detach_and_log_err(cx);
+    if let Err(error) = rune::set_app_icon(include_bytes!("../../assets/icon.png").to_vec()) {
+        eprintln!("mestlauch: failed to set application icon: {error}");
+    }
+    let _ = rune::set_app_id("mestlauch");
+    app.run();
 }

@@ -1,66 +1,52 @@
-use std::sync::Arc;
-
-use gpui_kit::assets::IconName;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::label::Label;
-use gpui_kit::component::{h_flex, v_flex, Icon};
-use gpui_kit::*;
-
-use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
-use crate::core::{Entry, Icon as CoreIcon};
-use crate::ui::{
-    color_icon_for, entry_color_icon, icon_name, icon_tint, ColorIcon, PaletteTheme,
-    ACTION_ICON_SIZE, ICON_SIZE, INLINE_ICON_SIZE, RADIUS_MD, RADIUS_SM, SETTINGS_ROW_HEIGHT, sp,
+use rune::{Color, El, Icon as RuneIcon, Tx, col, el, icon, row, text};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, Divider, IconButton, IconButtonVariant, Keybind, Kit,
+    ListRow, Select, SelectAppearance, SelectOption, Switch, TextInput,
 };
 
-pub(super) fn inline_icon(name: IconName, color: Hsla) -> AnyElement {
-    Icon::new(name)
-        .size(sp(INLINE_ICON_SIZE))
-        .text_color(color)
-        .flex_shrink_0()
-        .into_any_element()
+use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
+use crate::core::settings::{BackgroundMaterial, ClipboardPrimaryAction, DecimalSeparator};
+use crate::core::{Entry, Icon};
+use crate::ui::{
+    self, color_icon_for, entry_color_icon, icon_tint, mono_icon, ColorIcon, ACTION_ICON_SIZE,
+    ICON_SIZE, INLINE_ICON_SIZE, RADIUS_SM,
+};
+
+use super::super::settings_controls::{options_for, SelectKind};
+use super::super::PaletteView;
+
+pub(super) fn inline_icon(icon: Icon, color: Color) -> El {
+    icon_el(mono_icon(icon), INLINE_ICON_SIZE, color)
 }
 
-pub(super) fn inline_core_icon(icon: CoreIcon, color: Hsla) -> AnyElement {
-    inline_icon(icon_name(icon), color)
+pub(super) fn icon_el(source: &'static RuneIcon, size: f32, color: Color) -> El {
+    icon(source, ui::sp(size)).color(color)
 }
 
-pub(super) fn mono_core_icon(icon: CoreIcon, size: f32, color: Hsla) -> AnyElement {
-    Icon::new(icon_name(icon))
-        .size(sp(size))
-        .text_color(color)
-        .flex_shrink_0()
-        .into_any_element()
+pub(super) fn mono_core_icon(icon: Icon, size: f32, color: Color) -> El {
+    icon_el(mono_icon(icon), size, color)
 }
 
-pub(super) fn color_icon(icon: ColorIcon, size: f32) -> AnyElement {
-    img(icon.image())
-        .size(sp(size))
-        .flex_shrink_0()
-        .into_any_element()
+pub(super) fn color_icon(color: ColorIcon, size: f32) -> El {
+    icon(color.icon(), ui::sp(size))
 }
 
-pub(super) fn color_or_inline_core_icon(icon: CoreIcon, color: Hsla) -> AnyElement {
+pub(super) fn color_or_inline_core_icon(icon: Icon, color: Color) -> El {
     match color_icon_for(icon) {
         Some(color) => color_icon(color, INLINE_ICON_SIZE),
-        None => inline_core_icon(icon, color),
+        None => inline_icon(icon, color),
     }
 }
 
-pub(super) fn panel_icon(icon: CoreIcon, theme: &PaletteTheme) -> AnyElement {
+pub(super) fn panel_icon(icon: Icon, k: &Kit) -> El {
     match color_icon_for(icon) {
         Some(color) => color_icon(color, ICON_SIZE),
-        None => icon_tile(icon, theme.muted, theme.tile_bg),
+        None => icon_tile_sized(icon, k.c.text_muted, k.c.layer_02, ICON_SIZE),
     }
 }
 
-pub(super) fn action_icon(icon: CoreIcon, danger: bool, theme: &PaletteTheme) -> AnyElement {
-    let color = if danger {
-        theme.danger
-    } else {
-        theme.foreground
-    };
+pub(super) fn action_icon(icon: Icon, danger: bool, k: &Kit) -> El {
+    let color = if danger { k.c.danger.fg } else { k.c.text_base };
     mono_core_icon(icon, ACTION_ICON_SIZE, color)
 }
 
@@ -76,96 +62,61 @@ pub(super) fn clipboard_filter_title(filter: ClipboardFilter) -> &'static str {
     }
 }
 
-pub(super) fn clipboard_row_icon(item: &ClipboardItem, theme: &PaletteTheme) -> AnyElement {
+pub(super) fn clipboard_row_icon(item: &ClipboardItem, k: &Kit) -> El {
     match item.kind {
         ClipboardKind::Color => {
-            let color: Hsla = item
+            let color = item
                 .text
                 .as_deref()
                 .and_then(parse_color)
-                .map(|rgb| rgba((rgb << 8) | 0xFF).into())
-                .unwrap_or(theme.muted);
-            div()
-                .size(sp(16.))
-                .rounded_full()
-                .flex_shrink_0()
-                .bg(color)
-                .border_1()
-                .border_color(theme.window_border)
-                .into_any_element()
+                .map(Color::srgb)
+                .unwrap_or(k.c.text_muted);
+            el()
+                .size(ui::sp(16.0), ui::sp(16.0))
+                .radius(ui::sp(8.0))
+                .fill(color)
+                .border(ui::sp(1.0), k.c.border_base)
         }
-        ClipboardKind::Text => color_or_inline_core_icon(CoreIcon::FileText, theme.muted),
-        ClipboardKind::Link => color_or_inline_core_icon(CoreIcon::Link, theme.muted),
-        ClipboardKind::Email => color_or_inline_core_icon(CoreIcon::Mail, theme.muted),
-        ClipboardKind::Image => color_or_inline_core_icon(CoreIcon::Image, theme.muted),
-        ClipboardKind::Files => color_or_inline_core_icon(CoreIcon::Files, theme.muted),
+        ClipboardKind::Text => color_or_inline_core_icon(Icon::FileText, k.c.text_muted),
+        ClipboardKind::Link => color_or_inline_core_icon(Icon::Link, k.c.text_muted),
+        ClipboardKind::Email => color_or_inline_core_icon(Icon::Mail, k.c.text_muted),
+        ClipboardKind::Image => color_or_inline_core_icon(Icon::Image, k.c.text_muted),
+        ClipboardKind::Files => color_or_inline_core_icon(Icon::Files, k.c.text_muted),
     }
 }
 
-pub(super) fn clipboard_info_row(label: &'static str, value: AnyElement, theme: &PaletteTheme) -> AnyElement {
-    h_flex()
+pub(super) fn clipboard_info_row(label: &str, value: El, k: &Kit) -> El {
+    row()
         .items_center()
         .justify_between()
-        .gap_3()
-        .min_h(sp(24.))
-        .child(
-            Label::new(label)
-                .text_sm()
-                .text_color(theme.muted),
-        )
+        .gap(ui::sp(12.0))
+        .min_h(ui::sp(24.0))
+        .child(text(label).font(k.ty.ui).color(k.c.text_muted))
         .child(value)
-        .into_any_element()
 }
 
-pub(super) fn icon_tile(icon: CoreIcon, color: Hsla, bg: Hsla) -> AnyElement {
-    icon_tile_sized(icon, color, bg, ICON_SIZE)
+pub(super) fn icon_tile_sized(icon: Icon, color: Color, bg: Color, size: f32) -> El {
+    el()
+        .center()
+        .size(ui::sp(size), ui::sp(size))
+        .radius(ui::sp(RADIUS_SM))
+        .fill(bg)
+        .child(mono_core_icon(icon, size * 0.6, color))
 }
 
-pub(super) fn icon_tile_sized(icon: CoreIcon, color: Hsla, bg: Hsla, size: f32) -> AnyElement {
-    div()
-        .flex()
+pub(super) fn section_heading(icon: Icon, title: &str, k: &Kit) -> El {
+    row()
         .items_center()
-        .justify_center()
-        .size(sp(size))
-        .rounded(sp(RADIUS_SM))
-        .flex_shrink_0()
-        .bg(bg)
+        .gap(ui::sp(8.0))
+        .child(color_or_inline_core_icon(icon, k.c.text_muted))
         .child(
-            Icon::new(icon_name(icon))
-                .size(sp(size * 0.6))
-                .text_color(color),
+            text(title)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
         )
-        .into_any_element()
 }
 
-pub(super) fn section_heading(icon: CoreIcon, title: &'static str, theme: &PaletteTheme) -> AnyElement {
-    h_flex()
-        .items_center()
-        .gap_2()
-        .child(color_or_inline_core_icon(icon, theme.muted))
-        .child(
-            Label::new(title)
-                .text_sm()
-                .font_semibold()
-                .text_color(theme.foreground),
-        )
-        .into_any_element()
-}
-
-pub(super) fn section_icon(title: &str) -> IconName {
-    match title {
-        "Favorites" => IconName::Star,
-        "Suggestions" => IconName::Sparkles,
-        "Applications" => IconName::AppWindow,
-        "Commands" => IconName::Command,
-        "System Actions" => IconName::Monitor,
-        "Results" => IconName::Search,
-        "Calculator" => IconName::Calculator,
-        _ => IconName::List,
-    }
-}
-
-pub(super) fn section_header_icon(title: &str, theme: &PaletteTheme) -> AnyElement {
+pub(super) fn section_header_icon(title: &str, k: &Kit) -> El {
     let color = match title {
         "Favorites" => Some(ColorIcon::Star),
         "Suggestions" => Some(ColorIcon::Sparkles),
@@ -177,31 +128,12 @@ pub(super) fn section_header_icon(title: &str, theme: &PaletteTheme) -> AnyEleme
     };
     match color {
         Some(icon) => color_icon(icon, INLINE_ICON_SIZE),
-        None => inline_icon(section_icon(title), theme.muted),
+        None => inline_icon(Icon::List, k.c.text_muted),
     }
 }
 
-pub(super) fn kbd_chip(label: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_2()
-        .py_1()
-        .rounded(sp(RADIUS_SM))
-        .whitespace_nowrap()
-        .flex_shrink_0()
-        .bg(theme.kbd_bg)
-        .border_1()
-        .border_color(theme.window_border)
-        .text_xs()
-        .text_color(theme.kbd_fg)
-        .child(label.into())
-        .into_any_element()
-}
-
 pub(super) fn shortcut_symbol(token: &str) -> &str {
-    match token {
+    match token.trim() {
         "Ctrl" | "Control" => "⌃",
         "Alt" | "Option" => "⌥",
         "Shift" => "⇧",
@@ -226,152 +158,324 @@ pub(super) fn shortcut_symbol(token: &str) -> &str {
     }
 }
 
-pub(super) fn kbd_symbol_chip(symbol: impl Into<SharedString>, theme: &PaletteTheme) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w(sp(16.))
-        .h(sp(16.))
-        .px_1()
-        .rounded(sp(RADIUS_SM))
-        .whitespace_nowrap()
-        .flex_shrink_0()
-        .bg(theme.kbd_bg)
-        .border_1()
-        .border_color(theme.window_border)
-        .text_xs()
-        .line_height(sp(14.))
-        .text_color(theme.kbd_fg)
-        .child(symbol.into())
-        .into_any_element()
+pub(super) fn keybind(keys: &[String], k: &Kit) -> El {
+    Keybind::new(keys).keep_case().build(k)
 }
 
-pub(super) fn entry_icon(entry: &Entry, theme: &PaletteTheme) -> AnyElement {
-    entry_icon_sized(entry, ICON_SIZE, theme)
+pub(super) fn kbd_chip(label: impl Into<String>, k: &Kit) -> El {
+    let label = label.into();
+    let keys: Vec<String> = label
+        .split('+')
+        .map(|token| shortcut_symbol(token).to_string())
+        .collect();
+    keybind(&keys, k)
 }
 
-pub(super) fn entry_icon_sized(entry: &Entry, size: f32, theme: &PaletteTheme) -> AnyElement {
-    if let Some(png) = &entry.icon_png {
-        img(Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            png.as_ref().clone(),
-        )))
-        .size(sp(size))
-        .rounded(sp(RADIUS_SM))
-        .flex_shrink_0()
-        .into_any_element()
+pub(super) fn kbd_symbol_chip(symbol: impl Into<String>, k: &Kit) -> El {
+    let symbol = symbol.into();
+    Keybind::new(&[symbol]).keep_case().build(k)
+}
+
+pub(super) fn entry_icon(view: &PaletteView, entry: &Entry, k: &Kit) -> El {
+    entry_icon_sized(view, entry, ICON_SIZE, k)
+}
+
+pub(super) fn entry_icon_sized(
+    view: &PaletteView,
+    entry: &Entry,
+    size: f32,
+    k: &Kit,
+) -> El {
+    if let Some(pixels) = view.entry_icons.get(&entry.id) {
+        el()
+            .size(ui::sp(size), ui::sp(size))
+            .radius(ui::sp(RADIUS_SM))
+            .pixels(pixels)
     } else if let Some(color) = entry_color_icon(entry) {
         color_icon(color, size)
     } else {
-        icon_tile_sized(entry.icon, icon_tint(entry), theme.tile_bg, size)
+        icon_tile_sized(entry.icon, icon_tint(entry), k.c.layer_02, size)
     }
 }
 
-pub(super) fn search_box(input: &Entity<InputState>, theme: &PaletteTheme) -> AnyElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_1()
-        .rounded(sp(RADIUS_MD))
-        .bg(theme.search_bg)
-        .border_1()
-        .border_color(theme.search_border)
-        .child(inline_icon(IconName::Search, theme.muted))
-        .child(
-            Input::new(input)
-                .appearance(false)
-                .cleanable(false)
-                .flex_1(),
-        )
-        .into_any_element()
+pub(super) fn app_icon(view: &PaletteView, size: f32) -> El {
+    el()
+        .size(ui::sp(size), ui::sp(size))
+        .radius(ui::sp(RADIUS_SM))
+        .pixels(&view.app_icon)
 }
 
-pub(super) fn settings_card(theme: &PaletteTheme) -> Div {
-    v_flex()
-        .rounded(sp(RADIUS_MD))
-        .bg(theme.tile_bg)
-        .border_1()
-        .border_color(theme.window_border)
-        .overflow_hidden()
+pub(super) fn search_box(
+    view: &PaletteView,
+    placeholder: &str,
+    on_change: fn(&mut PaletteView, &mut Tx),
+    k: &Kit,
+) -> El {
+    TextInput::new(&view.settings_search_input)
+        .placeholder(placeholder)
+        .label("Search commands and applications")
+        .leading_icon(&k.glyph.search)
+        .width(None)
+        .on_edit(|s: &mut PaletteView| &mut s.settings_search_input)
+        .on_change(on_change)
+        .build(k)
+        .key("settings-search-input")
 }
 
-pub(super) fn settings_row(_theme: &PaletteTheme) -> Div {
-    h_flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px_4()
-        .py_3()
-        .min_h(sp(SETTINGS_ROW_HEIGHT))
-}
-
-pub(super) fn settings_row_text(
-    title: &'static str,
-    description: &'static str,
-    theme: &PaletteTheme,
-) -> AnyElement {
-    v_flex()
-        .gap_1()
-        .flex_1()
-        .min_w_0()
-        .child(
-            Label::new(title)
-                .text_sm()
-                .text_color(theme.foreground),
-        )
-        .child(
-            Label::new(description)
-                .text_xs()
-                .text_color(theme.muted),
-        )
-        .into_any_element()
+pub(super) fn settings_card_rows(rows: Vec<El>, k: &Kit) -> El {
+    let mut card = col()
+        .radius(k.radius.md)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_base)
+        .clip_rounded(k.radius.md);
+    for (index, row_el) in rows.into_iter().enumerate() {
+        if index > 0 {
+            card = card.child(Divider::horizontal().build(k));
+        }
+        card = card.child(row_el);
+    }
+    card
 }
 
 pub(super) fn settings_row_item(
-    title: &'static str,
-    description: &'static str,
-    control: impl IntoElement,
-    theme: &PaletteTheme,
-) -> AnyElement {
-    settings_row(theme)
-        .child(settings_row_text(title, description, theme))
-        .child(control)
-        .into_any_element()
+    title: &str,
+    description: &str,
+    control: El,
+    k: &Kit,
+) -> El {
+    ListRow::new(title)
+        .description(description)
+        .trailing(control)
+        .control_size(ControlSize::Large)
+        .build(k)
 }
 
-pub(super) fn settings_divider(theme: &PaletteTheme) -> AnyElement {
-    div()
-        .h(sp(1.))
-        .mx_4()
-        .bg(theme.window_border)
-        .into_any_element()
-}
-
-pub(super) fn settings_card_rows(rows: Vec<AnyElement>, theme: &PaletteTheme) -> AnyElement {
-    let mut card = settings_card(theme);
-    for (index, row) in rows.into_iter().enumerate() {
-        if index > 0 {
-            card = card.child(settings_divider(theme));
-        }
-        card = card.child(row);
+pub(super) fn settings_row_with_leading(
+    title: &str,
+    description: &str,
+    leading: Vec<El>,
+    trailing: Vec<El>,
+    k: &Kit,
+) -> El {
+    let mut row = ListRow::new(title)
+        .description(description)
+        .control_size(ControlSize::Large);
+    for child in leading {
+        row = row.leading(child);
     }
-    card.into_any_element()
+    for child in trailing {
+        row = row.trailing(child);
+    }
+    row.build(k)
 }
 
-pub(super) fn settings_section(
-    icon: CoreIcon,
-    title: &'static str,
-    card: impl IntoElement,
-    theme: &PaletteTheme,
-) -> AnyElement {
-    v_flex()
-        .gap_2()
-        .flex_shrink_0()
-        .child(section_heading(icon, title, theme))
+pub(super) fn settings_section(icon: Icon, title: &str, card: El, k: &Kit) -> El {
+    col()
+        .gap(ui::sp(8.0))
+        .child(section_heading(icon, title, k))
         .child(card)
-        .into_any_element()
+}
+
+pub(super) fn switch(
+    id: impl Into<String>,
+    label: &str,
+    checked: bool,
+    k: &Kit,
+    on_toggle: impl Fn(&mut PaletteView, &mut Tx) + 'static,
+) -> El {
+    Switch::new(checked)
+        .key(id)
+        .label(label)
+        .hide_label()
+        .on_toggle_tx(on_toggle)
+        .build(k)
+}
+
+pub(super) fn button_el(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    icon: Option<Icon>,
+    selected: bool,
+    danger: bool,
+    k: &Kit,
+    on_press: impl Fn(&mut PaletteView, &mut Tx) + 'static,
+) -> El {
+    let key = key.into();
+    let label = label.into();
+    if label.is_empty() {
+        let glyph = mono_icon(icon.unwrap_or(Icon::X));
+        let variant = if danger {
+            IconButtonVariant::GhostDanger
+        } else if selected {
+            IconButtonVariant::Contrast
+        } else {
+            IconButtonVariant::GhostMuted
+        };
+        return IconButton::new(glyph)
+            .variant(variant)
+            .control_size(ControlSize::Regular)
+            .label(key.clone())
+            .on_press(on_press)
+            .build(k)
+            .key(key);
+    }
+    let variant = if danger {
+        ButtonVariant::Danger
+    } else if selected {
+        ButtonVariant::Contrast
+    } else {
+        ButtonVariant::GhostMuted
+    };
+    let mut button = Button::new(label)
+        .variant(variant)
+        .control_size(ControlSize::Regular)
+        .on_press(on_press);
+    if let Some(icon) = icon {
+        button = button.icon(mono_icon(icon));
+    }
+    button.build(k).key(key)
+}
+
+pub(super) fn outline_button(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    icon: Option<Icon>,
+    disabled: bool,
+    k: &Kit,
+    on_press: impl Fn(&mut PaletteView, &mut Tx) + 'static,
+) -> El {
+    let key = key.into();
+    let mut button = Button::new(label)
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Regular)
+        .disabled(disabled)
+        .on_press(on_press);
+    if let Some(icon) = icon {
+        button = button.icon(mono_icon(icon));
+    }
+    button.build(k).key(key)
+}
+
+pub(super) fn settings_select_button(
+    view: &PaletteView,
+    kind: SelectKind,
+    width: f32,
+    label: &'static str,
+    disabled: bool,
+    k: &Kit,
+    layer: &mut Vec<El>,
+) -> El {
+    let options = options_for(kind, &view.core.settings);
+    let current_value = options
+        .choices
+        .iter()
+        .find(|(option_label, _)| option_label == &options.current_label)
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default();
+    let select_options: Vec<SelectOption> = options
+        .choices
+        .into_iter()
+        .map(|(label, value)| SelectOption::new(value, label))
+        .collect();
+    let key = format!(
+        "settings-select-{}",
+        label.to_lowercase().replace(' ', "-")
+    );
+    Select::options(key, select_options)
+        .current(Some(&current_value))
+        .label(label)
+        .appearance(SelectAppearance::Field)
+        .width(ui::sp(width))
+        .disabled(disabled)
+        .open(view.open_select == Some(kind))
+        .on_toggle_tx(move |s: &mut PaletteView, _tx: &mut Tx| {
+            if disabled {
+                return;
+            }
+            s.open_select = if s.open_select == Some(kind) {
+                None
+            } else {
+                Some(kind)
+            };
+        })
+        .on_close_tx(|s: &mut PaletteView, _tx: &mut Tx| {
+            s.open_select = None;
+        })
+        .on_choose(move |s: &mut PaletteView, value: &str, tx: &mut Tx| {
+            apply_select_value(s, kind, value, tx);
+            s.open_select = None;
+        })
+        .build(k, layer)
+}
+
+fn apply_select_value(s: &mut PaletteView, kind: SelectKind, value: &str, tx: &mut Tx) {
+    match kind {
+        SelectKind::UiScale => {
+            if let Ok(v) = value.parse::<f32>() {
+                s.set_ui_scale(v, tx);
+            }
+        }
+        SelectKind::FontSize => {
+            if let Ok(v) = value.parse::<f32>() {
+                s.set_font_size(v, tx);
+            }
+        }
+        SelectKind::FontWeight => {
+            if let Ok(v) = value.parse::<u16>() {
+                s.set_font_weight(v, tx);
+            }
+        }
+        SelectKind::BackgroundMaterial => {
+            if let Some(material) = BackgroundMaterial::ALL
+                .iter()
+                .copied()
+                .find(|material| material.label() == value)
+            {
+                s.set_background_material(material, tx);
+            }
+        }
+        SelectKind::BackgroundOpacity => {
+            if let Ok(v) = value.parse::<f32>() {
+                s.set_background_opacity(v, tx);
+            }
+        }
+        SelectKind::WindowWidth => {
+            if let Ok(v) = value.parse::<f32>() {
+                s.set_window_width(v, tx);
+            }
+        }
+        SelectKind::WindowHeight => {
+            if let Ok(v) = value.parse::<f32>() {
+                s.set_window_height(v, tx);
+            }
+        }
+        SelectKind::DecimalSeparator => {
+            if let Some(separator) = DecimalSeparator::ALL
+                .iter()
+                .copied()
+                .find(|separator| separator.label() == value)
+            {
+                s.set_calculator_decimal_separator(separator, tx);
+            }
+        }
+        SelectKind::ClipboardRetention => {
+            if let Ok(v) = value.parse::<u32>() {
+                s.set_clipboard_retention(v);
+            }
+        }
+        SelectKind::ClipboardMaxItems => {
+            if let Ok(v) = value.parse::<usize>() {
+                s.set_clipboard_max_items(v);
+            }
+        }
+        SelectKind::ClipboardPrimaryAction => {
+            if let Some(action) = ClipboardPrimaryAction::ALL
+                .iter()
+                .copied()
+                .find(|action| action.label() == value)
+            {
+                s.set_clipboard_primary_action(action);
+            }
+        }
+    }
 }

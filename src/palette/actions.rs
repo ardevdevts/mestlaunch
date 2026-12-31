@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::*;
+use rune::Tx;
 
 use crate::app::now_secs;
 use crate::core::fuzzy::match_query;
@@ -38,7 +38,7 @@ impl ActionPanelState {
 }
 
 impl PaletteView {
-    pub(super) fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub(super) fn move_selection(&mut self, delta: isize, tx: &mut Tx) {
         if self.flat_entries.is_empty() {
             return;
         }
@@ -46,12 +46,11 @@ impl PaletteView {
             .clamp(0, self.flat_entries.len() as isize - 1) as usize;
         if next != self.selected {
             self.selected = next;
-            self.scroll_to_selected();
-            cx.notify();
+            self.scroll_selected_into_view(tx);
         }
     }
 
-    pub(super) fn toggle_favorite_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_favorite_selection(&mut self, tx: &mut Tx) {
         if let Some(entry) = self
             .flat_entries
             .get(self.selected)
@@ -63,12 +62,12 @@ impl PaletteView {
                 };
                 let now = now_secs();
                 let effects = self.core.execute(&action, &self.query, now);
-                self.apply_effects(effects, window, cx);
+                self.apply_effects(effects, tx);
             }
         }
     }
 
-    pub(super) fn reveal_selected_application(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reveal_selected_application(&mut self, tx: &mut Tx) {
         if let Some(entry) = self
             .flat_entries
             .get(self.selected)
@@ -79,57 +78,34 @@ impl PaletteView {
                 let effects = self
                     .core
                     .execute(&ActionCommand::RevealPath(path), &self.query, now);
-                self.apply_effects(effects, window, cx);
+                self.apply_effects(effects, tx);
             }
         }
     }
 
-    pub(super) fn set_search_query(
-        &mut self,
-        value: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.query = value.clone();
-        self.search_input.update(cx, |state, cx| {
-            state.set_value(value, window, cx);
-            state.focus(window, cx);
-        });
+    pub(super) fn set_search_query(&mut self, value: String, tx: &mut Tx) {
+        self.search_input.replace_text(value.clone());
+        self.query = value;
         self.selected = 0;
         self.action_panel = None;
         self.refresh_results();
-        self.sync_compact_layout(window, cx);
-        cx.notify();
+        self.sync_compact_layout(tx);
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn open_calculator_history(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn open_calculator_history(&mut self, tx: &mut Tx) {
         self.action_panel = None;
         self.modal = Some(ModalState::CalculatorHistory { selected: 0 });
-        self.sync_compact_layout(window, cx);
-        window.focus(&self.focus_handle, cx);
-        cx.notify();
+        self.sync_compact_layout(tx);
     }
 
-    pub(super) fn close_calculator_history(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn close_calculator_history(&mut self, tx: &mut Tx) {
         self.modal = None;
-        self.sync_compact_layout(window, cx);
-        self.focus_search(window, cx);
-        cx.notify();
+        self.sync_compact_layout(tx);
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn move_calculator_history_selection(
-        &mut self,
-        delta: isize,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn move_calculator_history_selection(&mut self, delta: isize) {
         let count = self.core.calculator_history.entries.len();
         let Some(ModalState::CalculatorHistory { selected }) = self.modal.as_mut() else {
             return;
@@ -139,14 +115,9 @@ impl PaletteView {
         } else {
             *selected = (*selected as isize + delta).clamp(0, count as isize - 1) as usize;
         }
-        cx.notify();
     }
 
-    pub(super) fn confirm_calculator_history(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn confirm_calculator_history(&mut self, tx: &mut Tx) {
         let Some(ModalState::CalculatorHistory { selected }) = self.modal.clone() else {
             return;
         };
@@ -164,16 +135,11 @@ impl PaletteView {
             &self.query,
             now,
         );
-        self.apply_effects(effects, window, cx);
-        self.focus_search(window, cx);
-        cx.notify();
+        self.apply_effects(effects, tx);
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn put_calculator_history_in_search(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn put_calculator_history_in_search(&mut self, tx: &mut Tx) {
         let Some(ModalState::CalculatorHistory { selected }) = self.modal.clone() else {
             return;
         };
@@ -191,28 +157,18 @@ impl PaletteView {
             &self.query,
             now,
         );
-        self.apply_effects(effects, window, cx);
-        cx.notify();
+        self.apply_effects(effects, tx);
     }
 
-    pub(super) fn clear_calculator_history(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn clear_calculator_history(&mut self, tx: &mut Tx) {
         self.core.clear_calculator_history();
         if let Some(ModalState::CalculatorHistory { selected }) = self.modal.as_mut() {
             *selected = 0;
         }
-        self.show_toast("History cleared".to_string(), window, cx);
-        cx.notify();
+        self.show_toast("History cleared".to_string(), tx);
     }
 
-    pub(super) fn delete_calculator_history_entry(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn delete_calculator_history_entry(&mut self, tx: &mut Tx) {
         let Some(ModalState::CalculatorHistory { selected }) = self.modal.clone() else {
             return;
         };
@@ -225,14 +181,11 @@ impl PaletteView {
                     *selected = count - 1;
                 }
             }
-            self.show_toast("Removed from history".to_string(), window, cx);
+            self.show_toast("Removed from history".to_string(), tx);
         }
-        cx.notify();
     }
 
-    fn selected_calculator(
-        &self,
-    ) -> Option<(String, String, String, Option<String>, bool)> {
+    fn selected_calculator(&self) -> Option<(String, String, String, Option<String>, bool)> {
         let entry = self.flat_entries.get(self.selected)?.entry.clone();
         match entry.payload {
             EntryPayload::Calculator {
@@ -246,11 +199,7 @@ impl PaletteView {
         }
     }
 
-    pub(super) fn calculator_put_in_search(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn calculator_put_in_search(&mut self, tx: &mut Tx) -> bool {
         let Some((expression, answer, raw, _, can_chain)) = self.selected_calculator() else {
             return false;
         };
@@ -263,17 +212,12 @@ impl PaletteView {
                 answer,
                 raw,
             },
-            window,
-            cx,
+            tx,
         );
         true
     }
 
-    pub(super) fn calculator_copy_calculation(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn calculator_copy_calculation(&mut self, tx: &mut Tx) -> bool {
         let Some((expression, answer, raw, _, _)) = self.selected_calculator() else {
             return false;
         };
@@ -283,17 +227,12 @@ impl PaletteView {
                 answer,
                 raw,
             },
-            window,
-            cx,
+            tx,
         );
         true
     }
 
-    pub(super) fn calculator_copy_unformatted(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn calculator_copy_unformatted(&mut self, tx: &mut Tx) -> bool {
         let Some((expression, answer, raw, _, _)) = self.selected_calculator() else {
             return false;
         };
@@ -303,13 +242,12 @@ impl PaletteView {
                 answer,
                 raw,
             },
-            window,
-            cx,
+            tx,
         );
         true
     }
 
-    pub(super) fn confirm_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_selected(&mut self, tx: &mut Tx) {
         let Some(entry) = self
             .flat_entries
             .get(self.selected)
@@ -322,10 +260,10 @@ impl PaletteView {
         let Some(primary) = actions.into_iter().find(|action| action.primary) else {
             return;
         };
-        self.execute_action(primary.command, window, cx);
+        self.execute_action(primary.command, tx);
     }
 
-    pub(super) fn move_action_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub(super) fn move_action_selection(&mut self, delta: isize, tx: &mut Tx) {
         let next = {
             let Some(panel) = self.action_panel.as_mut() else {
                 return;
@@ -341,16 +279,10 @@ impl PaletteView {
             panel.selected = next;
             next
         };
-        let child_index = self.action_child_index(next);
-        self.action_scroll_handle.scroll_to_item(child_index);
-        cx.notify();
+        tx.scroll_into_view(format!("action-row-{next}"));
     }
 
-    pub(super) fn action_child_index(&self, action_index: usize) -> usize {
-        action_index
-    }
-
-    pub(super) fn open_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_action_panel(&mut self, tx: &mut Tx) {
         let Some(entry) = self
             .flat_entries
             .get(self.selected)
@@ -368,20 +300,16 @@ impl PaletteView {
             selected: 0,
             query: String::new(),
         });
-        self.action_search_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        self.action_search_input
-            .update(cx, |state, cx| state.focus(window, cx));
-        cx.notify();
+        self.action_search_input.replace_text("");
+        tx.focus_when_shown("action-search-input", false);
     }
 
-    pub(super) fn close_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_action_panel(&mut self, tx: &mut Tx) {
         self.action_panel = None;
-        self.focus_search(window, cx);
-        cx.notify();
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn action_panel_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn action_panel_back(&mut self, tx: &mut Tx) {
         let Some(panel) = self.action_panel.as_mut() else {
             return;
         };
@@ -389,17 +317,14 @@ impl PaletteView {
             panel.levels.pop();
             panel.selected = 0;
             panel.query.clear();
-            self.action_search_input
-                .update(cx, |state, cx| state.set_value("", window, cx));
-            self.action_search_input
-                .update(cx, |state, cx| state.focus(window, cx));
-            cx.notify();
+            self.action_search_input.replace_text("");
+            tx.focus("action-search-input", false);
         } else {
-            self.close_action_panel(window, cx);
+            self.close_action_panel(tx);
         }
     }
 
-    pub(super) fn confirm_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_action_panel(&mut self, tx: &mut Tx) {
         let action = {
             let Some(panel) = self.action_panel.as_mut() else {
                 return;
@@ -415,29 +340,20 @@ impl PaletteView {
                 });
                 panel.selected = 0;
                 panel.query.clear();
-                self.action_search_input
-                    .update(cx, |state, cx| state.set_value("", window, cx));
-                self.action_search_input
-                    .update(cx, |state, cx| state.focus(window, cx));
-                cx.notify();
+                self.action_search_input.replace_text("");
+                tx.focus("action-search-input", false);
                 return;
             }
             action
         };
-        self.execute_action(action.command, window, cx);
+        self.execute_action(action.command, tx);
         if self.clipboard_open && self.modal.is_none() {
             self.action_panel = None;
-            self.focus_search(window, cx);
-            cx.notify();
+            tx.focus("search-input", false);
         }
     }
 
-    pub(super) fn execute_action(
-        &mut self,
-        action: ActionCommand,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn execute_action(&mut self, action: ActionCommand, tx: &mut Tx) {
         match action {
             ActionCommand::SetHotkey {
                 preference_key,
@@ -449,7 +365,6 @@ impl PaletteView {
                     title,
                     conflict: None,
                 });
-                cx.notify();
             }
             ActionCommand::SetAlias {
                 preference_key,
@@ -463,18 +378,15 @@ impl PaletteView {
                     .get(&preference_key)
                     .cloned()
                     .unwrap_or_default();
-                self.alias_input
-                    .update(cx, |state, cx| state.set_value(existing, window, cx));
-                self.alias_input
-                    .update(cx, |state, cx| state.focus(window, cx));
+                self.alias_input.replace_text(existing);
                 self.modal = Some(ModalState::AliasInput {
                     preference_key,
                     title,
                 });
-                cx.notify();
+                tx.focus_when_shown("alias-input", false);
             }
             ActionCommand::CalculatorShowHistory => {
-                self.open_calculator_history(window, cx);
+                self.open_calculator_history(tx);
             }
             ActionCommand::ClipboardRename { id, name } if name.is_empty() => {
                 self.action_panel = None;
@@ -490,12 +402,9 @@ impl PaletteView {
                     .get(&id)
                     .and_then(|item| item.custom_name.clone())
                     .unwrap_or_default();
-                self.clipboard_rename_input
-                    .update(cx, |state, cx| state.set_value(existing, window, cx));
-                self.clipboard_rename_input
-                    .update(cx, |state, cx| state.focus(window, cx));
+                self.clipboard_rename_input.replace_text(existing);
                 self.modal = Some(ModalState::ClipboardRename { id, title });
-                cx.notify();
+                tx.focus_when_shown("clipboard-rename-input", false);
             }
             other => {
                 if matches!(
@@ -509,17 +418,16 @@ impl PaletteView {
                 }
                 let now = now_secs();
                 let effects = self.core.execute(&other, &self.query, now);
-                self.apply_effects(effects, window, cx);
+                self.apply_effects(effects, tx);
             }
         }
     }
 
-    pub(super) fn open_launcher_hotkey_recorder(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_launcher_hotkey_recorder(&mut self) {
         self.modal = Some(ModalState::HotkeyRecorder {
             target: HotkeyTarget::ToggleLauncher,
             title: "Open Launcher".to_string(),
             conflict: None,
         });
-        cx.notify();
     }
 }

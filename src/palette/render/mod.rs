@@ -1,16 +1,15 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::label::Label;
-use gpui_kit::component::h_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use rune::{Cx, El, Tx, col, row};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput, Toast,
+    ToastRegion,
+};
 
-use crate::core::SettingsTab;
-use crate::core::Icon as CoreIcon;
-use crate::ui::{PaletteTheme, FOOTER_HEIGHT, HEADER_HEIGHT, sp, window_surface_radii};
+use crate::core::{Icon as CoreIcon, SettingsTab};
+use crate::ui::{
+    self, mono_icon, BORDER_WIDTH, FOOTER_HEIGHT, HEADER_HEIGHT, WINDOW_RADIUS,
+};
 
 use super::PaletteView;
-use widgets::{inline_core_icon, inline_icon, kbd_symbol_chip, shortcut_symbol};
 
 mod clipboard;
 mod results;
@@ -19,287 +18,220 @@ mod settings_clipboard;
 mod settings_lists;
 mod widgets;
 
-impl PaletteView {
-    pub(super) fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.clipboard_open {
-            return self.render_clipboard_header(cx);
-        }
-        let theme = PaletteTheme::dark();
-        div()
-            .id("palette-header")
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_3()
-            .h(sp(HEADER_HEIGHT))
-            .px_4()
-            .cursor(CursorStyle::OpenHand)
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, _| {
-                this.window_drag_armed = !window.default_prevented();
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
-                this.window_drag_armed = false;
-            }))
-            .on_mouse_down_out(cx.listener(|this, _, _, _| {
-                this.window_drag_armed = false;
-            }))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if event.pressed_button != Some(MouseButton::Left) {
-                    this.window_drag_armed = false;
-                    return;
-                }
-                if this.window_drag_armed {
-                    this.begin_window_drag(window, cx);
-                }
-            }))
-            .when(!self.compact_empty_state(), |this| {
-                this.border_b_1().border_color(theme.window_border)
-            })
-            .child(inline_icon(IconName::Search, theme.muted))
-            .child(
-                div()
-                    .id("search-input")
-                    .flex_1()
-                    .child(
-                        Input::new(&self.search_input)
-                            .appearance(false)
-                            .cleanable(false)
-                            .flex_1(),
-                    )
-                    .test_support(),
-            )
-            .into_any_element()
-    }
+pub use settings::settings_view;
 
-    pub(super) fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.clipboard_open {
-            return self.render_clipboard_body(cx);
-        }
-        let results = self.render_results(cx);
-        div()
-            .relative()
-            .flex()
-            .flex_row()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .overflow_hidden()
-            .child(results)
-            .into_any_element()
-    }
+use widgets::{keybind, shortcut_symbol};
 
-    pub(super) fn render_footer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.clipboard_open {
-            return div().into_any_element();
-        }
-        let theme = PaletteTheme::dark();
-        let radii = window_surface_radii(window);
-        let (primary_label, primary_key) = if self.action_panel.is_some() {
-            ("Run".to_string(), "Enter")
-        } else if let Some(ranked) = self.flat_entries.get(self.selected) {
-            (
-                ranked.entry.kind.descriptor().open_verb.to_string(),
-                "Enter",
-            )
-        } else {
-            ("Open".to_string(), "Enter")
-        };
-        let primary_icon = CoreIcon::Play;
-        let secondary = if self.action_panel.is_some() {
-            Some(("Back", vec!["Esc"], CoreIcon::ArrowLeft))
-        } else {
-            Some(("Actions", vec!["Ctrl", "K"], CoreIcon::Sliders))
-        };
-
-        let primary_click = cx.listener(|this, _, window, cx| {
-            if this.action_panel.is_some() {
-                this.confirm_action_panel(window, cx);
-            } else {
-                this.confirm_selected(window, cx);
-            }
-        });
-        let secondary_click = cx.listener(|this, _, window, cx| {
-            if this.action_panel.is_some() {
-                this.action_panel_back(window, cx);
-            } else {
-                this.open_action_panel(window, cx);
-            }
-        });
-
-        let mut pill = h_flex()
-            .items_center()
-            .whitespace_nowrap()
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(theme.pill_bg)
-            .border_1()
-            .border_color(theme.pill_border)
-            .p_0p5()
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .id("primary-action")
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.row_hover))
-                    .on_click(primary_click)
-                    .child(inline_core_icon(primary_icon, theme.muted))
-                    .child(
-                        Label::new(primary_label)
-                            .text_xs()
-                            .text_color(theme.muted),
-                    )
-                    .child(kbd_symbol_chip(shortcut_symbol(primary_key), &theme))
-                    .test_support(),
-            );
-        if let Some((label, keys, icon)) = secondary {
-            pill = pill.child(div().w(sp(1.)).h(sp(14.)).bg(theme.window_border));
-            pill = pill.child(
-                h_flex()
-                    .id("actions-button")
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.row_hover))
-                    .on_click(secondary_click)
-                    .child(inline_core_icon(icon, theme.muted))
-                    .child(Label::new(label).text_xs().text_color(theme.muted))
-                    .children(
-                        keys.into_iter()
-                            .map(|key| kbd_symbol_chip(shortcut_symbol(key), &theme)),
-                    )
-                    .test_support(),
-            );
-        }
-
-        div()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .h(sp(FOOTER_HEIGHT))
-            .flex()
-            .flex_row()
-            .items_end()
-            .justify_between()
-            .px_4()
-            .pb_3()
-            .bg(theme.footer_bg)
-            .rounded_bl(radii.bottom_left)
-            .rounded_br(radii.bottom_right)
-            .child(
-                div()
-                    .id("menu-button")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(sp(32.))
-                    .rounded_full()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .bg(theme.pill_bg)
-                    .border_1()
-                    .border_color(theme.pill_border)
-                    .hover(|style| style.bg(theme.row_selected))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_settings_window(SettingsTab::General, window, cx);
-                    }))
-                    .child(inline_icon(IconName::Menu, theme.foreground))
-                    .test_support(),
-            )
-            .child(pill)
-            .into_any_element()
-    }
-
-    pub(in crate::palette) fn render_toast(&self, message: String) -> AnyElement {
-        let theme = PaletteTheme::dark();
-        div()
-            .absolute()
-            .bottom(sp(FOOTER_HEIGHT + 8.0))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .whitespace_nowrap()
-                    .rounded_full()
-                    .bg(theme.pill_bg)
-                    .border_1()
-                    .border_color(theme.pill_border)
-                    .child(inline_icon(IconName::Check, theme.success))
-                    .child(
-                        Label::new(message)
-                            .text_sm()
-                            .text_color(theme.foreground),
-                    ),
-            )
-            .into_any_element()
+fn on_search_change(s: &mut PaletteView, tx: &mut Tx) {
+    s.query = s.search_input.text.clone();
+    if s.clipboard_open {
+        s.clipboard_selected = 0;
+        s.refresh_clipboard_items();
+        tx.scroll_into_view(format!("clipboard-row-{}", s.clipboard_selected));
+    } else {
+        s.selected = 0;
+        s.refresh_results();
+        s.scroll_selected_into_view(tx);
+        s.sync_compact_layout(tx);
     }
 }
 
-impl Render for PaletteView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = PaletteTheme::dark();
-        let compact = self.compact_empty_state();
-        let header = self.render_header(cx);
-        let body = if compact {
-            None
-        } else {
-            Some(self.render_body(cx))
-        };
-        let footer = if compact {
-            None
-        } else {
-            Some(self.render_footer(window, cx))
-        };
-        let modal = self.modal.clone();
-        let toast = self.toast.clone();
-        let font_family = self.core.settings.font_family.clone();
-        let font_weight = FontWeight(self.core.settings.font_weight as f32);
-        let radii = window_surface_radii(window);
-
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .overflow_hidden()
-            .rounded_tl(radii.top_left)
-            .rounded_tr(radii.top_right)
-            .rounded_bl(radii.bottom_left)
-            .rounded_br(radii.bottom_right)
-            .bg(theme.window_bg)
-            .text_color(theme.foreground)
-            .font_family(font_family)
-            .font_weight(font_weight)
-            .track_focus(&self.focus_handle)
-            .capture_key_down(cx.listener(Self::on_key_down))
-            .child(header)
-            .children(body)
-            .children(footer)
-            .when(self.action_panel.is_some(), |this| {
-                this.child(self.render_action_panel(cx))
-            })
-            .when(self.clipboard_open && self.clipboard_filter_open, |this| {
-                this.child(self.render_clipboard_filter_dropdown(cx))
-            })
-            .when_some(toast, |this, (message, _)| {
-                this.child(self.render_toast(message))
-            })
-            .when_some(modal, |this, modal| {
-                this.child(self.render_modal(modal, cx))
-            })
+fn on_action_search_change(s: &mut PaletteView, _tx: &mut Tx) {
+    let value = s.action_search_input.text.clone();
+    if let Some(panel) = s.action_panel.as_mut() {
+        panel.query = value;
+        panel.selected = 0;
+        panel.clamp();
     }
 }
+
+pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
+    cx.keyboard_focus_only();
+    let k = &s.kit;
+    let compact = s.compact_empty_state();
+    let mut layer = Vec::new();
+    let header = render_header(s, &mut layer);
+    let body = if compact {
+        None
+    } else {
+        Some(render_body(s))
+    };
+    let footer = if compact || s.clipboard_open {
+        None
+    } else {
+        Some(render_footer(s))
+    };
+    let modal = s.modal.clone();
+    let toast = s.toast.clone();
+    let mut root = col()
+        .key("palette-root")
+        .w_full()
+        .h_full()
+        .fill(k.c.page.alpha(ui::background_opacity()))
+        .border(ui::sp(BORDER_WIDTH), k.c.border_base)
+        .radius(ui::sp(WINDOW_RADIUS))
+        .clip_rounded(ui::sp(WINDOW_RADIUS))
+        .child(header);
+    if let Some(body) = body {
+        root = root.child(body);
+    }
+    if let Some(footer) = footer {
+        root = root.child(footer);
+    }
+    if let Some(panel) = results::render_action_panel(s) {
+        root = root.child(panel);
+    }
+    if let Some(modal) = modal {
+        results::render_modal(s, modal, &mut layer);
+    }
+    if let Some((message, _)) = toast {
+        push_toast(&mut layer, message, k);
+    }
+    rune_kit::root(root, layer)
+}
+
+fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
+    if s.clipboard_open {
+        return clipboard::render_clipboard_header(s, layer);
+    }
+    let k = &s.kit;
+    let compact = s.compact_empty_state();
+    let input = TextInput::new(&s.search_input)
+        .label("Search for apps and commands")
+        .placeholder("Search for apps and commands...")
+        .plain()
+        .leading_icon(&k.glyph.search)
+        .height(ui::sp(40.0))
+        .width(None)
+        .on_edit(|s: &mut PaletteView| &mut s.search_input)
+        .on_change(on_search_change)
+        .build(k)
+        .key("search-input");
+    let mut header = row()
+        .key("palette-header")
+        .items_center()
+        .gap(ui::sp(8.0))
+        .h(ui::sp(HEADER_HEIGHT))
+        .px(ui::sp(12.0))
+        .window_drag_thresholded()
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .no_window_drag()
+                .child(input),
+        );
+    if !compact {
+        header = header.border_sides([0.0, 0.0, ui::sp(1.0), 0.0], k.c.border_base);
+    }
+    header
+}
+
+fn render_body(s: &PaletteView) -> El {
+    if s.clipboard_open {
+        return clipboard::render_clipboard_body(s);
+    }
+    col()
+        .grow(1.0)
+        .min_h(0.0)
+        .w_full()
+        .clip_rounded(0.0)
+        .child(results::render_results(s))
+}
+
+fn render_footer(s: &PaletteView) -> El {
+    let k = &s.kit;
+    let (primary_label, primary_key) = if s.action_panel.is_some() {
+        ("Run".to_string(), "Enter")
+    } else if let Some(ranked) = s.flat_entries.get(s.selected) {
+        (
+            ranked.entry.kind.descriptor().open_verb.to_string(),
+            "Enter",
+        )
+    } else {
+        ("Open".to_string(), "Enter")
+    };
+    let secondary = if s.action_panel.is_some() {
+        Some(("Back", vec!["Esc"], CoreIcon::ArrowLeft))
+    } else {
+        Some(("Actions", vec!["Ctrl", "K"], CoreIcon::Sliders))
+    };
+
+    let primary_button = Button::new(primary_label)
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Regular)
+        .icon(mono_icon(CoreIcon::Play))
+        .trailing(widgets::kbd_symbol_chip(shortcut_symbol(primary_key), k))
+        .on_press(|s: &mut PaletteView, tx: &mut Tx| {
+            if s.action_panel.is_some() {
+                s.confirm_action_panel(tx);
+            } else {
+                s.confirm_selected(tx);
+            }
+        })
+        .build(k)
+        .key("primary-action");
+
+    let mut controls = row().items_center().gap(ui::sp(6.0)).child(primary_button);
+    if let Some((label, keys, icon)) = secondary {
+        let symbols: Vec<String> = keys
+            .into_iter()
+            .map(|key| shortcut_symbol(key).to_string())
+            .collect();
+        let secondary_button = Button::new(label)
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .icon(mono_icon(icon))
+            .trailing(keybind(&symbols, k))
+            .on_press(|s: &mut PaletteView, tx: &mut Tx| {
+                if s.action_panel.is_some() {
+                    s.action_panel_back(tx);
+                } else {
+                    s.open_action_panel(tx);
+                }
+            })
+            .build(k)
+            .key("actions-button");
+        controls = controls.child(secondary_button);
+    }
+
+    let menu_button = IconButton::new(mono_icon(CoreIcon::Menu))
+        .variant(IconButtonVariant::Outline)
+        .control_size(ControlSize::Regular)
+        .side(ui::sp(32.0))
+        .label("Settings")
+        .on_press(|s: &mut PaletteView, tx: &mut Tx| {
+            s.open_settings_window(SettingsTab::General, tx);
+        })
+        .build(k)
+        .key("menu-button");
+
+    row()
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(ui::sp(FOOTER_HEIGHT))
+        .items_end()
+        .justify_between()
+        .px(ui::sp(16.0))
+        .pb(ui::sp(12.0))
+        .fill(k.c.page.alpha(ui::background_opacity()))
+        .child(menu_button)
+        .child(controls)
+}
+
+pub(super) fn push_toast(layer: &mut Vec<El>, message: String, k: &Kit) {
+    let toast = Toast::new("toast", message)
+        .icon(k, mono_icon(CoreIcon::Check))
+        .build(k);
+    layer.push(
+        ToastRegion::new()
+            .pin(
+                None,
+                None,
+                Some(ui::sp(16.0)),
+                Some(ui::sp(FOOTER_HEIGHT + 8.0)),
+            )
+            .toast(toast)
+            .build(k),
+    );
+}
+

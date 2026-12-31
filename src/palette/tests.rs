@@ -1,0 +1,292 @@
+use std::sync::{Mutex, MutexGuard};
+
+use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+
+use crate::core::clipboard::ClipboardPayload;
+use crate::core::hotkey::Hotkey;
+use crate::core::{ActionCommand, SettingsTab};
+use crate::palette::SelectKind;
+
+use super::{palette_view, PaletteView};
+
+static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+fn test_runtime() -> (MutexGuard<'static, ()>, Runtime<PaletteView>) {
+    let guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    crate::runtime::init_test_profile();
+    crate::runtime::reset_test_profile();
+    let size = (860.0, 600.0);
+    let spec = AppSpec {
+        poll: Some(PaletteView::poll),
+        ..AppSpec::without_init("Mestlauch", size, palette_view)
+    };
+    let app = App::new(spec);
+    let handle = app.handle();
+    let state = PaletteView::new(handle);
+    let app = app
+        .init(move || state)
+        .on_key_capture(PaletteView::on_key_capture)
+        .on_close_request(PaletteView::on_close_request);
+    let mut rt = app.headless_runtime(size, Env::new(false, 1.0));
+    rt.update(|s, _| {
+        s.visible = true;
+    });
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    (guard, rt)
+}
+
+fn key(key: Key, mods: Mods) -> KeyEvent {
+    KeyEvent { key, mods }
+}
+
+fn ctrl(c: char) -> KeyEvent {
+    KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        },
+    }
+}
+
+fn open_settings_window(rt: &mut Runtime<PaletteView>) {
+    rt.update(|s, tx| {
+        s.open_settings_window(SettingsTab::General, tx);
+    });
+    rt.frame(1.0 / 30.0);
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.settings_window.is_some());
+}
+
+#[test]
+fn palette_renders_search_and_results_and_types_into_search() {
+    let (_guard, mut rt) = test_runtime();
+    assert!(rt.find("search-input").is_some());
+    assert!(rt.find("entry-row-0").is_some());
+    rt.key(key(Key::Text("settings".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.query, "settings");
+    assert!(!rt.state.flat_entries.is_empty());
+    assert!(rt.find("entry-row-0").is_some());
+}
+
+#[test]
+fn action_panel_opens_and_closes_with_keyboard() {
+    let (_guard, mut rt) = test_runtime();
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.action_panel.is_some());
+    assert!(rt.find("action-row-0").is_some());
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.action_panel.is_none());
+}
+
+#[test]
+fn settings_window_renders_all_tabs_and_closes_on_escape() {
+    let (_guard, mut rt) = test_runtime();
+    open_settings_window(&mut rt);
+    assert!(rt.shared_window_keys().iter().any(|k| *k == "settings"));
+
+    let check = |rt: &mut Runtime<PaletteView>, key: &str| {
+        rt.with_window("settings", |settings_rt| {
+            settings_rt.frame(0.0);
+            settings_rt.find(key).is_some()
+        })
+        .unwrap_or(false)
+    };
+    assert!(check(&mut rt, "settings-root"));
+    assert!(check(&mut rt, "settings-tab-0"));
+    assert!(check(&mut rt, "settings-general"));
+    assert!(check(&mut rt, "record-launcher-hotkey"));
+    assert!(check(&mut rt, "font-family-input"));
+    assert!(check(&mut rt, "compact-empty-state-switch"));
+
+    for (tab, key) in [
+        (SettingsTab::Clipboard, "settings-clipboard"),
+        (SettingsTab::Shortcuts, "settings-list"),
+        (SettingsTab::Applications, "app-settings-list"),
+        (SettingsTab::About, "settings-about"),
+    ] {
+        rt.with_window("settings", |settings_rt| {
+            settings_rt.update(|s, tx| s.set_settings_tab(tab, tx));
+            settings_rt.frame(1.0 / 30.0);
+            assert!(
+                settings_rt.find(key).is_some(),
+                "expected {key} on {:?}",
+                tab
+            );
+        })
+        .unwrap();
+    }
+
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.key(key(Key::Escape, Mods::default()));
+        settings_rt.frame(1.0 / 30.0);
+    });
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.settings_window.is_none());
+}
+
+#[test]
+fn settings_select_overlay_changes_ui_scale() {
+    let (_guard, mut rt) = test_runtime();
+    open_settings_window(&mut rt);
+    let (x, y) = rt
+        .with_window("settings", |settings_rt| {
+            settings_rt.frame(0.0);
+            settings_rt.find("settings-select-interface-scale-trigger")
+        })
+        .flatten()
+        .expect("interface scale select");
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.pointer_down(x, y);
+        settings_rt.pointer_up(x, y);
+        settings_rt.frame(1.0 / 30.0);
+        assert_eq!(settings_rt.state.open_select, Some(SelectKind::UiScale));
+        assert!(settings_rt.find("settings-select-interface-scale-content").is_some());
+        let (ox, oy) = settings_rt
+            .find("settings-select-interface-scale-option-1.1")
+            .expect("1.1x option");
+        settings_rt.pointer_down(ox, oy);
+        settings_rt.pointer_up(ox, oy);
+        settings_rt.frame(1.0 / 30.0);
+        assert_eq!(settings_rt.state.open_select, None);
+        assert!((settings_rt.state.core.settings.ui_scale - 1.1).abs() < 0.001);
+    })
+    .unwrap();
+}
+
+#[test]
+fn alias_modal_focuses_input_and_saves_on_enter() {
+    let (_guard, mut rt) = test_runtime();
+    open_settings_window(&mut rt);
+    rt.update(|s, tx| {
+        s.set_settings_tab(SettingsTab::Shortcuts, tx);
+    });
+    let preference_key = rt
+        .state
+        .settings_entries
+        .first()
+        .map(|entry| entry.preference_key.clone())
+        .expect("settings entry");
+    rt.update(|s, tx| {
+        s.execute_action(
+            ActionCommand::SetAlias {
+                preference_key: preference_key.clone(),
+                title: "Test Entry".into(),
+            },
+            tx,
+        );
+    });
+    rt.frame(1.0 / 30.0);
+    // Drive the modal in the settings window.
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert!(matches!(
+            settings_rt.state.modal,
+            Some(super::ModalState::AliasInput { .. })
+        ));
+        assert!(settings_rt.find("alias-input").is_some());
+    })
+    .unwrap();
+    // Re-execute from within the settings window so focus targets that window.
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.update(|s, tx| {
+            s.execute_action(
+                ActionCommand::SetAlias {
+                    preference_key: preference_key.clone(),
+                    title: "Test Entry".into(),
+                },
+                tx,
+            );
+        });
+        settings_rt.frame(1.0 / 30.0);
+        settings_rt.key(key(Key::Text("zz".into()), Mods::default()));
+        settings_rt.frame(1.0 / 30.0);
+        settings_rt.key(key(Key::Enter, Mods::default()));
+        settings_rt.frame(1.0 / 30.0);
+        assert!(settings_rt.state.modal.is_none());
+    })
+    .unwrap();
+    assert_eq!(
+        rt.state.core.settings.aliases.get(&preference_key).map(String::as_str),
+        Some("zz")
+    );
+}
+
+#[test]
+fn hotkey_recorder_maps_function_key_with_modifiers() {
+    let (_guard, mut rt) = test_runtime();
+    rt.update(|s, _| s.open_launcher_hotkey_recorder());
+    rt.frame(1.0 / 30.0);
+    rt.key(KeyEvent {
+        key: Key::Function(9),
+        mods: Mods {
+            ctrl: true,
+            shift: true,
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.settings.launcher_hotkey,
+        Hotkey::parse("ctrl+shift+f9").unwrap()
+    );
+    assert!(rt.state.modal.is_none());
+    assert!(rt.state.toast.is_some());
+}
+
+#[test]
+fn clipboard_view_renders_captured_item_and_escapes_back() {
+    let (_guard, mut rt) = test_runtime();
+    rt.update(|s, _| {
+        let now = crate::app::now_secs();
+        s.core.capture_clipboard(
+            ClipboardPayload::Text {
+                text: "hello from the test clipboard".into(),
+                html: None,
+                rtf: None,
+            },
+            Some("TestApp".into()),
+            now,
+        );
+        s.refresh_clipboard_items();
+    });
+    rt.update(|s, tx| {
+        s.open_clipboard_view(tx);
+    });
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.clipboard_open);
+    assert_eq!(rt.state.clipboard_items.len(), 1);
+    assert!(rt.find("clipboard-header").is_some());
+    assert!(rt.find("clipboard-filter-trigger").is_some());
+    assert!(rt.find("clipboard-row-0").is_some());
+    assert!(rt.find("clipboard-preview-scroll").is_some());
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.clipboard_open);
+    assert!(rt.find("palette-header").is_some());
+}
+
+#[test]
+fn clipboard_filter_dropdown_opens_and_selects_filter() {
+    let (_guard, mut rt) = test_runtime();
+    rt.update(|s, tx| s.open_clipboard_view(tx));
+    rt.frame(1.0 / 30.0);
+    rt.key(key(Key::Tab, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.clipboard_filter_open);
+    assert!(rt.find("clipboard-filter-content").is_some());
+    rt.key(key(Key::Down, Mods::default()));
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.clipboard_filter_open);
+    assert_eq!(
+        rt.state.clipboard_filter,
+        crate::core::clipboard::ClipboardFilter::Text
+    );
+}

@@ -1,15 +1,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{px, rgba, Hsla, Pixels};
+use rune::{Color, Icon as RuneIcon};
 
-use crate::core::clipboard::ClipboardKind;
 use crate::core::{Entry, EntryKind, Icon};
 
 mod color_icons;
 pub use color_icons::ColorIcon;
-mod decorations;
-pub use decorations::{init as init_decorations, sync_component_window_theme, window_surface_radii};
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
@@ -17,25 +13,15 @@ static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 pub const ICON_SIZE: f32 = 24.0;
 pub const ACTION_ICON_SIZE: f32 = 14.0;
 pub const INLINE_ICON_SIZE: f32 = 16.0;
-pub const ROW_HEIGHT: f32 = 40.0;
-pub const RESULT_ROW_HEIGHT: f32 = 34.0;
-pub const ACTION_ROW_HEIGHT: f32 = 30.0;
 pub const HEADER_HEIGHT: f32 = 56.0;
 pub const FOOTER_HEIGHT: f32 = 64.0;
 pub const ACTION_PANEL_BOTTOM: f32 = 52.0;
-pub const SETTINGS_ROW_HEIGHT: f32 = 56.0;
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 8.0;
 pub const RADIUS_LG: f32 = 12.0;
 
-/// 1-pixel hairline used by every structural border, divider, and the custom
-/// window frame.
 pub const BORDER_WIDTH: f32 = 1.0;
-/// Apple HIG window corner radius (16pt modern macOS titled-window curve, the
-/// outermost curve of the concentric ladder: 16 -> 12 at 4px inset -> 8 at 8px
-/// inset -> 6 at 10px inset).
 pub const WINDOW_RADIUS: f32 = 16.0;
-/// Corner radius of surfaces directly inside the custom 1px window frame.
 pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
 
 pub fn set_ui_scale(scale: f32) {
@@ -46,8 +32,8 @@ pub fn ui_scale() -> f32 {
     f32::from_bits(UI_SCALE_BITS.load(Ordering::Relaxed))
 }
 
-pub fn sp(value: f32) -> Pixels {
-    px(value * ui_scale())
+pub fn sp(value: f32) -> f32 {
+    value * ui_scale()
 }
 
 pub fn set_background_opacity(opacity: f32) {
@@ -58,65 +44,143 @@ pub fn background_opacity() -> f32 {
     f32::from_bits(BACKGROUND_OPACITY_BITS.load(Ordering::Relaxed))
 }
 
-fn rgba_with_opacity(rgb: u32, opacity: f32) -> Hsla {
-    let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
-    rgba((rgb << 8) | alpha).into()
-}
 
-pub fn icon_name(icon: Icon) -> IconName {
-    match icon {
-        Icon::App => IconName::AppWindow,
-        Icon::Command => IconName::Command,
-        Icon::Settings => IconName::Settings,
-        Icon::Globe => IconName::Globe,
-        Icon::Calculator => IconName::Calculator,
-        Icon::Terminal => IconName::Terminal,
-        Icon::Power => IconName::Power,
-        Icon::Lock => IconName::Lock,
-        Icon::Folder => IconName::Folder,
-        Icon::Star => IconName::Star,
-        Icon::Keyboard => IconName::Keyboard,
-        Icon::Info => IconName::Info,
-        Icon::Search => IconName::Search,
-        Icon::Sparkles => IconName::Sparkles,
-        Icon::Monitor => IconName::Monitor,
-        Icon::Clipboard => IconName::Clipboard,
-        Icon::Rocket => IconName::Rocket,
-        Icon::Sliders => IconName::SlidersHorizontal,
-        Icon::Tag => IconName::Tag,
-        Icon::Trash => IconName::Trash,
-        Icon::Eye => IconName::Eye,
-        Icon::EyeOff => IconName::EyeOff,
-        Icon::RotateCcw => IconName::RotateCcw,
-        Icon::Play => IconName::Play,
-        Icon::Copy => IconName::Copy,
-        Icon::ExternalLink => IconName::ExternalLink,
-        Icon::StarOff => IconName::StarOff,
-        Icon::AlertTriangle => IconName::TriangleAlert,
-        Icon::Check => IconName::Check,
-        Icon::X => IconName::X,
-        Icon::RefreshCw => IconName::RefreshCw,
-        Icon::FolderOpen => IconName::FolderOpen,
-        Icon::Pencil => IconName::Pencil,
-        Icon::ArrowLeft => IconName::ArrowLeft,
-        Icon::Pin => IconName::Pin,
-        Icon::PinOff => IconName::PinOff,
-        Icon::Image => IconName::Image,
-        Icon::FileText => IconName::FileText,
-        Icon::Files => IconName::Files,
-        Icon::File => IconName::File,
-        Icon::Link => IconName::Link,
-        Icon::Palette => IconName::Palette,
-        Icon::Type => IconName::Type,
-        Icon::Clock => IconName::Clock,
-        Icon::Save => IconName::Save,
-        Icon::ClipboardPaste => IconName::ClipboardPaste,
-        Icon::ClipboardCopy => IconName::ClipboardCopy,
-        Icon::ClipboardList => IconName::ClipboardList,
-        Icon::Eraser => IconName::Eraser,
-        Icon::Hash => IconName::Hash,
-        Icon::Mail => IconName::Mail,
-    }
+pub fn mono_icon(icon: Icon) -> &'static RuneIcon {
+    static ICONS: [RuneIcon; 56] = [
+        RuneIcon::svg("app-window", include_str!("../../assets/icons/mono/app-window.svg")),
+        RuneIcon::svg("command", include_str!("../../assets/icons/mono/command.svg")),
+        RuneIcon::svg("settings", include_str!("../../assets/icons/mono/settings.svg")),
+        RuneIcon::svg("globe", include_str!("../../assets/icons/mono/globe.svg")),
+        RuneIcon::svg("calculator", include_str!("../../assets/icons/mono/calculator.svg")),
+        RuneIcon::svg("terminal", include_str!("../../assets/icons/mono/terminal.svg")),
+        RuneIcon::svg("power", include_str!("../../assets/icons/mono/power.svg")),
+        RuneIcon::svg("lock", include_str!("../../assets/icons/mono/lock.svg")),
+        RuneIcon::svg("folder", include_str!("../../assets/icons/mono/folder.svg")),
+        RuneIcon::svg("star", include_str!("../../assets/icons/mono/star.svg")),
+        RuneIcon::svg("keyboard", include_str!("../../assets/icons/mono/keyboard.svg")),
+        RuneIcon::svg("info", include_str!("../../assets/icons/mono/info.svg")),
+        RuneIcon::svg("search", include_str!("../../assets/icons/mono/search.svg")),
+        RuneIcon::svg("sparkles", include_str!("../../assets/icons/mono/sparkles.svg")),
+        RuneIcon::svg("monitor", include_str!("../../assets/icons/mono/monitor.svg")),
+        RuneIcon::svg("clipboard", include_str!("../../assets/icons/mono/clipboard.svg")),
+        RuneIcon::svg("rocket", include_str!("../../assets/icons/mono/rocket.svg")),
+        RuneIcon::svg(
+            "sliders-horizontal",
+            include_str!("../../assets/icons/mono/sliders-horizontal.svg"),
+        ),
+        RuneIcon::svg("tag", include_str!("../../assets/icons/mono/tag.svg")),
+        RuneIcon::svg("trash-2", include_str!("../../assets/icons/mono/trash-2.svg")),
+        RuneIcon::svg("eye", include_str!("../../assets/icons/mono/eye.svg")),
+        RuneIcon::svg("eye-off", include_str!("../../assets/icons/mono/eye-off.svg")),
+        RuneIcon::svg("rotate-ccw", include_str!("../../assets/icons/mono/rotate-ccw.svg")),
+        RuneIcon::svg("play", include_str!("../../assets/icons/mono/play.svg")),
+        RuneIcon::svg("copy", include_str!("../../assets/icons/mono/copy.svg")),
+        RuneIcon::svg(
+            "external-link",
+            include_str!("../../assets/icons/mono/external-link.svg"),
+        ),
+        RuneIcon::svg("star-off", include_str!("../../assets/icons/mono/star-off.svg")),
+        RuneIcon::svg(
+            "triangle-alert",
+            include_str!("../../assets/icons/mono/triangle-alert.svg"),
+        ),
+        RuneIcon::svg("check", include_str!("../../assets/icons/mono/check.svg")),
+        RuneIcon::svg("x", include_str!("../../assets/icons/mono/x.svg")),
+        RuneIcon::svg("refresh-cw", include_str!("../../assets/icons/mono/refresh-cw.svg")),
+        RuneIcon::svg("folder-open", include_str!("../../assets/icons/mono/folder-open.svg")),
+        RuneIcon::svg("pencil", include_str!("../../assets/icons/mono/pencil.svg")),
+        RuneIcon::svg("arrow-left", include_str!("../../assets/icons/mono/arrow-left.svg")),
+        RuneIcon::svg("pin", include_str!("../../assets/icons/mono/pin.svg")),
+        RuneIcon::svg("pin-off", include_str!("../../assets/icons/mono/pin-off.svg")),
+        RuneIcon::svg("image", include_str!("../../assets/icons/mono/image.svg")),
+        RuneIcon::svg("file-text", include_str!("../../assets/icons/mono/file-text.svg")),
+        RuneIcon::svg("files", include_str!("../../assets/icons/mono/files.svg")),
+        RuneIcon::svg("file", include_str!("../../assets/icons/mono/file.svg")),
+        RuneIcon::svg("link", include_str!("../../assets/icons/mono/link.svg")),
+        RuneIcon::svg("palette", include_str!("../../assets/icons/mono/palette.svg")),
+        RuneIcon::svg("type", include_str!("../../assets/icons/mono/type.svg")),
+        RuneIcon::svg("clock", include_str!("../../assets/icons/mono/clock.svg")),
+        RuneIcon::svg("save", include_str!("../../assets/icons/mono/save.svg")),
+        RuneIcon::svg(
+            "clipboard-paste",
+            include_str!("../../assets/icons/mono/clipboard-paste.svg"),
+        ),
+        RuneIcon::svg(
+            "clipboard-copy",
+            include_str!("../../assets/icons/mono/clipboard-copy.svg"),
+        ),
+        RuneIcon::svg(
+            "clipboard-list",
+            include_str!("../../assets/icons/mono/clipboard-list.svg"),
+        ),
+        RuneIcon::svg("eraser", include_str!("../../assets/icons/mono/eraser.svg")),
+        RuneIcon::svg("hash", include_str!("../../assets/icons/mono/hash.svg")),
+        RuneIcon::svg("mail", include_str!("../../assets/icons/mono/mail.svg")),
+        RuneIcon::svg("chevron-down", include_str!("../../assets/icons/mono/chevron-down.svg")),
+        RuneIcon::svg("chevron-left", include_str!("../../assets/icons/mono/chevron-left.svg")),
+        RuneIcon::svg("chevron-right", include_str!("../../assets/icons/mono/chevron-right.svg")),
+        RuneIcon::svg("menu", include_str!("../../assets/icons/mono/menu.svg")),
+        RuneIcon::svg("list", include_str!("../../assets/icons/mono/list.svg")),
+    ];
+    let index = match icon {
+        Icon::App => 0,
+        Icon::Command => 1,
+        Icon::Settings => 2,
+        Icon::Globe => 3,
+        Icon::Calculator => 4,
+        Icon::Terminal => 5,
+        Icon::Power => 6,
+        Icon::Lock => 7,
+        Icon::Folder => 8,
+        Icon::Star => 9,
+        Icon::Keyboard => 10,
+        Icon::Info => 11,
+        Icon::Search => 12,
+        Icon::Sparkles => 13,
+        Icon::Monitor => 14,
+        Icon::Clipboard => 15,
+        Icon::Rocket => 16,
+        Icon::Sliders => 17,
+        Icon::Tag => 18,
+        Icon::Trash => 19,
+        Icon::Eye => 20,
+        Icon::EyeOff => 21,
+        Icon::RotateCcw => 22,
+        Icon::Play => 23,
+        Icon::Copy => 24,
+        Icon::ExternalLink => 25,
+        Icon::StarOff => 26,
+        Icon::AlertTriangle => 27,
+        Icon::Check => 28,
+        Icon::X => 29,
+        Icon::RefreshCw => 30,
+        Icon::FolderOpen => 31,
+        Icon::Pencil => 32,
+        Icon::ArrowLeft => 33,
+        Icon::Pin => 34,
+        Icon::PinOff => 35,
+        Icon::Image => 36,
+        Icon::FileText => 37,
+        Icon::Files => 38,
+        Icon::File => 39,
+        Icon::Link => 40,
+        Icon::Palette => 41,
+        Icon::Type => 42,
+        Icon::Clock => 43,
+        Icon::Save => 44,
+        Icon::ClipboardPaste => 45,
+        Icon::ClipboardCopy => 46,
+        Icon::ClipboardList => 47,
+        Icon::Eraser => 48,
+        Icon::Hash => 49,
+        Icon::Mail => 50,
+        Icon::ChevronDown => 51,
+        Icon::ChevronLeft => 52,
+        Icon::ChevronRight => 53,
+        Icon::Menu => 54,
+        Icon::List => 55,
+    };
+    &ICONS[index]
 }
 
 pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
@@ -171,7 +235,12 @@ pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
         | Icon::ArrowLeft
         | Icon::File
         | Icon::Clock
-        | Icon::Hash => return None,
+        | Icon::Hash
+        | Icon::ChevronDown
+        | Icon::ChevronLeft
+        | Icon::ChevronRight
+        | Icon::Menu
+        | Icon::List => return None,
     })
 }
 
@@ -182,83 +251,27 @@ pub fn entry_color_icon(entry: &Entry) -> Option<ColorIcon> {
     color_icon_for(entry.icon)
 }
 
-#[derive(Clone, Copy)]
-pub struct PaletteTheme {
-    pub window_bg: Hsla,
-    pub window_border: Hsla,
-    pub foreground: Hsla,
-    pub muted: Hsla,
-    pub subtle: Hsla,
-    pub row_selected: Hsla,
-    pub row_hover: Hsla,
-    pub tile_bg: Hsla,
-    pub search_bg: Hsla,
-    pub search_border: Hsla,
-    pub pill_bg: Hsla,
-    pub pill_border: Hsla,
-    pub kbd_bg: Hsla,
-    pub kbd_fg: Hsla,
-    pub accent: Hsla,
-    pub accent_soft: Hsla,
-    pub danger: Hsla,
-    pub danger_soft: Hsla,
-    pub warning: Hsla,
-    pub success: Hsla,
-    pub overlay: Hsla,
-    pub panel_bg: Hsla,
-    pub action_panel_bg: Hsla,
-    pub footer_bg: Hsla,
-}
-
-impl PaletteTheme {
-    pub fn dark() -> Self {
-        let opacity = background_opacity();
-        Self {
-            window_bg: rgba_with_opacity(0x18181A, opacity),
-            window_border: rgba(0x343639FF).into(),
-            foreground: rgba(0xF4F5F7FF).into(),
-            muted: rgba(0x9BA1AEFF).into(),
-            subtle: rgba(0x6F7582FF).into(),
-            row_selected: rgba(0x3A3B3EFF).into(),
-            row_hover: rgba(0x2E2F32FF).into(),
-            tile_bg: rgba(0x2A2B2DFF).into(),
-            search_bg: rgba(0x232426FF).into(),
-            search_border: rgba(0x313337FF).into(),
-            pill_bg: rgba(0x202022FF).into(),
-            pill_border: rgba(0x37383BFF).into(),
-            kbd_bg: rgba(0x303134FF).into(),
-            kbd_fg: rgba(0xD7DBE3FF).into(),
-            accent: rgba(0x8B9CFFFF).into(),
-            accent_soft: rgba(0x32364AFF).into(),
-            danger: rgba(0xFF6B6BFF).into(),
-            danger_soft: rgba(0x3D2A2BFF).into(),
-            warning: rgba(0xF6C453FF).into(),
-            success: rgba(0x5BD68AFF).into(),
-            overlay: rgba(0x0E0E10FF).into(),
-            panel_bg: rgba(0x1C1C1EFF).into(),
-            action_panel_bg: rgba(0x1C1C1EFF).into(),
-            footer_bg: rgba(0x18181AFF).into(),
-        }
-    }
-}
-
-pub fn icon_tint(entry: &Entry) -> Hsla {
+pub fn icon_tint(entry: &Entry) -> Color {
     match entry.kind {
-        EntryKind::Application => rgba(0xE6E9F0FF).into(),
-        EntryKind::Command => rgba(0xFFB454FF).into(),
-        EntryKind::SystemAction => rgba(0x9CA3AFFF).into(),
-        EntryKind::QueryResult => rgba(0x7FB2FFFF).into(),
-        EntryKind::Calculator => rgba(0x8B9CFFFF).into(),
+        EntryKind::Application => Color::srgba(0xE6E9F0FF),
+        EntryKind::Command => Color::srgba(0xFFB454FF),
+        EntryKind::SystemAction => Color::srgba(0x9CA3AFFF),
+        EntryKind::QueryResult => Color::srgba(0x7FB2FFFF),
+        EntryKind::Calculator => Color::srgba(0x8B9CFFFF),
     }
 }
 
-pub fn clipboard_tint(kind: ClipboardKind) -> Hsla {
-    match kind {
-        ClipboardKind::Text => rgba(0x9BB8FFFF).into(),
-        ClipboardKind::Link => rgba(0x7FB2FFFF).into(),
-        ClipboardKind::Email => rgba(0xF6C453FF).into(),
-        ClipboardKind::Color => rgba(0xFF9F6EFF).into(),
-        ClipboardKind::Image => rgba(0x5BD68AFF).into(),
-        ClipboardKind::Files => rgba(0xE6B36AFF).into(),
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_radius_is_concentric_with_the_token_ladder() {
+        assert_eq!(WINDOW_RADIUS, 16.0);
+        assert_eq!(WINDOW_SURFACE_RADIUS, WINDOW_RADIUS - BORDER_WIDTH);
+        assert_eq!(WINDOW_RADIUS - 4.0, RADIUS_LG);
+        assert_eq!(WINDOW_RADIUS - 8.0, RADIUS_MD);
+        assert_eq!(WINDOW_RADIUS - 10.0, RADIUS_SM);
     }
 }

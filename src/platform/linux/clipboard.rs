@@ -1,15 +1,12 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::thread::{self, JoinHandle};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
-use async_channel::Sender;
 use x11rb::connection::Connection;
-use x11rb::protocol::xfixes::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{self, Atom, AtomEnum, ConnectionExt as _, EventMask, Window};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -152,6 +149,10 @@ fn take_matching_wayland_write(current: Option<&str>) -> bool {
         *guard = None;
     }
     false
+}
+
+pub fn consume_self_write(payload: &ClipboardPayload) -> bool {
+    take_matching_wayland_write(Some(&wayland_payload_signature(payload)))
 }
 
 fn wayland_payload_signature(payload: &ClipboardPayload) -> String {
@@ -1082,175 +1083,6 @@ fn serve_incr_chunk(
         )
         .map(|cookie| cookie.check());
     let _ = conn.flush();
-}
-
-// ---------------------------------------------------------------------------
-// Clipboard watcher
-
-pub struct ClipboardWatcher {
-    stop: Arc<AtomicBool>,
-    join: Option<JoinHandle<()>>,
-}
-
-impl ClipboardWatcher {
-    pub fn start(sender: Sender<()>) -> Result<Self, String> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_thread = stop.clone();
-        let join = match backend()? {
-            Backend::Wayland => thread::spawn(move || {
-                wayland_watch_loop(sender, stop_thread);
-            }),
-            Backend::X11 => thread::spawn(move || {
-                x11_watch_loop(sender, stop_thread);
-            }),
-        };
-        Ok(Self {
-            stop,
-            join: Some(join),
-        })
-    }
-}
-
-impl Drop for ClipboardWatcher {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(join) = self.join.take() {
-            let _ = join.join();
-        }
-    }
-}
-
-fn wayland_signature() -> Option<String> {
-    let types = wl_list_types().ok()?;
-    if types.is_empty() {
-        return None;
-    }
-    if has_type(&types, "text/uri-list") {
-        let bytes = read_wl_type(&types, "text/uri-list")?;
-        let text = String::from_utf8_lossy(&bytes);
-        let files = uri::parse_uri_list(&text);
-        if !files.is_empty() {
-            return Some(fingerprint_files(&files));
-        }
-    }
-    if has_type(&types, "image/png") {
-        let png = read_wl_type(&types, "image/png")?;
-        return Some(format!("image:{:016x}", fnv1a(&png)));
-    }
-    let text_mimes = [
-        "text/plain;charset=utf-8",
-        "text/plain",
-        "UTF8_STRING",
-        "STRING",
-        "TEXT",
-    ];
-    if let Some(mime) = text_mimes
-        .iter()
-        .copied()
-        .find(|mime| has_type(&types, mime))
-    {
-        let text = read_wl_type(&types, mime)?;
-        if text.is_empty() {
-            return None;
-        }
-        let mut bytes = text;
-        if let Some(html) = read_wl_type(&types, "text/html") {
-            bytes.push(0);
-            bytes.extend_from_slice(&html);
-        }
-        if let Some(rtf) = read_wl_type(&types, "text/rtf") {
-            bytes.push(0);
-            bytes.extend_from_slice(&rtf);
-        }
-        return Some(format!("text:{:016x}", fnv1a(&bytes)));
-    }
-    Some(format!("types:{:016x}", fnv1a(types.join("\n").as_bytes())))
-}
-
-fn wayland_watch_loop(sender: Sender<()>, stop: Arc<AtomicBool>) {
-    let mut last = wayland_signature();
-    loop {
-        let mut waited = 0;
-        while waited < 500 && !stop.load(Ordering::Relaxed) {
-            thread::sleep(Duration::from_millis(20));
-            waited += 20;
-        }
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        let current = wayland_signature();
-        if take_matching_wayland_write(current.as_deref()) {
-            last = current;
-            continue;
-        }
-        if current != last {
-            if sender.try_send(()).is_err() {
-                break;
-            }
-            last = current;
-        }
-    }
-}
-
-fn x11_watch_loop(sender: Sender<()>, stop: Arc<AtomicBool>) {
-    if xfixes_watch(&sender, &stop).is_err() {
-        x11_poll_watch(&sender, &stop);
-    }
-}
-
-fn xfixes_watch(sender: &Sender<()>, stop: &AtomicBool) -> Result<(), String> {
-    let conn = x11::connect()?;
-    let root = x11::root(&conn);
-    let clipboard = x11::intern(&conn, "CLIPBOARD")?;
-    conn.xfixes_query_version(5, 0)
-        .map_err(|error| error.to_string())?
-        .reply()
-        .map_err(|error| error.to_string())?;
-    conn.xfixes_select_selection_input(
-        root,
-        clipboard,
-        xfixes::SelectionEventMask::SET_SELECTION_OWNER
-            | xfixes::SelectionEventMask::SELECTION_WINDOW_DESTROY
-            | xfixes::SelectionEventMask::SELECTION_CLIENT_CLOSE,
-    )
-    .map_err(|error| error.to_string())?
-    .check()
-    .map_err(|error| error.to_string())?;
-    conn.flush().map_err(|error| error.to_string())?;
-    while !stop.load(Ordering::Relaxed) {
-        while let Some(event) = conn.poll_for_event().map_err(|error| error.to_string())? {
-            if let x11rb::protocol::Event::XfixesSelectionNotify(notify) = event {
-                if notify.selection == clipboard {
-                    if sender.try_send(()).is_err() {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
-    Ok(())
-}
-
-fn x11_poll_watch(sender: &Sender<()>, stop: &AtomicBool) {
-    let mut last: Option<String> = None;
-    let mut initialized = false;
-    while !stop.load(Ordering::Relaxed) {
-        let current = read_x11(false)
-            .ok()
-            .flatten()
-            .map(|payload| payload_fingerprint(&payload));
-        if initialized && current != last && sender.try_send(()).is_err() {
-            break;
-        }
-        last = current;
-        initialized = true;
-        let mut waited = 0;
-        while waited < 500 && !stop.load(Ordering::Relaxed) {
-            thread::sleep(Duration::from_millis(20));
-            waited += 20;
-        }
-    }
 }
 
 #[cfg(test)]

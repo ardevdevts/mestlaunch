@@ -114,8 +114,6 @@ pub struct Settings {
     #[serde(default = "default_window_height")]
     pub window_height: f32,
     #[serde(default)]
-    pub window_position: Option<[f32; 2]>,
-    #[serde(default)]
     pub compact_empty_state: bool,
     #[serde(default = "default_true")]
     pub clipboard_enabled: bool,
@@ -203,7 +201,6 @@ impl Default for Settings {
             background_opacity: default_background_opacity(),
             window_width: default_window_width(),
             window_height: default_window_height(),
-            window_position: None,
             compact_empty_state: false,
             clipboard_enabled: default_true(),
             clipboard_max_items: default_clipboard_max_items(),
@@ -230,12 +227,6 @@ impl Settings {
         self.background_opacity = self.background_opacity.clamp(0.3, 1.0);
         self.window_width = self.window_width.clamp(480.0, 1600.0);
         self.window_height = self.window_height.clamp(240.0, 1200.0);
-        if self
-            .window_position
-            .is_some_and(|[x, y]| !x.is_finite() || !y.is_finite())
-        {
-            self.window_position = None;
-        }
         self.clipboard_max_items = self.clipboard_max_items.clamp(10, 2000);
         self.clipboard_retention_days = self.clipboard_retention_days.min(3650);
         self.clipboard_ignored_apps = self

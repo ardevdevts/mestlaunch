@@ -1,7 +1,6 @@
-use std::sync::Arc;
 use std::time::Instant;
 
-use gpui_kit::*;
+use rune::Tx;
 
 use crate::app::now_secs;
 use crate::core::clipboard::{ClipboardFilter, ClipboardItem, ClipboardKind};
@@ -9,64 +8,55 @@ use crate::core::settings::ClipboardPrimaryAction;
 use crate::core::ActionCommand;
 use crate::platform;
 
-use super::{ActionLevel, ActionPanelState, ClipboardRow, PaletteView};
+use super::{ActionLevel, ActionPanelState, ClipboardRow, PaletteView, decode_png_to_pixels};
 
 impl PaletteView {
-    pub(super) fn open_clipboard_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_clipboard_view(&mut self, tx: &mut Tx) {
         if !self.visible {
-            self.show(window, cx);
+            self.app_handle.open();
+            self.visible = true;
         }
         self.clipboard_open = true;
         self.clipboard_filter_open = false;
         self.action_panel = None;
         self.modal = None;
+        self.open_select = None;
         self.query.clear();
         self.clipboard_filter = ClipboardFilter::All;
-        self.search_input.update(cx, |state, cx| {
-            state.set_value("", window, cx);
-            state.set_placeholder("Type to filter entries...", window, cx);
-        });
-        window.set_window_title("Clipboard History");
+        self.search_input.replace_text("");
+        tx.set_title("Clipboard History");
         self.clipboard_selected = 0;
         self.refresh_clipboard_items();
-        self.sync_compact_layout(window, cx);
-        self.focus_search(window, cx);
-        cx.notify();
+        self.sync_compact_layout(tx);
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn close_clipboard_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_clipboard_view(&mut self, tx: &mut Tx) {
         self.clipboard_open = false;
         self.clipboard_filter_open = false;
         self.query.clear();
-        self.search_input.update(cx, |state, cx| {
-            state.set_value("", window, cx);
-            state.set_placeholder("Search for apps and commands...", window, cx);
-        });
-        window.set_window_title("Mestlauch");
+        self.search_input.replace_text("");
+        tx.set_title("Mestlauch");
         self.selected = 0;
         self.refresh_results();
-        self.sync_compact_layout(window, cx);
-        self.focus_search(window, cx);
-        cx.notify();
+        self.sync_compact_layout(tx);
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn clipboard_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clipboard_escape(&mut self, tx: &mut Tx) {
         if self.clipboard_filter_open {
             self.clipboard_filter_open = false;
-            cx.notify();
         } else if !self.query.is_empty() {
             self.query.clear();
-            self.search_input
-                .update(cx, |state, cx| state.set_value("", window, cx));
+            self.search_input.replace_text("");
             self.clipboard_selected = 0;
             self.refresh_clipboard_items();
-            cx.notify();
         } else {
-            self.close_clipboard_view(window, cx);
+            self.close_clipboard_view(tx);
         }
     }
 
-    pub(super) fn capture_clipboard_now(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn capture_clipboard_now(&mut self, _tx: &mut Tx) {
         if !self.core.settings.clipboard_enabled {
             return;
         }
@@ -86,13 +76,13 @@ impl PaletteView {
                 return;
             }
         };
+        if platform::consume_self_write(&payload) {
+            return;
+        }
         let source_app = platform::foreground_app_name();
         let now = now_secs();
-        if self.core.capture_clipboard(payload, source_app, now) {
-            if self.clipboard_open {
-                self.refresh_clipboard_items();
-            }
-            cx.notify();
+        if self.core.capture_clipboard(payload, source_app, now) && self.clipboard_open {
+            self.refresh_clipboard_items();
         }
     }
 
@@ -138,7 +128,8 @@ impl PaletteView {
             .map(|(index, _)| index)
             .collect();
         if !pinned.is_empty() {
-            self.clipboard_rows.push(ClipboardRow::Header { title: "Pinned" });
+            self.clipboard_rows
+                .push(ClipboardRow::Header { title: "Pinned" });
             for index in pinned {
                 self.clipboard_rows.push(ClipboardRow::Item { index });
             }
@@ -152,30 +143,22 @@ impl PaletteView {
         }
         self.load_clipboard_thumbs();
         self.load_clipboard_preview_image();
-        if !self.clipboard_items.is_empty() {
-            let row = self.clipboard_row_for_item(self.clipboard_selected);
-            self.clipboard_scroll_handle.scroll_to_item(row);
-        }
-    }
-
-    pub(super) fn clipboard_row_for_item(&self, item_index: usize) -> usize {
-        self.clipboard_rows
-            .iter()
-            .position(|row| matches!(row, ClipboardRow::Item { index } if *index == item_index))
-            .unwrap_or(0)
     }
 
     pub(super) fn load_clipboard_thumbs(&mut self) {
-        for item in &self.clipboard_items {
-            let Some(file) = item.thumb_file.as_deref() else {
-                continue;
-            };
-            if self.clipboard_thumbs.contains_key(file) {
+        let files: Vec<String> = self
+            .clipboard_items
+            .iter()
+            .filter_map(|item| item.thumb_file.clone())
+            .collect();
+        for file in files {
+            if self.clipboard_thumbs.contains_key(&file) {
                 continue;
             }
-            if let Some(bytes) = crate::storage::load_clipboard_image(file) {
-                self.clipboard_thumbs
-                    .insert(file.to_string(), Arc::new(bytes));
+            if let Some(bytes) = crate::storage::load_clipboard_image(&file) {
+                if let Some(pixels) = decode_png_to_pixels(&bytes) {
+                    self.clipboard_thumbs.insert(file, pixels);
+                }
             }
         }
     }
@@ -197,18 +180,19 @@ impl PaletteView {
         {
             return;
         }
-        let bytes = item
+        let pixels = item
             .image_file
             .as_deref()
-            .and_then(crate::storage::load_clipboard_image);
-        self.clipboard_preview_image = bytes.map(|bytes| (item.id.clone(), Arc::new(bytes)));
+            .and_then(crate::storage::load_clipboard_image)
+            .and_then(|bytes| decode_png_to_pixels(&bytes));
+        self.clipboard_preview_image = pixels.map(|pixels| (item.id.clone(), pixels));
     }
 
     pub(super) fn clipboard_selected_item(&self) -> Option<ClipboardItem> {
         self.clipboard_items.get(self.clipboard_selected).cloned()
     }
 
-    pub(super) fn move_clipboard_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub(super) fn move_clipboard_selection(&mut self, delta: isize, tx: &mut Tx) {
         if self.clipboard_items.is_empty() {
             return;
         }
@@ -217,21 +201,18 @@ impl PaletteView {
         if next != self.clipboard_selected {
             self.clipboard_selected = next;
             self.load_clipboard_preview_image();
-            let row = self.clipboard_row_for_item(next);
-            self.clipboard_scroll_handle.scroll_to_item(row);
-            cx.notify();
+            tx.scroll_into_view(format!("clipboard-row-{next}"));
         }
     }
 
-    pub(super) fn set_clipboard_filter(&mut self, filter: ClipboardFilter, cx: &mut Context<Self>) {
+    pub(super) fn set_clipboard_filter(&mut self, filter: ClipboardFilter) {
         self.clipboard_filter = filter;
         self.clipboard_filter_open = false;
         self.clipboard_selected = 0;
         self.refresh_clipboard_items();
-        cx.notify();
     }
 
-    pub(super) fn toggle_clipboard_filter_dropdown(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_clipboard_filter_dropdown(&mut self) {
         self.clipboard_filter_open = !self.clipboard_filter_open;
         if self.clipboard_filter_open {
             self.clipboard_filter_selected = ClipboardFilter::ALL
@@ -239,27 +220,23 @@ impl PaletteView {
                 .position(|filter| *filter == self.clipboard_filter)
                 .unwrap_or(0);
         }
-        cx.notify();
     }
 
-    pub(super) fn move_clipboard_filter_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub(super) fn move_clipboard_filter_selection(&mut self, delta: isize) {
         let count = ClipboardFilter::ALL.len() as isize;
         let next = (self.clipboard_filter_selected as isize + delta).rem_euclid(count) as usize;
-        if next != self.clipboard_filter_selected {
-            self.clipboard_filter_selected = next;
-            cx.notify();
-        }
+        self.clipboard_filter_selected = next;
     }
 
-    pub(super) fn apply_clipboard_filter_selection(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn apply_clipboard_filter_selection(&mut self) {
         let filter = ClipboardFilter::ALL
             .get(self.clipboard_filter_selected)
             .copied()
             .unwrap_or(ClipboardFilter::All);
-        self.set_clipboard_filter(filter, cx);
+        self.set_clipboard_filter(filter);
     }
 
-    pub(super) fn confirm_clipboard_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_clipboard_selection(&mut self, tx: &mut Tx) {
         let Some(item) = self.clipboard_selected_item() else {
             return;
         };
@@ -267,31 +244,31 @@ impl PaletteView {
         let Some(primary) = actions.into_iter().find(|action| action.primary) else {
             return;
         };
-        self.execute_action(primary.command, window, cx);
+        self.execute_action(primary.command, tx);
     }
 
-    pub(super) fn copy_clipboard_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.execute_selected_clipboard_action(window, cx, ActionCommand::ClipboardCopy);
+    pub(super) fn copy_clipboard_selection(&mut self, tx: &mut Tx) {
+        self.execute_selected_clipboard_action(tx, ActionCommand::ClipboardCopy);
     }
 
-    pub(super) fn paste_clipboard_plain(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.execute_selected_clipboard_action(window, cx, ActionCommand::ClipboardPastePlain);
+    pub(super) fn paste_clipboard_plain(&mut self, tx: &mut Tx) {
+        self.execute_selected_clipboard_action(tx, ActionCommand::ClipboardPastePlain);
     }
 
-    pub(super) fn toggle_clipboard_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.execute_selected_clipboard_action(window, cx, ActionCommand::ClipboardTogglePin);
+    pub(super) fn toggle_clipboard_pin(&mut self, tx: &mut Tx) {
+        self.execute_selected_clipboard_action(tx, ActionCommand::ClipboardTogglePin);
     }
 
-    pub(super) fn delete_clipboard_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.execute_selected_clipboard_action(window, cx, ActionCommand::ClipboardDelete);
+    pub(super) fn delete_clipboard_selection(&mut self, tx: &mut Tx) {
+        self.execute_selected_clipboard_action(tx, ActionCommand::ClipboardDelete);
     }
 
-    pub(super) fn clear_clipboard_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.execute_action(ActionCommand::ClipboardClearAll, window, cx);
+    pub(super) fn clear_clipboard_history(&mut self, tx: &mut Tx) {
+        self.execute_action(ActionCommand::ClipboardClearAll, tx);
     }
 
-    pub(super) fn open_clipboard_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.execute_selected_clipboard_action(window, cx, |id| ActionCommand::ClipboardRename {
+    pub(super) fn open_clipboard_rename(&mut self, tx: &mut Tx) {
+        self.execute_selected_clipboard_action(tx, |id| ActionCommand::ClipboardRename {
             id,
             name: String::new(),
         });
@@ -299,17 +276,16 @@ impl PaletteView {
 
     fn execute_selected_clipboard_action(
         &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        tx: &mut Tx,
         action: impl FnOnce(String) -> ActionCommand,
     ) {
         let Some(item) = self.clipboard_selected_item() else {
             return;
         };
-        self.execute_action(action(item.id), window, cx);
+        self.execute_action(action(item.id), tx);
     }
 
-    pub(super) fn open_clipboard_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_clipboard_action_panel(&mut self, tx: &mut Tx) {
         let Some(item) = self.clipboard_selected_item() else {
             return;
         };
@@ -322,82 +298,59 @@ impl PaletteView {
             selected: 0,
             query: String::new(),
         });
-        self.action_search_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        self.action_search_input
-            .update(cx, |state, cx| state.focus(window, cx));
-        cx.notify();
+        self.action_search_input.replace_text("");
+        tx.focus_when_shown("action-search-input", false);
     }
 
-    pub(super) fn set_clipboard_enabled(
-        &mut self,
-        enabled: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn set_clipboard_enabled(&mut self, enabled: bool, tx: &mut Tx) {
         self.core.settings.clipboard_enabled = enabled;
         self.core.save();
         if enabled {
-            self.capture_clipboard_now(window, cx);
+            self.capture_clipboard_now(tx);
         }
-        cx.notify();
     }
 
-    pub(super) fn set_clipboard_retention(&mut self, days: u32, cx: &mut Context<Self>) {
+    pub(super) fn set_clipboard_retention(&mut self, days: u32) {
         self.core.settings.clipboard_retention_days = days;
         self.core.save();
-        self.prune_clipboard_now(cx);
+        self.prune_clipboard_now();
     }
 
-    pub(super) fn set_clipboard_max_items(&mut self, max_items: usize, cx: &mut Context<Self>) {
+    pub(super) fn set_clipboard_max_items(&mut self, max_items: usize) {
         self.core.settings.clipboard_max_items = max_items.clamp(10, 2000);
         self.core.save();
-        self.prune_clipboard_now(cx);
+        self.prune_clipboard_now();
     }
 
-    pub(super) fn prune_clipboard_now(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn prune_clipboard_now(&mut self) {
         let removed = self.core.prune_clipboard_now(now_secs());
         if removed > 0 {
             self.refresh_clipboard_items();
         }
-        cx.notify();
     }
 
-    pub(super) fn set_clipboard_capture_images(&mut self, enabled: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_clipboard_capture_images(&mut self, enabled: bool) {
         self.core.settings.clipboard_capture_images = enabled;
         self.core.save();
-        cx.notify();
     }
 
-    pub(super) fn set_clipboard_ignore_confidential(&mut self, enabled: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_clipboard_ignore_confidential(&mut self, enabled: bool) {
         self.core.settings.clipboard_ignore_confidential = enabled;
         self.core.save();
-        cx.notify();
     }
 
-    pub(super) fn set_clipboard_prefer_plain_text(&mut self, enabled: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_clipboard_prefer_plain_text(&mut self, enabled: bool) {
         self.core.settings.clipboard_prefer_plain_text = enabled;
         self.core.save();
-        cx.notify();
     }
 
-    pub(super) fn set_clipboard_primary_action(
-        &mut self,
-        action: ClipboardPrimaryAction,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn set_clipboard_primary_action(&mut self, action: ClipboardPrimaryAction) {
         self.core.settings.clipboard_primary_action = action;
         self.core.save();
-        cx.notify();
     }
 
-    pub(super) fn add_ignored_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let app = self
-            .clipboard_ignore_input
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
+    pub(super) fn add_ignored_app(&mut self) {
+        let app = self.clipboard_ignore_input.text.trim().to_string();
         if app.is_empty() {
             return;
         }
@@ -405,24 +358,20 @@ impl PaletteView {
             self.core.settings.clipboard_ignored_apps.push(app);
             self.core.save();
         }
-        self.clipboard_ignore_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        cx.notify();
+        self.clipboard_ignore_input.replace_text("");
     }
 
-    pub(super) fn remove_ignored_app(&mut self, app: &str, cx: &mut Context<Self>) {
+    pub(super) fn remove_ignored_app(&mut self, app: &str) {
         self.core
             .settings
             .clipboard_ignored_apps
             .retain(|ignored| !ignored.eq_ignore_ascii_case(app));
         self.core.save();
-        cx.notify();
     }
 
-    pub(super) fn clear_clipboard_from_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_clipboard_from_settings(&mut self, tx: &mut Tx) {
         let count = self.core.clear_clipboard();
         self.refresh_clipboard_items();
-        self.show_toast(format!("Cleared {count} clipboard items"), window, cx);
-        cx.notify();
+        self.show_toast(format!("Cleared {count} clipboard items"), tx);
     }
 }

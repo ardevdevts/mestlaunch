@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::*;
+use rune::{Tray, TrayError, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx};
 
 use crate::app::Effect;
 use crate::core::{CommandView, SettingsTab};
@@ -8,160 +8,211 @@ use crate::platform;
 
 use super::PaletteView;
 
+#[derive(Clone, Debug)]
+pub(super) enum TrayAction {
+    Toggle { token: Option<String> },
+    Clipboard { token: Option<String> },
+    Settings,
+    Quit,
+}
+
 impl PaletteView {
-    pub(super) fn on_tray_event(
-        &mut self,
-        event: platform::TrayEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let tray_foreground =
-            platform::take_tray_foreground().filter(|hwnd| Some(*hwnd) != self.hwnd);
-        match event {
-            platform::TrayEvent::Toggle => {
-                if self.visible && window.is_window_active() {
-                    self.hide(window, cx);
-                } else {
-                    if tray_foreground.is_some() {
-                        self.previous_foreground = tray_foreground;
+    pub(super) fn start_tray(&mut self) {
+        if self._tray.is_some() {
+            return;
+        }
+        let icon = match TrayIcon::from_png(include_bytes!("../../assets/icon.png")) {
+            Ok(icon) => icon,
+            Err(error) => {
+                eprintln!("mestlauch: system tray icon unavailable: {error}");
+                return;
+            }
+        };
+        let spec = TraySpec::new("mestlauch", "Mestlauch", icon)
+            .tooltip("Mestlauch")
+            .menu(vec![
+                TrayItem::Action {
+                    id: "toggle".into(),
+                    label: "Open Mestlauch".into(),
+                    enabled: true,
+                },
+                TrayItem::Action {
+                    id: "clipboard".into(),
+                    label: "Clipboard History".into(),
+                    enabled: true,
+                },
+                TrayItem::Action {
+                    id: "settings".into(),
+                    label: "Settings".into(),
+                    enabled: true,
+                },
+                TrayItem::Separator,
+                TrayItem::Action {
+                    id: "quit".into(),
+                    label: "Quit Mestlauch".into(),
+                    enabled: true,
+                },
+            ]);
+        let handle = self.app_handle.clone();
+        match Tray::new(spec, move |event| {
+            let action = match event {
+                TrayEvent::Activate { token } => Some(TrayAction::Toggle { token }),
+                TrayEvent::Menu(id) => match id.as_str() {
+                    "toggle" => {
+                        let token = Tray::take_activation_token();
+                        Some(TrayAction::Toggle { token })
                     }
-                    self.show(window, cx);
+                    "clipboard" => {
+                        let token = Tray::take_activation_token();
+                        Some(TrayAction::Clipboard { token })
+                    }
+                    "settings" => Some(TrayAction::Settings),
+                    "quit" => Some(TrayAction::Quit),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(action) = action {
+                let handle = handle.clone();
+                handle.update(move |view, tx| view.on_tray_action(action.clone(), tx));
+            }
+        }) {
+            Ok(tray) => self._tray = Some(tray),
+            Err(TrayError::Unsupported) => {}
+            Err(error) => eprintln!("mestlauch: system tray unavailable: {error}"),
+        }
+    }
+
+    pub(super) fn on_tray_action(&mut self, action: TrayAction, tx: &mut Tx) {
+        match action {
+            TrayAction::Toggle { token } => {
+                if self.visible && self.palette_focused {
+                    self.hide(tx);
+                } else {
+                    let foreground = platform::foreground_window();
+                    if platform::foreground_app_name().is_some() {
+                        self.previous_foreground = foreground;
+                    }
+                    if let Some(token) = token {
+                        self.app_handle.activate(token);
+                    } else {
+                        self.app_handle.open();
+                    }
+                    self.show_state(tx);
                 }
             }
-            platform::TrayEvent::Clipboard => {
-                if tray_foreground.is_some() {
-                    self.previous_foreground = tray_foreground;
+            TrayAction::Clipboard { token } => {
+                let foreground = platform::foreground_window();
+                if platform::foreground_app_name().is_some() {
+                    self.previous_foreground = foreground;
                 }
-                self.open_clipboard_view(window, cx);
+                if let Some(token) = token {
+                    self.app_handle.activate(token);
+                } else {
+                    self.app_handle.open();
+                }
+                self.open_clipboard_view(tx);
             }
-            platform::TrayEvent::Settings => {
-                self.open_settings_window(SettingsTab::General, window, cx);
+            TrayAction::Settings => {
+                self.open_settings_window(SettingsTab::General, tx);
             }
-            platform::TrayEvent::Quit => {
-                self.tray = None;
-                cx.quit();
+            TrayAction::Quit => {
+                self._tray = None;
+                tx.quit();
             }
         }
     }
 
-    pub(super) fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show(&mut self, tx: &mut Tx) {
         let foreground = platform::foreground_window();
-        if !platform::is_tray_foreground(foreground) {
+        if platform::foreground_app_name().is_some() {
             self.previous_foreground = foreground;
         }
-        if let Some(origin) = self.window_origin {
-            platform::move_window(window, origin);
-        }
-        platform::show_window(window);
-        if let Some(origin) = self.window_origin {
-            platform::move_window(window, origin);
-        }
+        self.app_handle.open();
+        self.show_state(tx);
+    }
+
+    fn show_state(&mut self, tx: &mut Tx) {
         self.visible = true;
-        self.has_been_active = true;
         self.action_panel = None;
         self.modal = None;
         self.clipboard_open = false;
         self.clipboard_filter_open = false;
+        self.open_select = None;
         self.query.clear();
-        self.search_input.update(cx, |state, cx| {
-            state.set_value("", window, cx);
-            state.set_placeholder("Search for apps and commands...", window, cx);
-        });
-        window.set_window_title("Mestlauch");
+        self.search_input.replace_text("");
         self.selected = 0;
         self.refresh_results();
-        self.sync_compact_layout(window, cx);
-        self.focus_search(window, cx);
-        cx.notify();
+        self.sync_compact_layout(tx);
+        tx.set_title("Mestlauch");
+        tx.focus("search-input", false);
     }
 
-    pub(super) fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let origin = window.bounds().origin;
-        self.window_origin = Some(origin);
-        self.core.settings.window_position = Some([origin.x.as_f32(), origin.y.as_f32()]);
-        self.core.save();
-        self.window_position_save_generation = self.window_position_save_generation.wrapping_add(1);
-        self.window_position_apply_generation = self.window_position_apply_generation.wrapping_add(1);
-        self.window_position_ready = true;
+    pub(super) fn hide(&mut self, tx: &mut Tx) {
         self.visible = false;
-        platform::hide_window(window);
+        self.app_handle.hide();
         self.action_panel = None;
         self.modal = None;
         self.clipboard_filter_open = false;
-        cx.notify();
+        self.open_select = None;
+        let _ = tx;
     }
 
-    pub(super) fn apply_effects(
-        &mut self,
-        effects: Vec<Effect>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn apply_effects(&mut self, effects: Vec<Effect>, tx: &mut Tx) {
         for effect in effects {
             match effect {
                 Effect::OpenView(view) => match view {
-                    CommandView::Settings(tab) => self.open_settings_window(tab, window, cx),
-                    CommandView::Clipboard => self.open_clipboard_view(window, cx),
+                    CommandView::Settings(tab) => self.open_settings_window(tab, tx),
+                    CommandView::Clipboard => self.open_clipboard_view(tx),
                 },
                 Effect::ClosePalette => {
-                    if self.settings_window == Some(window.window_handle()) {
-                        window.remove_window();
+                    if tx.window_key() == Some("settings") {
+                        tx.close_window();
                     } else {
-                        self.hide(window, cx);
+                        self.hide(tx);
                     }
                     return;
                 }
                 Effect::Quit => {
-                    self.tray = None;
-                    cx.quit();
+                    self._tray = None;
+                    tx.quit();
                     return;
                 }
-                Effect::Toast(message) => self.show_toast(message, window, cx),
-                Effect::RefreshHotkeys => self.reload_hotkeys(cx),
+                Effect::Toast(message) => self.show_toast(message, tx),
+                Effect::RefreshHotkeys => self.reload_hotkeys(tx),
                 Effect::RefreshEntries => {
                     self.refresh_results();
                     self.refresh_settings_entries();
-                    cx.notify();
                 }
                 Effect::RefreshClipboard => {
                     self.refresh_clipboard_items();
-                    cx.notify();
                 }
                 Effect::PasteIntoPrevious => {
                     let previous = self.previous_foreground;
-                    self.hide(window, cx);
-                    if let Err(error) = platform::paste_to_window(previous.unwrap_or(0)) {
-                        eprintln!("mestlauch: failed to paste: {error}");
-                    }
+                    self.pending_paste = Some(previous.unwrap_or(0));
+                    self.hide(tx);
+                    tx.wake_after(Duration::from_millis(80));
                     return;
                 }
                 Effect::SetQuery(value) => {
-                    self.set_search_query(value, window, cx);
+                    self.set_search_query(value, tx);
                 }
                 Effect::OpenCalculatorHistory => {
-                    self.open_calculator_history(window, cx);
+                    self.open_calculator_history(tx);
                 }
             }
         }
     }
 
-    pub(super) fn show_toast(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_toast(&mut self, message: String, tx: &mut Tx) {
         self.toast = Some((message, Instant::now()));
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update(cx, |view, cx| {
-                if view
-                    .toast
-                    .as_ref()
-                    .map(|(_, at)| at.elapsed() >= Duration::from_millis(1800))
-                    .unwrap_or(false)
-                {
-                    view.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        tx.wake_after(Duration::from_secs(2));
+    }
+
+    pub(super) fn on_settings_closed(&mut self, _tx: &mut Tx) {
+        self.settings_window = None;
+        self.modal = None;
+        self.open_select = None;
+        self.settings_pending_focus = None;
     }
 }

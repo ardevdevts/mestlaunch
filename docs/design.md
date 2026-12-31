@@ -15,7 +15,7 @@ Color icons are used for:
 
 ### Monochrome icons for app chrome
 
-Normal app chrome stays monochrome and continues to use the bundled Lucide `IconName` set:
+Normal app chrome stays monochrome and uses the bundled Lucide SVG set in `assets/icons/mono/` (exposed as static Rune `Icon`s through `ui::mono_icon`):
 
 - Search, chevrons, close/check/menu, favorite indicators, footer hints, and button icons.
 - **Action panel (more actions menu)** — action rows use `ACTION_ICON_SIZE` (`14`) monochrome icons and `text_xs` titles; the entry title is a muted label and actions render as one flat list without section dividers. Dangerous actions use the red title and red monochrome icon; row height, padding, text size, icon size, and selection/hover backgrounds match regular actions.
@@ -26,18 +26,18 @@ Normal app chrome stays monochrome and continues to use the bundled Lucide `Icon
 - Color icons live in `assets/icons/color/*.svg`.
 - Each SVG uses a `64x64` viewBox with `128x128` intrinsic dimensions so it rasterizes crisply at 16–24 logical pixels.
 - Icons use rounded shapes, gradients, and the Windows 11 palette (blue, green, gold, orange, red, purple, pink, and neutral grays). Avoid filters and masks; use simple shapes, gradients, and `clipPath` where needed.
-- `src/ui/color_icons.rs` defines `ColorIcon`, embeds each SVG with `include_bytes!`, and caches an `Arc<Image>` per icon.
+- `src/ui/color_icons.rs` defines `ColorIcon`, embeds each SVG with `include_str!`, and exposes a static Rune `Icon` per variant (`ColorIcon::icon()`).
 - `src/ui/mod.rs` maps core `Icon` variants to `ColorIcon` via `color_icon_for`; `entry_color_icon` returns `None` for `EntryKind::Application` so application icons keep their own artwork.
-- `src/palette/render/widgets.rs` renders color icons through GPUI's SVG image path (`img(Image::from_bytes(ImageFormat::Svg, ...))`) and provides the shared helpers:
+- Monochrome icons are static Rune `Icon::svg` values embedded from `assets/icons/mono/*.svg` and tinted with Rune's `.color(...)`. `src/palette/render/widgets.rs` renders both icon sets through Rune `icon(...)` and provides the shared helpers:
   - `color_icon` — render a `ColorIcon` at a given size.
   - `color_or_inline_core_icon` — color icon for panel headings and settings sidebar navigation items, with a monochrome fallback.
-  - `mono_core_icon` — monochrome `IconName` glyph for app chrome such as the action panel.
+  - `mono_core_icon` — monochrome SVG icon for app chrome such as the action panel.
   - `panel_icon` — color icon for panel rows and modals, with a monochrome tile fallback.
   - `action_icon` — monochrome icon for action rows; dangerous actions get a `danger_soft` tile.
   - `kbd_symbol_chip` — compact `16`-pixel symbol keycap for shortcut tips; `shortcut_symbol` maps modifiers and named keys (`⌃`, `⌥`, `⇧`, `⊞`, `↵`, `⎋`, `⇥`, `⌫`, `⌦`, `␣`, arrows). Multi-key shortcuts render one chip per key.
   - `section_header_icon` — color icon for results section headers, with a monochrome fallback.
 - Adding a new color icon requires the SVG asset, a `ColorIcon` variant, its `svg()` arm, and a `color_icon_for` mapping when it represents a core `Icon`.
-- `cargo test` includes `ui::color_icons::tests::every_color_icon_renders_with_multiple_colors`, which rasterizes every color icon and asserts it renders with more than two opaque colors.
+- `cargo test` includes `ui::color_icons::tests::every_color_icon_carries_multiple_colors`, which checks that every color icon SVG carries multiple colors and a non-empty Rune icon body.
 
 ## Design tokens
 
@@ -45,42 +45,42 @@ Keep the UI on a small, fixed token set instead of introducing one-off values.
 
 ### Corner radii and window decorations
 
-Windows use custom client-side decorations (`WindowDecorations::Client`) with a
+The palette is a borderless, transparent Rune window whose root surface draws a
 `1`-pixel hairline border in `theme.window_border` and rounded corners at
 `WINDOW_RADIUS` (`16`, Apple's modern macOS titled-window curve). Follow Apple's
 HIG concentricity principle: surfaces inset `4`, `8`, and `10` logical pixels
 from the window edge use `RADIUS_LG` (`12`), `RADIUS_MD` (`8`), and `RADIUS_SM`
 (`6`) respectively, so their curves nest inside the window's curve.
 `BORDER_WIDTH` (`1`), `WINDOW_RADIUS`, and `WINDOW_SURFACE_RADIUS` live in
-`src/ui/mod.rs` with the rest of the design tokens; `src/ui/decorations.rs` owns
-the frame, the root-surface corner clipping, and synchronization with
-gpui-component's client border theme. On Windows the native DWM border is
-disabled so only the custom hairline shows.
+`src/ui/mod.rs` with the rest of the design tokens. The root view clips to the
+window radius and paints the hairline; window backdrops use Rune
+`WindowBackdrop` (`Acrylic` / `Mica` / `MicaAlt` on Windows, `Blur` on Linux).
 
 - `RADIUS_SM` (`6`) — chips, icon tiles, small rows, sidebar nav items, and compact controls.
 - `RADIUS_MD` (`8`) — cards, list rows, search boxes, dropdowns, and preview surfaces.
-- `RADIUS_LG` (`12`) — floating panels, action panel, and modals (concentric with the `16` window at 4px inset).
+- - `RADIUS_LG` (`12`) — floating panels, action panel, and modals (concentric with the `16` window at 4px inset).
 - `WINDOW_RADIUS` (`16`) — the window frame only.
-- `rounded_full()` — only for genuinely circular or pill-shaped elements (color swatches, round icon buttons, footer pill, toast).
+- Pill/circular radii — only for genuinely circular or pill-shaped elements (color swatches, round icon buttons, footer pill, toast).
 
 Structural hairline borders and dividers use `1` logical pixel and a theme
 token (`window_border` for structure, `search_border` for input surfaces,
 `pill_border` for pills); full-width dividers near window corners are inset so
-they never cross the rounded corner curve. Do not use raw `sp(...)` radii,
-`border_2()`, or additional radius values.
+they never cross the rounded corner curve. Use the `ui::t_xs`, `ui::t_sm`,
+`ui::t_lg` helpers and `ui::sp(...)` for scaled sizes; do not add one-off radii.
 
 ### Text sizes
 
-- `text_xs()` — captions, metadata, section headers, chips, and keyboard hints.
-- `text_sm()` — body text, row titles, labels, descriptions, and controls.
-- `text_lg()` — page titles, modal titles, hero titles, and large display values.
+- `ui::t_xs()` — captions, metadata, section headers, chips, and keyboard hints.
+- `ui::t_sm()` — body text, row titles, labels, descriptions, and controls.
+- `ui::t_lg()` — page titles, modal titles, hero titles, and large display values.
 
-Do not use `text_base()`, `text_xl()`, or larger sizes in the UI.
+Use the semibold/medium variants only for the roles above; keep text sizes derived
+from the user's `font_size` and `ui_scale` settings.
 
 ### Font weights
 
-- `font_medium()` — sidebar navigation items and lightweight labels.
-- `font_semibold()` — section headers, titles, emphasis, and display values.
+- `ui::t_*_medium()` — sidebar navigation items and lightweight labels.
+- `ui::t_*_semibold()` — section headers, titles, emphasis, and display values.
 
 ### Icons and row heights
 
@@ -109,9 +109,9 @@ Use the shared spacing steps rather than arbitrary values:
 
 ## Launcher action panel and footer
 
-- **Window sizing** — requested palette width and height describe the visible frame; the client-decorated window adds gpui-component's transparent shadow gutter on Linux so the compact bar still gets the full `HEADER_HEIGHT` and the results view keeps its configured size. Compact ↔ extended height changes ease over `180` ms instead of jumping. The launcher and clipboard headers are draggable (`OpenHand` cursor; interactive controls keep their own pointer handling), and the last window origin is persisted in `settings.json` and restored when it is still on a visible display.
-- **Action panel** — floating card with a solid `action_panel_bg` (`0x1C1C1E`, opaque) anchored `right_4` and `bottom(sp(ACTION_PANEL_BOTTOM))` inside the palette and painted above the footer. Width adapts to the palette: `clamp(window_width * 0.4, 200, 280)` logical pixels. Max height adapts to the palette: `window_height - HEADER_HEIGHT - ACTION_PANEL_BOTTOM - 8` (minimum `120`). The header shows the entry title only as a muted `text_xs` semibold label (`px_4`, `pt_2`, `pb_2`). Rows use `ACTION_ROW_HEIGHT` (`30`), `px_2`, `gap_1`, `ACTION_ICON_SIZE` (`14`) monochrome icons, and `text_xs` titles; shortcut tips use `kbd_symbol_chip` (`16`-pixel symbol keycaps) instead of text chips; actions render as one flat list with no section dividers. The bottom search bar is a slim top-bordered strip (`px_2`, `py_1`) with a borderless `xsmall` `Input` and the placeholder `Search for actions…`; there is no footer hint row because the launcher footer pill carries the `Run` / `Back` hints.
-- **Footer** — `FOOTER_HEIGHT` (`64`) with `px_4`, `pb_3`. The menu button is `32` logical pixels. The floating pill has `p_0p5` and contains compact rounded buttons (`px_2`, `py_1`, `gap_1`, `rounded_full`) with compact symbol keycaps per key (`↵`, `⎋`, `⌃` + `K`).
+- **Window sizing** — the palette is sized directly in logical points; compact empty state resizes the window to `HEADER_HEIGHT` via `Tx::resize_window_instant` and back to `window_height` when results return. The launcher and clipboard headers are draggable with Rune `.window_drag_thresholded()`; interactive controls opt out with `.no_window_drag()`.
+- **Action panel** — floating card with a solid `action_panel_bg` (`0x1C1C1E`, opaque) pinned `right_4` and `bottom(sp(ACTION_PANEL_BOTTOM))` inside the palette and raised above the footer. Width adapts to the palette: `clamp(window_width * 0.4, 200, 280)` logical pixels. Max height adapts to the palette: `window_height - HEADER_HEIGHT - ACTION_PANEL_BOTTOM - 8` (minimum `120`). The header shows the entry title only as a muted `t_xs_semibold` label (`px_4`, `pt_2`, `pb_2`). Rows use `ACTION_ROW_HEIGHT` (`30`), `px_2`, `gap_1`, `ACTION_ICON_SIZE` (`14`) monochrome icons, and `t_xs` titles; shortcut tips use `kbd_symbol_chip` (`16`-pixel symbol keycaps) instead of text chips; actions render as one flat list with no section dividers. The bottom search bar is a slim top-bordered strip (`px_2`, `py_1`) with a borderless single-line Rune `text_input` and the placeholder `Search for actions…`; there is no footer hint row because the launcher footer pill carries the `Run` / `Back` hints.
+- **Footer** — `FOOTER_HEIGHT` (`64`) with `px_4`, `pb_3`. The menu button is `32` logical pixels. The floating pill contains compact rounded pressable rows (`px_2`, `py_1`, `gap_1`, full pill radius) with compact symbol keycaps per key (`↵`, `⎋`, `⌃` + `K`).
 - **Clipboard split button** — uses the same compact button padding (`px_2`, `py_1`) and a `14`-pixel divider so the action panel clears it.
 
 ## Settings window
@@ -135,17 +135,15 @@ The settings window is a Windows 11-style settings surface, not a launcher panel
 
 ### Controls
 
-- **Enumerated settings use `Select`**, not pill/chip groups. `src/palette/settings_controls.rs` defines `Choice<T>`, `ChoiceDelegate<T>`, `ChoiceSelect<T>`, and `SettingsSelects`. `SettingsSelects` owns the `SelectState` entities for interface scale, font size, font weight, background material, background opacity, decimal separator, clipboard retention, clipboard max items, and clipboard primary action.
-- Create `SettingsSelects` in `SettingsView::new` with the settings window, not in `PaletteView::new`. `SelectState` registers focus/blur observers against the window it is created in, so creating it with the palette window would break dropdown dismissal in the settings window.
-- Subscribe to `SelectEvent::Confirm` in `SettingsView::new` and forward the selected value to the matching `PaletteView` setter. Ignore `Confirm(None)`; selects are not cleanable.
-- Use `settings_select(state, width, label)` or `settings_select_with_disabled(state, width, label, disabled)`. Selects are `180` logical pixels wide (`200` for clipboard primary action), use `.small()`, set an accessibility label, and get a stable test-support ID of the form `settings-select-<slug>`.
+- **Enumerated settings use the custom select overlay**, not pill/chip groups. `src/palette/settings_controls.rs` defines `SelectKind`, `SelectOptions`, and `options_for(settings)`. `PaletteView::open_select` holds the open select; `render_select_overlay` renders the list and applies the chosen value through the matching `PaletteView` setter.
+- Select triggers are `180` logical pixels wide (`200` for clipboard primary action), expose an accessibility label, and use stable keys of the form `settings-select-<slug>`.
 - Preserve non-preset values: when the current setting is not in the preset list, append it as an option with a formatted label so the trigger never shows a blank selection.
 - Disable background opacity when `background_material` is `BackgroundMaterial::None`.
-- **Booleans use `Switch`** in a standard row, with the label/description on the left and the switch on the right.
-- **Free-form text uses `Input`**:
-  - Font family is a single input plus an `Apply` button. `Apply` is disabled until the trimmed value differs from the saved family; `Enter` also applies. The input has ID `font-family-input` and an accessible label.
-  - Ignored apps is an input plus `Add`; `Enter` also adds. The input has ID `clipboard-ignore-input`. Existing ignored apps render as rows with a danger-colored ghost remove button, and an empty state reads `No ignored apps yet`.
-- **Buttons** in settings rows use `.small().outline()` for secondary actions (Record, Apply, Refresh, Show in Folder, Add, Clear History). Remove/clear icon buttons use `.ghost()`. Avoid primary-filled buttons except for selected-state toggles such as the favorite star.
+- **Booleans use the custom `switch` helper** in a standard row, with the label/description on the left and the switch on the right (role `switch`, checked state, focusable).
+- **Free-form text uses Rune `text_input`**:
+  - Font family is a single input plus an `Apply` button. `Apply` is disabled until the trimmed value differs from the saved family; `Enter` also applies. The input has key `font-family-input` and an accessible label.
+  - Ignored apps is an input plus `Add`; `Enter` also adds. The input has key `clipboard-ignore-input`. Existing ignored apps render as rows with a danger-colored ghost remove button, and an empty state reads `No ignored apps yet`.
+- **Buttons** in settings rows use `outline_button` for secondary actions (Record, Apply, Refresh, Show in Folder, Add, Clear History). Remove/clear icon buttons use the transparent `button_el` helper. Avoid primary-filled buttons except for selected-state toggles such as the favorite star.
 - Do not reintroduce `option_chip` or pill-based selection controls for settings.
 
 ### Lists and About
@@ -155,6 +153,6 @@ The settings window is a Windows 11-style settings surface, not a launcher panel
 
 ### State and test support
 
-- `PaletteView` owns the settings values and the shared inputs (`font_family_input`, `clipboard_ignore_input`, `settings_search_input`). `SettingsView` owns the select states and the subscriptions that translate input/select events into `PaletteView` setters.
-- Keep the existing driver selectors: `settings-tab-{index}`, `settings-general`, `settings-clipboard`, `settings-list`, `settings-entry-{index}`, `app-settings-list`, `app-settings-row-{index}`, `kind-switch-{slug}`, `clipboard-enabled`, `record-launcher-hotkey`, `refresh-currency-rates`, `clipboard-add-ignored`, and `clipboard-clear-history`.
-- New controls use stable IDs: `settings-select-<slug>`, `font-family-input`, `clipboard-ignore-input`, `reveal-settings-file`, and `clipboard-reveal-history`.
+- `PaletteView` is the shared Rune app state for both the palette and Settings windows. It owns the settings values, `TextEdit` models (`search_input`, `action_search_input`, `alias_input`, `font_family_input`, `settings_search_input`, `clipboard_rename_input`, `clipboard_ignore_input`), clipboard UI state, and the open select/modal state. Settings opens as a Rune `SharedWindowSpec` keyed `settings`.
+- Keep stable keys: `settings-tab-{index}`, `settings-general`, `settings-clipboard`, `settings-list`, `settings-entry-{index}`, `app-settings-list`, `app-settings-row-{index}`, `kind-switch-{slug}`, `clipboard-enabled`, `record-launcher-hotkey`, `refresh-currency-rates`, `clipboard-add-ignored`, `clipboard-clear-history`, `settings-select-<slug>`, `font-family-input`, `clipboard-ignore-input`, `reveal-settings-file`, and `clipboard-reveal-history`.
+- Headless Rune tests in `src/palette/tests.rs` render the palette and shared Settings window, exercise keyboard shortcuts, modal input focus, select overlays, clipboard capture/filtering, and hotkey recording.

@@ -38,11 +38,7 @@ pub fn init_from_env_and_args() -> Result<(), String> {
                 }
                 data_dir = Some(PathBuf::from(value));
             }
-            other => {
-                return Err(format!(
-                    "unknown argument {other:?}; run with --help for usage"
-                ));
-            }
+            _ => {}
         }
     }
     if agent && data_dir.is_none() {
@@ -184,8 +180,29 @@ fn print_usage() {
          Environment:\n\
            MESTLAUCH_AGENT=1        Same as --agent\n\
            MESTLAUCH_DATA_DIR=<path> Same as --data-dir\n\
-           GPUI_KIT_DRIVER=stdin|socket:<path>  Start the gpui-kit UI driver (debug builds with\n\
-                                                the `agent-driver` feature only)",
+           Rune headless flags (--snap, --tree, --script, --scene, ...) are passed through\n\
+           to Rune for rendering and scripted UI verification.",
         agent_dir.display()
     );
+}
+
+#[cfg(test)]
+pub fn init_test_profile() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("mestlauch-rune-tests-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = CONFIG.set(RuntimeConfig {
+            agent: true,
+            data_dir: Some(dir),
+        });
+    });
+}
+
+#[cfg(test)]
+pub fn reset_test_profile() {
+    if let Some(dir) = data_dir() {
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::create_dir_all(dir);
+    }
 }
