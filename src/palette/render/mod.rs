@@ -9,7 +9,7 @@ use crate::ui::{
     self, mono_icon, BORDER_WIDTH, FOOTER_HEIGHT, HEADER_HEIGHT, WINDOW_RADIUS,
 };
 
-use super::PaletteView;
+use super::{ModalState, PaletteView};
 
 mod clipboard;
 mod files;
@@ -59,6 +59,12 @@ fn on_search_change(s: &mut PaletteView, tx: &mut Tx) {
         s.refresh_results();
         s.scroll_selected_into_view(tx);
         s.sync_compact_layout(tx);
+    }
+}
+
+pub(super) fn on_file_rename_change(s: &mut PaletteView, _tx: &mut Tx) {
+    if let Some(ModalState::FileRename { error, .. }) = s.modal.as_mut() {
+        *error = None;
     }
 }
 

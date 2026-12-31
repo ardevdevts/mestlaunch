@@ -144,6 +144,15 @@ pub(super) enum ModalState {
         id: String,
         title: String,
     },
+    FileRename {
+        path: PathBuf,
+        title: String,
+        error: Option<String>,
+    },
+    RecycleConfirm {
+        path: PathBuf,
+        title: String,
+    },
     CalculatorHistory {
         selected: usize,
     },
@@ -160,6 +169,7 @@ pub struct PaletteView {
     pub(super) window_opacity_input: TextEdit,
     pub(super) settings_search_input: TextEdit,
     pub(super) clipboard_rename_input: TextEdit,
+    pub(super) file_rename_input: TextEdit,
     pub(super) clipboard_ignore_input: TextEdit,
     pub(super) query: String,
     pub(super) sections: Vec<Section>,
@@ -268,6 +278,7 @@ impl PaletteView {
             alias_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
             clipboard_rename_input: TextEdit::new(""),
+            file_rename_input: TextEdit::new(""),
             clipboard_ignore_input: TextEdit::new(""),
             query: String::new(),
             sections: Vec::new(),

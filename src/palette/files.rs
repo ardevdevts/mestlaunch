@@ -479,6 +479,19 @@ impl PaletteView {
     }
 }
 
+/// Inline validation for the Rename modal, run before touching disk.
+pub(super) fn validate_rename_input(path: &Path, name: &str) -> Result<(), String> {
+    validate_file_name(name, cfg!(windows))?;
+    let Some(parent) = path.parent() else {
+        return Err("Cannot rename a root path".to_string());
+    };
+    let target = parent.join(name);
+    if &target != path && target.exists() {
+        return Err(format!("'{name}' already exists"));
+    }
+    Ok(())
+}
+
 /// Human-readable kind label for the Files detail pane (spec §6.7).
 fn file_kind_label(is_dir: bool, extension: Option<&str>) -> String {
     if is_dir {

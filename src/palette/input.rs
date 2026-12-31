@@ -478,6 +478,55 @@ fn handle_modal_key(s: &mut PaletteView, event: &KeyEvent, tx: &mut Tx) -> bool 
             }
             _ => false,
         },
+        ModalState::FileRename { path, title, .. } => match &key {
+            Key::Escape => {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                true
+            }
+            Key::Enter if is_unmodified(mods) => {
+                let name = s.file_rename_input.text.clone();
+                if let Err(error) = super::files::validate_rename_input(&path, &name) {
+                    s.modal = Some(ModalState::FileRename {
+                        path,
+                        title,
+                        error: Some(error),
+                    });
+                    return true;
+                }
+                s.modal = None;
+                let now = now_secs();
+                let effects = s.core.execute(
+                    &ActionCommand::RenameFile {
+                        path,
+                        new_name: name,
+                    },
+                    "",
+                    now,
+                );
+                s.apply_effects(effects, tx);
+                s.focus_after_modal(tx);
+                true
+            }
+            _ => false,
+        },
+        ModalState::RecycleConfirm { path, .. } => match &key {
+            Key::Escape => {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                true
+            }
+            Key::Enter if is_unmodified(mods) => {
+                s.modal = None;
+                let now = now_secs();
+                let effects = s.core.execute(&ActionCommand::RecyclePath(path), "", now);
+                s.apply_effects(effects, tx);
+                s.focus_after_modal(tx);
+                true
+            }
+            // Capture all other keys so they cannot affect the list behind the modal.
+            _ => true,
+        },
         ModalState::CalculatorHistory { .. } => {
             let ctrl = is_ctrl(mods);
             let ch = shortcut_char(event);

@@ -426,6 +426,68 @@ pub(super) fn render_modal(s: &PaletteView, modal: ModalState, layer: &mut Vec<E
                 )
                 .child(text("Esc cancels").font(k.ty.small).color(k.c.text_muted))
         }
+        ModalState::FileRename {
+            path: _,
+            title,
+            error,
+        } => {
+            let mut dialog = Dialog::new("file-rename-dialog", format!("Rename — {title}"))
+                .open(true)
+                .description("Type a new name and press Enter")
+                .fit()
+                .width(420.0)
+                .close_button(false)
+                .click_outside(false)
+                .on_close_tx(|s: &mut PaletteView, tx: &mut Tx| {
+                    s.modal = None;
+                    s.focus_after_modal(tx);
+                });
+            if let Some(error) = error {
+                dialog = dialog.child(Callout::danger().title(error).build(k));
+            }
+            dialog
+                .child(
+                    TextInput::new(&s.file_rename_input)
+                        .label("Name")
+                        .placeholder("Type a new name…")
+                        .width(None)
+                        .on_edit(|s: &mut PaletteView| &mut s.file_rename_input)
+                        .on_change(super::on_file_rename_change)
+                        .build(k)
+                        .key("file-rename-input"),
+                )
+                .child(text("Enter confirms · Esc cancels").font(k.ty.small).color(k.c.text_muted))
+        }
+        ModalState::RecycleConfirm { title, .. } => {
+            let target = crate::core::file_actions::trash_label();
+            Dialog::new("recycle-confirm-dialog", format!("Move to {target}?"))
+                .open(true)
+                .description(format!("This moves the item to {target} (recoverable)"))
+                .fit()
+                .width(420.0)
+                .close_button(false)
+                .click_outside(false)
+                .on_close_tx(|s: &mut PaletteView, tx: &mut Tx| {
+                    s.modal = None;
+                    s.focus_after_modal(tx);
+                })
+                .child(
+                    text(title.clone())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.danger.fg)
+                        .truncate(),
+                )
+                .child(
+                    Callout::danger()
+                        .title(format!("'{title}' will be moved to {target}, not permanently deleted"))
+                        .build(k),
+                )
+                .child(
+                    text("Enter confirms · Esc cancels")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                )
+        }
         ModalState::CalculatorHistory { selected } => {
             let entries = &s.core.calculator_history.entries;
             let mut list = col()
