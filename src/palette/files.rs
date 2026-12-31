@@ -55,13 +55,13 @@ impl PaletteView {
 
     pub(super) fn files_escape(&mut self, tx: &mut Tx) {
         if !self.query.is_empty() {
-            self.set_files_query(String::new(), tx);
+            self.set_files_query(String::new());
         } else {
             self.close_files_view(tx);
         }
     }
 
-    pub(super) fn set_files_query(&mut self, value: String, tx: &mut Tx) {
+    pub(super) fn set_files_query(&mut self, value: String) {
         self.query = value;
         self.search_input.replace_text(self.query.clone());
         self.files_rows.clear();

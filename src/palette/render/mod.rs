@@ -12,6 +12,7 @@ use crate::ui::{
 use super::PaletteView;
 
 mod clipboard;
+mod files;
 mod results;
 mod settings;
 mod settings_clipboard;
@@ -52,7 +53,7 @@ fn on_search_change(s: &mut PaletteView, tx: &mut Tx) {
         s.refresh_clipboard_items();
         tx.scroll_into_view(format!("clipboard-row-{}", s.clipboard_selected));
     } else if s.files_open {
-        s.set_files_query(s.query.clone(), tx);
+        s.set_files_query(s.query.clone());
     } else {
         s.selected = 0;
         s.refresh_results();
@@ -92,7 +93,7 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     let mut layer = Vec::new();
     let header = render_header(s, &mut layer);
     let body = if content_visible {
-        Some(render_body(s))
+        Some(render_body(s, cx.window_width()))
     } else {
         None
     };
@@ -173,6 +174,9 @@ fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
     if s.clipboard_open {
         return clipboard::render_clipboard_header(s, layer);
     }
+    if s.files_open {
+        return files::render_files_header(s);
+    }
     let k = &s.kit;
     let compact = s.compact_empty_state();
     let input = TextInput::new(&s.search_input)
@@ -210,11 +214,19 @@ fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
         .transition_motion(k.motion.control, k.motion.control)
 }
 
-fn render_body(s: &PaletteView) -> El {
+fn render_body(s: &PaletteView, window_width: f32) -> El {
     let k = &s.kit;
     if s.clipboard_open {
         return clipboard::render_clipboard_body(s)
             .key("clipboard-body")
+            .transition(
+                Transition::offset(ui::sp(10.0), 0.0).combined(Transition::opacity()),
+            )
+            .transition_motion(k.motion.control, k.motion.control);
+    }
+    if s.files_open {
+        return files::render_files_body(s, window_width >= ui::sp(620.0))
+            .key("files-body")
             .transition(
                 Transition::offset(ui::sp(10.0), 0.0).combined(Transition::opacity()),
             )
