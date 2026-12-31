@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+globset = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
 jiff = "0.2"
 rune = { git = "https://github.com/anomalyco/rune", rev = "ac9d103e3622c4b952013478ea397279378899c9" }

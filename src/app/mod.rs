@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -11,6 +12,8 @@ use crate::core::{
 };
 use crate::features;
 use crate::features::calculator::history::CalculatorHistory;
+use crate::features::files::index::FileIndexService;
+use crate::features::files::FilesFeature;
 use crate::storage;
 
 mod actions;
@@ -168,6 +171,15 @@ impl AppCore {
 
     pub fn command_by_id(&self, id: &str) -> Option<Command> {
         self.all_commands().into_iter().find(|command| command.id == id)
+    }
+
+    pub(super) fn files_index(&self) -> Option<&Arc<FileIndexService>> {
+        self.features
+            .iter()
+            .find_map(|feature| {
+                (feature.as_ref() as &dyn Any).downcast_ref::<FilesFeature>()
+            })
+            .map(FilesFeature::index)
     }
 
     pub fn all_entries(&self, query: &str) -> Vec<Entry> {

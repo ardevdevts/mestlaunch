@@ -1,4 +1,5 @@
 use crate::core::{ActionCommand, Entry, EntryPayload};
+use crate::features::files::exclude_pattern_for;
 use crate::features::web_search;
 use crate::platform;
 
@@ -26,6 +27,9 @@ impl AppCore {
                             Ok(()) => vec![Effect::ClosePalette],
                             Err(error) => vec![Effect::Toast(error)],
                         }
+                    }
+                    EntryPayload::File { path, .. } => {
+                        self.execute(&ActionCommand::OpenFile(path), query, now)
                     }
                     EntryPayload::QueryResult { action } => self.execute(&action, query, now),
                     EntryPayload::Calculator {
@@ -326,6 +330,67 @@ impl AppCore {
                     vec![Effect::Toast("Refreshing currency rates…".to_string())]
                 }
             }
+            ActionCommand::OpenFile(path) => match platform::open_path(path) {
+                Ok(()) => {
+                    if let Some(index) = self.files_index() {
+                        index.record_recent_open(path);
+                    }
+                    vec![Effect::ClosePalette]
+                }
+                Err(error) => vec![Effect::Toast(error)],
+            },
+            ActionCommand::ExcludeFromIndex(path) => {
+                let pattern = exclude_pattern_for(path, &self.settings.files_scopes);
+                if !self.settings.files_ignore_patterns.contains(&pattern) {
+                    self.settings.files_ignore_patterns.push(pattern);
+                }
+                self.save();
+                if let Some(index) = self.files_index() {
+                    index.rescan(&self.settings);
+                }
+                vec![
+                    Effect::RefreshEntries,
+                    Effect::Toast("Excluded from index".to_string()),
+                ]
+            }
+            ActionCommand::IndexFiles => {
+                if let Some(index) = self.files_index() {
+                    index.rescan(&self.settings);
+                    vec![
+                        Effect::RefreshEntries,
+                        Effect::Toast("Indexing files…".to_string()),
+                    ]
+                } else {
+                    Vec::new()
+                }
+            }
+            ActionCommand::StopIndexing => {
+                if let Some(index) = self.files_index() {
+                    index.cancel();
+                    vec![Effect::Toast("Indexing stopped".to_string())]
+                } else {
+                    Vec::new()
+                }
+            }
+            ActionCommand::ResetFileSearch => {
+                self.settings.reset_files_settings();
+                self.save();
+                if let Some(index) = self.files_index() {
+                    index.rescan(&self.settings);
+                }
+                vec![
+                    Effect::RefreshEntries,
+                    Effect::Toast("File search reset to defaults".to_string()),
+                ]
+            }
+            // Remaining file actions and modals are implemented in PER-89.
+            ActionCommand::CopyFile(_)
+            | ActionCommand::OpenInTerminal(_)
+            | ActionCommand::RunAsAdmin(_)
+            | ActionCommand::RenameFile { .. }
+            | ActionCommand::RecyclePath(_)
+            | ActionCommand::DuplicateFile(_)
+            | ActionCommand::PreviewFile(_) => Vec::new(),
             ActionCommand::PopToRoot => Vec::new(),
             ActionCommand::Quit => vec![Effect::Quit],
         }
