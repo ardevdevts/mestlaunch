@@ -266,7 +266,7 @@ mod platform {
         let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
         from.push(0);
         from.push(0);
-        let op = SHFILEOPSTRUCTW {
+        let mut op = SHFILEOPSTRUCTW {
             hwnd: std::ptr::null_mut(),
             wFunc: FO_DELETE,
             pFrom: from.as_ptr(),
