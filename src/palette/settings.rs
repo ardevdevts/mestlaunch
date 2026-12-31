@@ -231,6 +231,7 @@ impl PaletteView {
         .min_size((ui::sp(720.0), ui::sp(520.0)))
         .options(
             WindowOptions::default()
+                .borderless(true)
                 .resizable(true)
                 .transparent(true)
                 .min_size((ui::sp(720.0), ui::sp(520.0))),

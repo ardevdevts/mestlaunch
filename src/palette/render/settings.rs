@@ -114,6 +114,7 @@ fn render_settings_page_header(s: &PaletteView) -> El {
         .px(ui::sp(16.0))
         .pt(ui::sp(16.0))
         .pb(ui::sp(8.0))
+        .window_drag_thresholded()
         .child(
             text(tab.title())
                 .font(k.ty.body_medium)
