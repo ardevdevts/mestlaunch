@@ -165,13 +165,8 @@ pub(in crate::palette) fn render_settings_files(
         })
         .build(k)
         .key("files-max-results-input");
-    let max_dirty = s
-        .files_max_results_input
-        .text
-        .trim()
-        .parse::<usize>()
-        .ok()
-        .is_some_and(|value| value.clamp(10, 200) != settings.files_max_results);
+    let max_dirty =
+        s.files_max_results_input.text.trim() != settings.files_max_results.to_string();
     let filter_rows = vec![
         settings_row_item(
             "Include Hidden Files",

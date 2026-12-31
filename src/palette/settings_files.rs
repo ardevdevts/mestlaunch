@@ -25,11 +25,12 @@ impl PaletteView {
             index.apply_settings(&self.core.settings);
         }
         self.core.save();
-        self.refresh_results();
+        if tx.window_key() != Some("settings") {
+            self.refresh_results();
+        }
         if self.files_open {
             self.refresh_files_rows();
         }
-        let _ = tx;
     }
 
     pub(super) fn add_files_scope(&mut self, tx: &mut Tx) {
@@ -94,7 +95,9 @@ impl PaletteView {
         self.files_max_results_input
             .replace_text(clamped.to_string());
         self.core.save();
-        self.refresh_results();
+        if tx.window_key() != Some("settings") {
+            self.refresh_results();
+        }
         if self.files_open {
             self.refresh_files_rows();
         }
@@ -117,7 +120,9 @@ impl PaletteView {
             }
         }
         self.core.save();
-        self.refresh_results();
+        if tx.window_key() != Some("settings") {
+            self.refresh_results();
+        }
         if self.files_open {
             self.refresh_files_rows();
         }

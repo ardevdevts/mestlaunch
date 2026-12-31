@@ -2013,3 +2013,440 @@ fn agent_mode_dry_run_leaves_real_files_untouched() {
         2
     );
 }
+
+// ---------------------------------------------------------------------------
+// PER-91: Settings → Files
+
+use crate::core::settings::default_files_scopes;
+use crate::platform::folder_picker::{self, FolderPickerBackend};
+
+#[derive(Default)]
+struct FakeFolderPicker {
+    path: Arc<Mutex<Option<PathBuf>>>,
+    calls: Arc<Mutex<usize>>,
+}
+
+impl FolderPickerBackend for FakeFolderPicker {
+    fn pick_folder(&self) -> Result<Option<PathBuf>, String> {
+        *self
+            .calls
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) += 1;
+        Ok(self
+            .path
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone())
+    }
+}
+
+struct FakeFolderPickerGuard;
+
+impl Drop for FakeFolderPickerGuard {
+    fn drop(&mut self) {
+        folder_picker::clear_folder_picker_backend_for_tests();
+    }
+}
+
+fn install_fake_folder_picker(path: Option<PathBuf>) -> (Arc<FakeFolderPicker>, FakeFolderPickerGuard) {
+    let fake = Arc::new(FakeFolderPicker {
+        path: Arc::new(Mutex::new(path)),
+        calls: Arc::new(Mutex::new(0)),
+    });
+    folder_picker::set_folder_picker_backend_for_tests(fake.clone());
+    (fake, FakeFolderPickerGuard)
+}
+
+fn open_files_settings(rt: &mut Runtime<PaletteView>) {
+    open_settings_window(rt);
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.update(|s, tx| s.set_settings_tab(SettingsTab::Files, tx));
+        settings_rt.frame(1.0 / 30.0);
+        settings_rt.frame(1.0 / 30.0);
+    })
+    .unwrap();
+    rt.frame(1.0 / 30.0);
+}
+
+fn click_settings_key(rt: &mut Runtime<PaletteView>, key: &str) {
+    rt.with_window("settings", |settings_rt| {
+        for _ in 0..4 {
+            settings_rt.frame(1.0 / 30.0);
+            let Some((x, y)) = settings_rt.find(key) else {
+                panic!("missing settings control {key}");
+            };
+            if y < 520.0 {
+                settings_rt.pointer_down(x, y);
+                settings_rt.pointer_up(x, y);
+                settings_rt.frame(1.0 / 30.0);
+                return;
+            }
+            settings_rt.wheel(500.0, 400.0, -240.0);
+            settings_rt.frame(1.0 / 30.0);
+        }
+        let (x, y) = settings_rt.find(key).expect("settings control after scroll");
+        settings_rt.pointer_down(x, y);
+        settings_rt.pointer_up(x, y);
+        settings_rt.frame(1.0 / 30.0);
+    })
+    .unwrap();
+    rt.frame(1.0 / 30.0);
+}
+
+fn settings_files_texts(rt: &mut Runtime<PaletteView>) -> Vec<String> {
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        rendered_texts(settings_rt)
+    })
+    .unwrap()
+}
+
+#[test]
+fn settings_files_tab_renders_all_sections_and_controls() {
+    let (_guard, mut rt) = test_runtime();
+    open_files_settings(&mut rt);
+
+    let keys = [
+        "settings-files",
+        "files-scope-add",
+        "files-index-status",
+        "files-index-now",
+        "files-index-stop",
+        "files-include-hidden",
+        "files-ignore-patterns-input",
+        "files-ignore-patterns-apply",
+        "files-reset",
+        "files-inline-in-root",
+        "files-max-results-input",
+        "files-max-results-apply",
+    ];
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        for key in keys {
+            assert!(settings_rt.find(key).is_some(), "missing {key}");
+        }
+    })
+    .unwrap();
+
+    let texts = settings_files_texts(&mut rt);
+    for heading in [
+        "Search scopes",
+        "Index",
+        "Filters",
+        "Root Search",
+        "Include Hidden Files",
+        "Ignore patterns",
+        "Reset to Defaults",
+        "Include Files in Root Search",
+        "Max results",
+        "Add folder…",
+        "Index Files",
+        "Stop Indexing",
+    ] {
+        assert!(
+            texts.iter().any(|text| text.contains(heading)),
+            "missing text {heading}"
+        );
+    }
+}
+
+#[test]
+fn settings_files_scopes_add_remove_persists_across_reload() {
+    let (_guard, mut rt) = test_runtime();
+    let first = files_fixture_dir("per91-scope-first");
+    let second = files_fixture_dir("per91-scope-second");
+    let (fake, _seam) = install_fake_folder_picker(Some(first.clone()));
+
+    rt.update(|s, tx| {
+        s.core.settings.files_scopes.clear();
+        s.sync_files_settings_inputs();
+        s.apply_files_settings(tx);
+    });
+    open_files_settings(&mut rt);
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert!(settings_rt.find("files-scopes-empty").is_some());
+    })
+    .unwrap();
+
+    click_settings_key(&mut rt, "files-scope-add");
+    assert_eq!(rt.state.core.settings.files_scopes, vec![first.clone()]);
+    assert_eq!(
+        crate::storage::load_settings().files_scopes,
+        vec![first.clone()]
+    );
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert!(settings_rt.find("files-scope-row-0").is_some());
+    })
+    .unwrap();
+
+    // Adding the same folder twice does not duplicate it.
+    click_settings_key(&mut rt, "files-scope-add");
+    assert_eq!(rt.state.core.settings.files_scopes, vec![first.clone()]);
+
+    *fake.path.lock().unwrap_or_else(|e| e.into_inner()) = Some(second.clone());
+    click_settings_key(&mut rt, "files-scope-add");
+    assert_eq!(
+        rt.state.core.settings.files_scopes,
+        vec![first.clone(), second.clone()]
+    );
+    assert_eq!(*fake.calls.lock().unwrap_or_else(|e| e.into_inner()), 3);
+
+    click_settings_key(&mut rt, "files-scope-remove-0");
+    assert_eq!(rt.state.core.settings.files_scopes, vec![second.clone()]);
+    assert_eq!(
+        crate::app::AppCore::new().settings.files_scopes,
+        vec![second.clone()]
+    );
+
+    click_settings_key(&mut rt, "files-scope-remove-0");
+    assert!(rt.state.core.settings.files_scopes.is_empty());
+    assert!(crate::storage::load_settings().files_scopes.is_empty());
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert!(settings_rt.find("files-scopes-empty").is_some());
+    })
+    .unwrap();
+}
+
+#[test]
+fn settings_files_explicit_empty_scopes_persist_and_show_prompting_empty_state() {
+    assert!(!default_files_scopes().is_empty(), "default scope is home");
+    let (_guard, mut rt) = test_runtime();
+    open_files_settings(&mut rt);
+
+    click_settings_key(&mut rt, "files-scope-remove-0");
+    assert!(rt.state.core.settings.files_scopes.is_empty());
+    assert!(crate::storage::load_settings().files_scopes.is_empty());
+    assert!(crate::app::AppCore::new().settings.files_scopes.is_empty());
+
+    let texts = settings_files_texts(&mut rt);
+    assert!(texts.iter().any(|text| text.contains("No search scopes")));
+    assert!(texts.iter().any(|text| text.contains("Add a folder")));
+
+    // A freshly constructed palette view loads the explicit empty vec, not the home default.
+    let reloaded = crate::storage::load_settings();
+    assert!(reloaded.files_scopes.is_empty());
+}
+
+#[test]
+fn settings_files_offline_scope_shows_indicator() {
+    let (_guard, mut rt) = test_runtime();
+    let missing = files_fixture_dir("per91-offline");
+    std::fs::remove_dir_all(&missing).expect("remove scope to simulate disconnect");
+    open_files_settings(&mut rt);
+
+    rt.update(|s, tx| {
+        s.core.settings.files_scopes = vec![missing.clone()];
+        s.apply_files_settings(tx);
+    });
+    rt.frame(1.0 / 30.0);
+    let index = rt.state.core.files_index().expect("file index service");
+    assert!(index.status().offline_scopes.contains(&missing));
+    let texts = settings_files_texts(&mut rt);
+    assert!(texts.iter().any(|text| text.contains("Offline")));
+    assert!(texts.iter().any(|text| text.contains("Disconnected")));
+}
+
+#[test]
+fn settings_files_toggles_apply_live_to_index_and_root_search() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope(
+        "per91-live",
+        &["visible.txt", ".hidden.txt", "alpha.txt"],
+    );
+    let settings = Settings {
+        files_scopes: vec![scope.clone()],
+        ..Settings::default()
+    };
+    rt.update(|s, _| {
+        s.core.settings = settings.clone();
+        let index = s.core.files_index().expect("file index service");
+        index.ensure_started(&settings);
+    });
+    wait_for_index_idle(&rt);
+    let has_path = |rt: &Runtime<PaletteView>, name: &str| -> bool {
+        rt.state
+            .core
+            .files_index()
+            .expect("file index service")
+            .snapshot()
+            .records
+            .iter()
+            .any(|record| record.path == scope.join(name))
+    };
+    assert!(has_path(&rt, "visible.txt"));
+    assert!(!has_path(&rt, ".hidden.txt"));
+    open_files_settings(&mut rt);
+
+    click_settings_key(&mut rt, "files-include-hidden");
+    assert!(rt.state.core.settings.files_include_hidden);
+    assert!(rt.state.core.files_index().expect("index").config().include_hidden);
+    wait_for_index_idle(&rt);
+    assert!(has_path(&rt, ".hidden.txt"));
+    assert_eq!(
+        crate::storage::load_settings().files_include_hidden,
+        true
+    );
+
+    click_settings_key(&mut rt, "files-include-hidden");
+    assert!(!rt.state.core.settings.files_include_hidden);
+    wait_for_index_idle(&rt);
+    assert!(!has_path(&rt, ".hidden.txt"));
+
+    type_root_query(&mut rt, "visible");
+    assert_eq!(root_file_entries(&rt).len(), 1);
+    click_settings_key(&mut rt, "files-inline-in-root");
+    assert!(!rt.state.core.settings.files_inline_in_root);
+    rt.update(|s, tx| s.apply_effects(vec![Effect::RefreshEntries], tx));
+    rt.frame(1.0 / 30.0);
+    assert!(root_file_entries(&rt).is_empty());
+    click_settings_key(&mut rt, "files-inline-in-root");
+    assert!(rt.state.core.settings.files_inline_in_root);
+    rt.update(|s, tx| s.apply_effects(vec![Effect::RefreshEntries], tx));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(root_file_entries(&rt).len(), 1);
+}
+
+#[test]
+fn settings_files_ignore_patterns_and_max_results_apply_live_and_clamp() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope("per91-filters", &["skip.log", "keep.txt"]);
+    let settings = Settings {
+        files_scopes: vec![scope.clone()],
+        ..Settings::default()
+    };
+    rt.update(|s, _| {
+        s.core.settings = settings.clone();
+        let index = s.core.files_index().expect("file index service");
+        index.ensure_started(&settings);
+    });
+    wait_for_index_idle(&rt);
+    open_files_settings(&mut rt);
+
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.update(|s, _| {
+            s.files_ignore_input
+                .replace_text("*.log\nbuild/**");
+        });
+    })
+    .unwrap();
+    click_settings_key(&mut rt, "files-ignore-patterns-apply");
+    assert_eq!(
+        rt.state.core.settings.files_ignore_patterns,
+        vec!["*.log".to_string(), "build/**".to_string()]
+    );
+    assert_eq!(
+        rt.state
+            .core
+            .files_index()
+            .expect("index")
+            .config()
+            .ignore_patterns,
+        rt.state.core.settings.files_ignore_patterns
+    );
+    wait_for_index_idle(&rt);
+    let records = rt.state.core.files_index().expect("index").snapshot().records;
+    assert!(records.iter().all(|record| record.path != scope.join("skip.log")));
+    assert!(records.iter().any(|record| record.path == scope.join("keep.txt")));
+
+    for (input, expected) in [("5", 10), ("500", 200), ("73", 73)] {
+        rt.with_window("settings", |settings_rt| {
+            settings_rt.update(|s, _| s.files_max_results_input.replace_text(input));
+        })
+        .unwrap();
+        click_settings_key(&mut rt, "files-max-results-apply");
+        assert_eq!(rt.state.core.settings.files_max_results, expected);
+        assert_eq!(rt.state.files_max_results_input.text, expected.to_string());
+        assert_eq!(crate::storage::load_settings().files_max_results, expected);
+    }
+
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.update(|s, _| s.files_max_results_input.replace_text("not a number"));
+    })
+    .unwrap();
+    click_settings_key(&mut rt, "files-max-results-apply");
+    assert_eq!(rt.state.core.settings.files_max_results, 73);
+    assert!(rt
+        .state
+        .toast
+        .as_ref()
+        .is_some_and(|(message, _)| message.contains("between 10 and 200")));
+}
+
+#[test]
+fn settings_files_reset_restores_defaults_and_syncs_index() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("per91-reset");
+    open_files_settings(&mut rt);
+
+    rt.update(|s, tx| {
+        s.core.settings.files_scopes = vec![scope.clone()];
+        s.core.settings.files_ignore_patterns = vec!["*.log".into()];
+        s.core.settings.files_include_hidden = true;
+        s.core.settings.files_inline_in_root = false;
+        s.core.settings.files_max_results = 123;
+        s.sync_files_settings_inputs();
+        s.apply_files_settings(tx);
+    });
+    rt.frame(1.0 / 30.0);
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert_eq!(settings_rt.state.files_max_results_input.text, "123");
+        assert_eq!(settings_rt.state.files_ignore_input.text, "*.log");
+    })
+    .unwrap();
+
+    click_settings_key(&mut rt, "files-reset");
+    let settings = &rt.state.core.settings;
+    assert_eq!(settings.files_scopes, default_files_scopes());
+    assert!(settings.files_ignore_patterns.is_empty());
+    assert!(!settings.files_include_hidden);
+    assert!(settings.files_inline_in_root);
+    assert_eq!(settings.files_max_results, 50);
+    assert_eq!(rt.state.files_ignore_input.text, "");
+    assert_eq!(rt.state.files_max_results_input.text, "50");
+
+    let index = rt.state.core.files_index().expect("index");
+    assert_eq!(index.config().scopes, default_files_scopes());
+    assert!(!index.started(), "reset must keep an unstarted index lazy");
+    let reloaded = crate::storage::load_settings();
+    assert_eq!(reloaded.files_scopes, default_files_scopes());
+    assert_eq!(reloaded.files_max_results, 50);
+    assert!(reloaded.files_inline_in_root);
+}
+
+#[test]
+fn settings_files_old_settings_json_loads_defaults() {
+    let (_guard, mut rt) = test_runtime();
+    std::fs::write(
+        crate::storage::settings_path(),
+        r#"{"clipboard_max_items": 42}"#,
+    )
+    .expect("write legacy settings");
+    let loaded = crate::app::AppCore::new().settings;
+    assert_eq!(loaded.clipboard_max_items, 42);
+    assert_eq!(loaded.files_scopes, default_files_scopes());
+    assert!(loaded.files_ignore_patterns.is_empty());
+    assert!(!loaded.files_include_hidden);
+    assert!(loaded.files_inline_in_root);
+    assert_eq!(loaded.files_max_results, 50);
+
+    rt.update(|s, _| s.core.settings = loaded);
+    open_files_settings(&mut rt);
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert!(settings_rt.find("settings-files").is_some());
+        assert_eq!(settings_rt.state.files_max_results_input.text, "50");
+        assert_eq!(settings_rt.state.files_ignore_input.text, "");
+    })
+    .unwrap();
+}
+
+#[test]
+fn agent_mode_folder_picker_is_dry_run() {
+    let (_guard, _rt) = test_runtime();
+    assert!(crate::runtime::is_agent());
+    assert_eq!(folder_picker::system_folder_picker().pick_folder(), Ok(None));
+}
