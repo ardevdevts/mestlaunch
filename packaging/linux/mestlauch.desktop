@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Mestlauch
+GenericName=Application Launcher
+Comment=Keyboard-first application launcher
+Exec=mestlauch
+TryExec=mestlauch
+Icon=mestlauch
+Terminal=false
+Categories=Utility;System;
+Keywords=launcher;search;keyboard;calculator;clipboard;files;
+StartupNotify=true
+StartupWMClass=mestlauch
