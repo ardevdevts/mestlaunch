@@ -5,7 +5,10 @@ use crate::core::settings::DecimalSeparator;
 use crate::core::{ActionCommand, EntryKind, SettingsTab};
 use crate::ui::{self, HEADER_HEIGHT};
 
-use super::{apply_appearance_values, kit_for_settings, window_backdrop_for_settings, PaletteView};
+use super::{
+    apply_appearance_values, format_opacity_percent, kit_for_settings, window_backdrop_for_settings,
+    PaletteView,
+};
 
 impl PaletteView {
     pub(super) fn move_settings_selection(&mut self, delta: isize, tx: &mut Tx) {
@@ -101,12 +104,15 @@ impl PaletteView {
     }
 
     pub(super) fn set_window_opacity(&mut self, opacity: f32, tx: &mut Tx) {
-        self.core.settings.window_opacity = if opacity.is_finite() {
+        let opacity = if opacity.is_finite() {
             opacity.clamp(0.0, 1.0)
         } else {
             1.0
         };
+        self.core.settings.window_opacity = opacity;
         self.core.save();
+        self.window_opacity_input
+            .replace_text(format_opacity_percent(opacity));
         self.apply_appearance(tx);
     }
 

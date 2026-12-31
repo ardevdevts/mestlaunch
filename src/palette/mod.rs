@@ -83,6 +83,7 @@ pub struct PaletteView {
     pub(super) action_search_input: TextEdit,
     pub(super) alias_input: TextEdit,
     pub(super) font_family_input: TextEdit,
+    pub(super) window_opacity_input: TextEdit,
     pub(super) settings_search_input: TextEdit,
     pub(super) clipboard_rename_input: TextEdit,
     pub(super) clipboard_ignore_input: TextEdit,
@@ -146,6 +147,7 @@ impl PaletteView {
         let mut view = Self {
             kit,
             font_family_input: TextEdit::new(core.settings.font_family.clone()),
+            window_opacity_input: TextEdit::new(format_opacity_percent(core.settings.window_opacity)),
             core,
             app_handle,
             search_input: TextEdit::new(""),
@@ -538,6 +540,11 @@ impl PaletteView {
         self.hide(tx);
         rune::CloseResponse::Defer
     }
+}
+
+pub(super) fn format_opacity_percent(opacity: f32) -> String {
+    let percent = (opacity.clamp(0.0, 1.0) * 100.0).round() as i32;
+    percent.to_string()
 }
 
 pub(super) fn apply_appearance_values(settings: &crate::core::settings::Settings) {

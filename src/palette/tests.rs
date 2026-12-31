@@ -428,6 +428,7 @@ fn window_backdrop_blur_sigma_and_opacity_settings_apply() {
     rt.frame(1.0 / 30.0);
     assert!((rt.state.core.settings.window_blur_sigma - 32.0).abs() < 0.001);
     assert!((rt.state.core.settings.window_opacity - 0.55).abs() < 0.001);
+    assert_eq!(rt.state.window_opacity_input.text, "55");
     assert!((backdrop_blur(&rt) - 32.0).abs() < 0.01);
     if !cfg!(windows) {
         assert!((rt.state.surface_opacity() - 0.55).abs() < 0.001);
@@ -450,9 +451,8 @@ fn settings_window_exposes_blur_and_opacity_controls() {
         assert!(settings_rt
             .find("settings-select-blur-backdrop-trigger")
             .is_some());
-        assert!(settings_rt
-            .find("settings-select-window-opacity-trigger")
-            .is_some());
+        assert!(settings_rt.find("window-opacity-input").is_some());
+        assert!(settings_rt.find("apply-window-opacity").is_some());
     })
     .unwrap();
 }
@@ -485,16 +485,17 @@ fn window_shadow_gutter_insets_the_palette_panel() {
 }
 
 #[test]
-fn window_opacity_offers_every_integer_percentage() {
-    let settings = crate::core::settings::Settings::default();
-    let options = super::settings_controls::options_for(SelectKind::WindowOpacity, &settings);
-    assert_eq!(options.choices.len(), 101);
-    assert_eq!(options.choices[0].0, "0%");
-    assert_eq!(options.choices[13].0, "13%");
-    assert_eq!(options.choices[100].0, "100%");
-    assert_eq!(options.current_label, "85%");
+fn window_opacity_accepts_typed_percentages() {
+    use super::settings_controls::parse_opacity_percent;
+    assert_eq!(parse_opacity_percent("0"), Some(0.0));
+    assert!((parse_opacity_percent("37").unwrap() - 0.37).abs() < 0.0001);
+    assert_eq!(parse_opacity_percent(" 100% "), Some(1.0));
+    assert_eq!(parse_opacity_percent("101"), None);
+    assert_eq!(parse_opacity_percent("-1"), None);
+    assert_eq!(parse_opacity_percent("abc"), None);
+    assert_eq!(parse_opacity_percent(""), None);
 
-    let mut settings = settings;
+    let mut settings = crate::core::settings::Settings::default();
     settings.window_opacity = -0.5;
     settings.clamp_appearance();
     assert_eq!(settings.window_opacity, 0.0);

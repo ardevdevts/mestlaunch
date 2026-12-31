@@ -10,7 +10,6 @@ pub enum SelectKind {
     WindowWidth,
     WindowHeight,
     WindowBlurSigma,
-    WindowOpacity,
     DecimalSeparator,
     ClipboardRetention,
     ClipboardMaxItems,
@@ -36,6 +35,19 @@ fn format_pixels(value: f32) -> String {
     } else {
         format!("{value:.1} px")
     }
+}
+
+/// Parses a typed window-opacity percentage (`0`–`100`, optional `%`) into `0.0..=1.0`.
+pub fn parse_opacity_percent(input: &str) -> Option<f32> {
+    let trimmed = input.trim().trim_end_matches('%').trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let percent = trimmed.parse::<f32>().ok()?;
+    if !percent.is_finite() || !(0.0..=100.0).contains(&percent) {
+        return None;
+    }
+    Some(percent / 100.0)
 }
 
 fn finish(
@@ -124,16 +136,6 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
                     format_pixels(current)
                 }
             })
-        }
-        SelectKind::WindowOpacity => {
-            let choices = (0..=100u32)
-                .map(|percent| {
-                    let opacity = percent as f32 / 100.0;
-                    (format!("{percent}%"), opacity.to_string())
-                })
-                .collect();
-            let current = settings.window_opacity;
-            finish(choices, current.to_string(), || format_percent(current))
         }
         SelectKind::DecimalSeparator => {
             let choices = DecimalSeparator::ALL

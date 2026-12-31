@@ -4,7 +4,7 @@ use rune_kit::{Callout, Kit, Sidebar, SidebarRow, TextInput};
 use crate::core::{ActionCommand, EntryKind, Icon as CoreIcon, SettingsTab};
 use crate::ui::{self, color_icon_for, mono_icon};
 
-use super::super::settings_controls::SelectKind;
+use super::super::settings_controls::{parse_opacity_percent, SelectKind};
 use super::super::PaletteView;
 use super::widgets::{
     app_icon, kbd_chip, outline_button, panel_icon, settings_card_rows, settings_row_item,
@@ -188,6 +188,42 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
         k,
     );
 
+    let opacity_input = TextInput::new(&s.window_opacity_input)
+        .label("Window opacity")
+        .placeholder("0–100")
+        .width(Some(ui::sp(110.0)))
+        .on_edit(|s: &mut PaletteView| &mut s.window_opacity_input)
+        .on_submit(|s: &mut PaletteView, tx: &mut Tx| {
+            if let Some(opacity) = parse_opacity_percent(&s.window_opacity_input.text) {
+                s.set_window_opacity(opacity, tx);
+            }
+        })
+        .build(k)
+        .key("window-opacity-input");
+    let opacity_dirty = parse_opacity_percent(&s.window_opacity_input.text)
+        .is_some_and(|opacity| (opacity - settings.window_opacity).abs() > 0.0005);
+    let window_opacity_row = settings_row_with_leading(
+        "Window opacity",
+        "Type a percentage from 0 to 100 and press Enter or Apply",
+        vec![],
+        vec![
+            opacity_input,
+            outline_button(
+                "apply-window-opacity",
+                "Apply",
+                None,
+                !opacity_dirty,
+                k,
+                |s, tx| {
+                    if let Some(opacity) = parse_opacity_percent(&s.window_opacity_input.text) {
+                        s.set_window_opacity(opacity, tx);
+                    }
+                },
+            ),
+        ],
+        k,
+    );
+
     let appearance_rows = vec![
         settings_row_item(
             "Interface scale",
@@ -222,20 +258,7 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
             ),
             k,
         ),
-        settings_row_item(
-            "Window opacity",
-            "Background opacity of the launcher and settings windows",
-            settings_select_button(
-                s,
-                SelectKind::WindowOpacity,
-                180.0,
-                "Window opacity",
-                false,
-                k,
-                layer,
-            ),
-            k,
-        ),
+        window_opacity_row,
         settings_row_item(
             "Window width",
             "Width of the launcher window",

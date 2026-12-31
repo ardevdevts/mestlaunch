@@ -440,11 +440,6 @@ fn apply_select_value(s: &mut PaletteView, kind: SelectKind, value: &str, tx: &m
                 s.set_window_blur_sigma(v, tx);
             }
         }
-        SelectKind::WindowOpacity => {
-            if let Ok(v) = value.parse::<f32>() {
-                s.set_window_opacity(v, tx);
-            }
-        }
         SelectKind::DecimalSeparator => {
             if let Some(separator) = DecimalSeparator::ALL
                 .iter()
