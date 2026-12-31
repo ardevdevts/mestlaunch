@@ -222,7 +222,6 @@ mod platform {
     use windows::Win32::UI::Shell::{
         FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
     };
-    use windows::core::Interface;
 
     use super::super::windows::agent_dry_run;
 

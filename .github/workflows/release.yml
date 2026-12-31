@@ -11,6 +11,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CACHE_ON_FAILURE: "true"
 
 jobs:
   test:
@@ -51,6 +52,12 @@ jobs:
 
       - name: Build release binary
         run: cargo build --release --locked
+
+      - name: Locate release binary
+        run: |
+          pwd
+          ls -la target/release | head -40
+          find target -maxdepth 3 -type f -name 'mestlaunch*' -perm -u+x
 
       - name: Build deb, rpm, AppImage and tarball
         run: ./packaging/linux/build-packages.sh
