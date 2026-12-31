@@ -77,6 +77,10 @@ pub struct Settings {
     pub font_weight: u16,
     #[serde(default = "default_font_family")]
     pub font_family: String,
+    #[serde(default = "default_window_blur_sigma")]
+    pub window_blur_sigma: f32,
+    #[serde(default = "default_window_opacity")]
+    pub window_opacity: f32,
     #[serde(default = "default_window_width")]
     pub window_width: f32,
     #[serde(default = "default_window_height")]
@@ -133,6 +137,14 @@ fn default_font_family() -> String {
     }
 }
 
+fn default_window_blur_sigma() -> f32 {
+    16.0
+}
+
+fn default_window_opacity() -> f32 {
+    0.85
+}
+
 fn default_window_width() -> f32 {
     860.0
 }
@@ -163,6 +175,8 @@ impl Default for Settings {
             font_size: default_font_size(),
             font_weight: default_font_weight(),
             font_family: default_font_family(),
+            window_blur_sigma: default_window_blur_sigma(),
+            window_opacity: default_window_opacity(),
             window_width: default_window_width(),
             window_height: default_window_height(),
             window_position: None,
@@ -189,6 +203,16 @@ impl Settings {
         if self.font_family.trim().is_empty() {
             self.font_family = default_font_family();
         }
+        self.window_blur_sigma = if self.window_blur_sigma.is_finite() {
+            self.window_blur_sigma.clamp(0.0, 64.0)
+        } else {
+            default_window_blur_sigma()
+        };
+        self.window_opacity = if self.window_opacity.is_finite() {
+            self.window_opacity.clamp(0.3, 1.0)
+        } else {
+            default_window_opacity()
+        };
         self.window_width = self.window_width.clamp(480.0, 1600.0);
         self.window_height = self.window_height.clamp(240.0, 1200.0);
         if self

@@ -205,6 +205,14 @@ impl PaletteView {
         view
     }
 
+    pub(super) fn surface_opacity(&self) -> f32 {
+        if cfg!(windows) {
+            1.0
+        } else {
+            self.core.settings.window_opacity
+        }
+    }
+
     pub(super) fn compact_empty_state(&self) -> bool {
         self.core.settings.compact_empty_state
             && self.query.trim().is_empty()
@@ -535,6 +543,21 @@ pub(super) fn apply_appearance_values(settings: &crate::core::settings::Settings
     ui::set_ui_scale(settings.ui_scale);
 }
 
+pub(super) fn window_backdrop_for_settings(
+    settings: &crate::core::settings::Settings,
+) -> rune::WindowBackdrop {
+    if settings.window_blur_sigma <= 0.0 {
+        return rune::WindowBackdrop::None;
+    }
+    if cfg!(windows) {
+        rune::WindowBackdrop::Acrylic
+    } else if cfg!(target_os = "linux") {
+        rune::WindowBackdrop::Blur
+    } else {
+        rune::WindowBackdrop::None
+    }
+}
+
 pub(super) fn kit_for_settings(settings: &crate::core::settings::Settings) -> Kit {
     let scale = (settings.font_size / 16.0) * settings.ui_scale;
     let mut kit = rune_theme_opencode::kit(true).with_text_scale(scale);
@@ -635,6 +658,8 @@ pub fn open_palette() {
         crate::platform::cleanup_legacy_shortcuts();
     }
     let settings = crate::storage::load_settings();
+    let backdrop = window_backdrop_for_settings(&settings);
+    let window_opacity = settings.window_opacity;
     let saved_placement = saved_window_placement(&settings);
     apply_appearance_values(&settings);
     let width = ui::sp(settings.window_width);
@@ -664,7 +689,7 @@ pub fn open_palette() {
         .init(move || state)
         .keep_running()
         .window_options(options)
-        .window_backdrop(rune::WindowBackdrop::None)
+        .window_backdrop(backdrop)
         .color_scheme(rune::ColorScheme::Dark)
         .on_key_capture(PaletteView::on_key_capture)
         .on_focus(PaletteView::on_focus_change)
@@ -683,6 +708,10 @@ pub fn open_palette() {
     let app = app.on_ready(move |window_handle| {
         let handle = ready_handle.clone();
         let wh = window_handle.clone();
+        window_handle.set_window_backdrop(backdrop);
+        if !cfg!(target_os = "macos") {
+            window_handle.set_opacity(window_opacity, None);
+        }
         #[cfg(target_os = "linux")]
         {
             crate::platform::move_launcher_to_current_desktop_on_ready(window_handle);

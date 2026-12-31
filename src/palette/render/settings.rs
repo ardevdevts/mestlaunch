@@ -33,7 +33,8 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         .key("settings-root")
         .w_full()
         .h_full()
-        .fill(k.c.page)
+        .backdrop_blur(s.core.settings.window_blur_sigma)
+        .fill(k.c.page.alpha(s.surface_opacity()))
         .border(ui::sp(BORDER_WIDTH), k.c.border_base)
         .radius(ui::sp(WINDOW_RADIUS))
         .clip_rounded(ui::sp(WINDOW_RADIUS))
@@ -100,7 +101,7 @@ fn render_settings_sidebar(s: &PaletteView) -> El {
     col()
         .w(ui::sp(220.0))
         .h_full()
-        .fill(k.c.bg_base)
+        .fill(k.c.bg_base.alpha(s.surface_opacity()))
         .border_sides([0.0, ui::sp(1.0), 0.0, 0.0], k.c.border_base)
         .child(sidebar.build(k))
 }
@@ -211,6 +212,34 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
             k,
         ),
         font_family_row,
+        settings_row_item(
+            "Blur backdrop",
+            "Gaussian blur sigma of the translucent window backdrop",
+            settings_select_button(
+                s,
+                SelectKind::WindowBlurSigma,
+                180.0,
+                "Blur backdrop",
+                false,
+                k,
+                layer,
+            ),
+            k,
+        ),
+        settings_row_item(
+            "Window opacity",
+            "Background opacity of the launcher and settings windows",
+            settings_select_button(
+                s,
+                SelectKind::WindowOpacity,
+                180.0,
+                "Window opacity",
+                false,
+                k,
+                layer,
+            ),
+            k,
+        ),
         settings_row_item(
             "Window width",
             "Width of the launcher window",

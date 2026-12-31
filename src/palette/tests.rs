@@ -408,3 +408,51 @@ fn clipboard_filter_dropdown_opens_and_selects_filter() {
         crate::core::clipboard::ClipboardFilter::Text
     );
 }
+
+#[test]
+fn window_backdrop_blur_sigma_and_opacity_settings_apply() {
+    let (_guard, mut rt) = test_runtime();
+    let backdrop_blur = |rt: &Runtime<PaletteView>| -> f32 {
+        rt.instances
+            .iter()
+            .find(|inst| inst.params[1] == rune::render::KIND_BACKDROP_BLUR)
+            .map(|inst| inst.params[0] / inst.params[3])
+            .expect("window backdrop blur instance")
+    };
+    assert!((backdrop_blur(&rt) - 16.0).abs() < 0.01);
+
+    rt.update(|s, tx| {
+        s.set_window_blur_sigma(32.0, tx);
+        s.set_window_opacity(0.55, tx);
+    });
+    rt.frame(1.0 / 30.0);
+    assert!((rt.state.core.settings.window_blur_sigma - 32.0).abs() < 0.001);
+    assert!((rt.state.core.settings.window_opacity - 0.55).abs() < 0.001);
+    assert!((backdrop_blur(&rt) - 32.0).abs() < 0.01);
+    if !cfg!(windows) {
+        assert!((rt.state.surface_opacity() - 0.55).abs() < 0.001);
+    }
+
+    rt.update(|s, tx| s.set_window_blur_sigma(0.0, tx));
+    rt.frame(1.0 / 30.0);
+    assert!(rt
+        .instances
+        .iter()
+        .all(|inst| inst.params[1] != rune::render::KIND_BACKDROP_BLUR));
+}
+
+#[test]
+fn settings_window_exposes_blur_and_opacity_controls() {
+    let (_guard, mut rt) = test_runtime();
+    open_settings_window(&mut rt);
+    rt.with_window("settings", |settings_rt| {
+        settings_rt.frame(0.0);
+        assert!(settings_rt
+            .find("settings-select-blur-backdrop-trigger")
+            .is_some());
+        assert!(settings_rt
+            .find("settings-select-window-opacity-trigger")
+            .is_some());
+    })
+    .unwrap();
+}

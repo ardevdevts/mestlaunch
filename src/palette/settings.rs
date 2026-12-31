@@ -5,7 +5,7 @@ use crate::core::settings::DecimalSeparator;
 use crate::core::{ActionCommand, EntryKind, SettingsTab};
 use crate::ui::{self, HEADER_HEIGHT};
 
-use super::{apply_appearance_values, kit_for_settings, PaletteView};
+use super::{apply_appearance_values, kit_for_settings, window_backdrop_for_settings, PaletteView};
 
 impl PaletteView {
     pub(super) fn move_settings_selection(&mut self, delta: isize, tx: &mut Tx) {
@@ -90,6 +90,26 @@ impl PaletteView {
         self.refresh_results();
     }
 
+    pub(super) fn set_window_blur_sigma(&mut self, sigma: f32, tx: &mut Tx) {
+        self.core.settings.window_blur_sigma = if sigma.is_finite() {
+            sigma.clamp(0.0, 64.0)
+        } else {
+            0.0
+        };
+        self.core.save();
+        self.apply_appearance(tx);
+    }
+
+    pub(super) fn set_window_opacity(&mut self, opacity: f32, tx: &mut Tx) {
+        self.core.settings.window_opacity = if opacity.is_finite() {
+            opacity.clamp(0.3, 1.0)
+        } else {
+            1.0
+        };
+        self.core.save();
+        self.apply_appearance(tx);
+    }
+
     pub(super) fn set_window_width(&mut self, width: f32, tx: &mut Tx) {
         self.core.settings.window_width = width.clamp(480.0, 1600.0);
         self.core.save();
@@ -117,11 +137,21 @@ impl PaletteView {
         } else {
             self.core.settings.window_height
         });
+        let backdrop = window_backdrop_for_settings(&self.core.settings);
+        let window_opacity = self.core.settings.window_opacity;
         let current_is_settings = tx.window_key() == Some("settings");
+        tx.set_window_backdrop(backdrop);
+        if !cfg!(target_os = "macos") {
+            tx.set_window_opacity(window_opacity);
+        }
         if current_is_settings {
             if let Some(palette) = self.palette_window.clone() {
                 if !palette.is_closed() {
                     self.app_handle.update_window(&palette, move |_s, tx| {
+                        tx.set_window_backdrop(backdrop);
+                        if !cfg!(target_os = "macos") {
+                            tx.set_window_opacity(window_opacity);
+                        }
                         tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
                         tx.resize_window_instant((palette_width, palette_height));
                     });
@@ -130,6 +160,16 @@ impl PaletteView {
         } else {
             tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
             tx.resize_window_instant((palette_width, palette_height));
+            if let Some(settings) = self.settings_window.clone() {
+                if !settings.is_closed() {
+                    self.app_handle.update_window(&settings, move |_s, tx| {
+                        tx.set_window_backdrop(backdrop);
+                        if !cfg!(target_os = "macos") {
+                            tx.set_window_opacity(window_opacity);
+                        }
+                    });
+                }
+            }
         }
     }
 
@@ -180,6 +220,8 @@ impl PaletteView {
             }
             self.settings_window = None;
         }
+        let backdrop = window_backdrop_for_settings(&self.core.settings);
+        let window_opacity = self.core.settings.window_opacity;
         let spec = SharedWindowSpec::new(
             "settings",
             "Mestlauch Settings",
@@ -193,12 +235,16 @@ impl PaletteView {
                 .transparent(true)
                 .min_size((ui::sp(720.0), ui::sp(520.0))),
         )
-        .window_backdrop(rune::WindowBackdrop::None)
+        .window_backdrop(backdrop)
         .color_scheme(rune::ColorScheme::Dark)
         .on_key_capture(PaletteView::on_settings_key_capture)
         .on_close(PaletteView::on_settings_closed)
         .poll(PaletteView::poll);
         let handle = tx.open_shared_window(spec);
+        handle.set_window_backdrop(backdrop);
+        if !cfg!(target_os = "macos") {
+            handle.set_opacity(window_opacity, None);
+        }
         self.settings_window = Some(handle);
     }
 

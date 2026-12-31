@@ -9,6 +9,8 @@ pub enum SelectKind {
     FontWeight,
     WindowWidth,
     WindowHeight,
+    WindowBlurSigma,
+    WindowOpacity,
     DecimalSeparator,
     ClipboardRetention,
     ClipboardMaxItems,
@@ -101,6 +103,35 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
                 .collect();
             let current = settings.window_height;
             finish(choices, current.to_string(), || format_pixels(current))
+        }
+        SelectKind::WindowBlurSigma => {
+            let choices = [0.0f32, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0]
+                .into_iter()
+                .map(|sigma| {
+                    let label = if sigma <= 0.0 {
+                        "Off".to_string()
+                    } else {
+                        format_pixels(sigma)
+                    };
+                    (label, sigma.to_string())
+                })
+                .collect();
+            let current = settings.window_blur_sigma;
+            finish(choices, current.to_string(), || {
+                if current <= 0.0 {
+                    "Off".to_string()
+                } else {
+                    format_pixels(current)
+                }
+            })
+        }
+        SelectKind::WindowOpacity => {
+            let choices = [0.4f32, 0.55, 0.7, 0.85, 1.0]
+                .into_iter()
+                .map(|opacity| (format_percent(opacity), opacity.to_string()))
+                .collect();
+            let current = settings.window_opacity;
+            finish(choices, current.to_string(), || format_percent(current))
         }
         SelectKind::DecimalSeparator => {
             let choices = DecimalSeparator::ALL

@@ -49,6 +49,8 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     cx.keyboard_focus_only();
     let k = &s.kit;
     let compact = s.compact_empty_state();
+    let blur_sigma = s.core.settings.window_blur_sigma;
+    let surface_opacity = s.surface_opacity();
     let mut layer = Vec::new();
     let header = render_header(s, &mut layer);
     let body = if compact {
@@ -67,7 +69,8 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         .key("palette-root")
         .w_full()
         .h_full()
-        .fill(k.c.page)
+        .backdrop_blur(blur_sigma)
+        .fill(k.c.page.alpha(surface_opacity))
         .border(ui::sp(BORDER_WIDTH), k.c.border_base)
         .radius(ui::sp(WINDOW_RADIUS))
         .clip_rounded(ui::sp(WINDOW_RADIUS))
@@ -227,7 +230,7 @@ fn render_footer(s: &PaletteView) -> El {
         .justify_between()
         .px(ui::sp(16.0))
         .pb(ui::sp(12.0))
-        .fill(k.c.page)
+        .fill(k.c.page.alpha(s.surface_opacity()))
         .transition(
             Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
         )
