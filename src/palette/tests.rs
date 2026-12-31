@@ -1,12 +1,19 @@
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
+use crate::app::{Effect, now_secs};
 use crate::core::clipboard::ClipboardPayload;
 use crate::core::hotkey::Hotkey;
-use crate::core::{ActionCommand, SettingsTab};
+use crate::core::settings::Settings;
+use crate::core::{ActionCommand, CommandView, SettingsTab};
+use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord};
+use crate::features::files::recent::RecentFiles;
 use crate::palette::SelectKind;
 
+use super::files::FilesEmptyState;
 use super::{palette_view, PaletteView};
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -577,4 +584,366 @@ fn window_opacity_accepts_typed_percentages() {
     settings.window_opacity = 1.5;
     settings.clamp_appearance();
     assert_eq!(settings.window_opacity, 1.0);
+}
+
+fn files_fixture_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "mestlauch-files-view-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create files view fixture dir");
+    dir
+}
+
+fn files_test_cache_path() -> PathBuf {
+    crate::runtime::data_dir()
+        .expect("test profile data dir")
+        .join("files-index-test.json")
+}
+
+fn files_test_recent_path() -> PathBuf {
+    crate::runtime::data_dir()
+        .expect("test profile data dir")
+        .join("files-recent-test.json")
+}
+
+fn test_file_record(path: PathBuf, is_dir: bool) -> FileRecord {
+    let meta = crate::platform::FileMeta {
+        is_dir,
+        size_bytes: (!is_dir).then_some(12),
+        created: Some(1_700_000_000),
+        modified: Some(1_700_000_000),
+    };
+    FileRecord::from_path(path, meta, false)
+}
+
+fn seed_files_snapshot(
+    rt: &mut Runtime<PaletteView>,
+    scope: &Path,
+    records: Vec<FileRecord>,
+    recent: Vec<PathBuf>,
+) {
+    let settings = Settings {
+        files_scopes: vec![scope.to_path_buf()],
+        ..Settings::default()
+    };
+    let cache = FileIndex {
+        version: CACHE_VERSION,
+        records,
+        scopes: settings.files_scopes.clone(),
+        offline_scopes: Vec::new(),
+        scanned_at: Some(now_secs() as u64),
+        include_hidden: settings.files_include_hidden,
+        ignore_patterns: settings.files_ignore_patterns.clone(),
+    };
+    let recent = RecentFiles {
+        version: RecentFiles::VERSION,
+        paths: recent,
+    };
+    let cache_path = files_test_cache_path();
+    let recent_path = files_test_recent_path();
+    crate::storage::write_json_atomic_at(&cache_path, &cache).expect("write test cache");
+    crate::storage::write_json_atomic_at(&recent_path, &recent).expect("write test recent");
+    rt.update(|s, _| {
+        s.core.settings = settings.clone();
+        let index = s.core.files_index().expect("file index service");
+        index.sync_config(&settings);
+        assert!(index.load_cache_from(&cache_path));
+        index.load_recent_from(&recent_path);
+        s.refresh_files_rows();
+    });
+}
+
+fn refresh_files_cache(rt: &mut Runtime<PaletteView>, scope: &Path, records: Vec<FileRecord>) {
+    let settings = Settings {
+        files_scopes: vec![scope.to_path_buf()],
+        ..Settings::default()
+    };
+    let cache = FileIndex {
+        version: CACHE_VERSION,
+        records,
+        scopes: settings.files_scopes.clone(),
+        offline_scopes: Vec::new(),
+        scanned_at: Some(now_secs() as u64),
+        include_hidden: settings.files_include_hidden,
+        ignore_patterns: settings.files_ignore_patterns.clone(),
+    };
+    let cache_path = files_test_cache_path();
+    crate::storage::write_json_atomic_at(&cache_path, &cache).expect("write test cache");
+    rt.update(|s, tx| {
+        let index = s.core.files_index().expect("file index service");
+        assert!(index.load_cache_from(&cache_path));
+        s.apply_effects(vec![Effect::RefreshEntries], tx);
+    });
+}
+
+fn open_files_via_command(rt: &mut Runtime<PaletteView>) {
+    rt.update(|s, tx| {
+        let effects = s
+            .core
+            .execute(&ActionCommand::RunCommand("files".into()), "", now_secs());
+        s.apply_effects(effects, tx);
+    });
+    rt.frame(1.0 / 30.0);
+}
+
+#[test]
+fn files_view_opens_from_search_files_command_and_closes_back_to_root() {
+    let (_guard, mut rt) = test_runtime();
+    assert_eq!(
+        rt.state.core.command_by_id("files").map(|command| command.title),
+        Some("Search Files…".to_string())
+    );
+    assert_eq!(
+        rt.state.core.command_by_id("files").and_then(|command| command.view),
+        Some(CommandView::Files)
+    );
+    open_files_via_command(&mut rt);
+    assert!(rt.state.files_open);
+    assert!(rt.state.query.is_empty());
+    assert!(
+        !rt.state
+            .core
+            .files_index()
+            .expect("file index service")
+            .started(),
+        "headless view tests must not scan the real $HOME"
+    );
+    assert!(rt.find("files-header").is_some());
+    assert!(rt.find("search-input").is_some());
+    assert!(rt.find("files-list").is_some());
+    assert!(rt.find("files-detail").is_some());
+    assert!(rt.find("files-footer-back").is_some());
+    assert_eq!(
+        rt.state.files_empty_state(),
+        Some(FilesEmptyState::NoResults)
+    );
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.files_open);
+    assert!(rt.find("palette-header").is_some());
+    assert!(rt.find("files-header").is_none());
+}
+
+#[test]
+fn files_view_esc_clears_query_first_then_returns_to_root_search() {
+    let (_guard, mut rt) = test_runtime();
+    open_files_via_command(&mut rt);
+    rt.key(key(Key::Text("abc".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.query, "abc");
+    assert!(rt.state.files_open);
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.files_open);
+    assert!(rt.state.query.is_empty());
+    assert_eq!(rt.state.search_input.text, "");
+    assert!(rt.find("files-header").is_some());
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.files_open);
+    assert!(rt.find("palette-header").is_some());
+}
+
+#[test]
+fn files_view_shows_recent_files_first_and_enter_opens_file_or_folder() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent");
+    let file = scope.join("notes.txt");
+    let folder = scope.join("Reports");
+    let records = vec![
+        test_file_record(file.clone(), false),
+        test_file_record(folder.clone(), true),
+    ];
+    seed_files_snapshot(&mut rt, &scope, records, vec![file.clone(), folder.clone()]);
+    open_files_via_command(&mut rt);
+
+    assert_eq!(rt.state.files_rows.len(), 2);
+    assert_eq!(rt.state.files_rows[0].path, file);
+    assert_eq!(rt.state.files_rows[1].path, folder);
+    assert!(rt.find("files-row-0").is_some());
+    assert!(rt.find("files-row-1").is_some());
+    let detail = rt.state.files_detail.as_ref().expect("file detail");
+    assert_eq!(detail.name, "notes.txt");
+    assert_eq!(detail.kind, "TXT File");
+    assert_eq!(detail.size, Some(12));
+
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state
+            .core
+            .files_index()
+            .unwrap()
+            .recent()
+            .first()
+            .cloned(),
+        Some(file.clone())
+    );
+
+    rt.update(|s, tx| s.open_files_view(tx));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.files_open);
+    rt.key(key(Key::Down, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_selected, 1);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first().cloned(),
+        Some(folder)
+    );
+}
+
+#[test]
+fn files_view_selection_preserves_path_and_falls_to_neighbor_on_refresh() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("selection");
+    let a = scope.join("a.txt");
+    let b = scope.join("b.txt");
+    let c = scope.join("c.txt");
+    let prefix = scope.join("t0.txt");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(a.clone(), false),
+            test_file_record(b.clone(), false),
+            test_file_record(c.clone(), false),
+        ],
+        Vec::new(),
+    );
+    open_files_via_command(&mut rt);
+    rt.key(key(Key::Text("t".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_rows.len(), 3);
+    rt.key(key(Key::Down, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_selected, 1);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().name, "b.txt");
+
+    // A new higher-ranked row pushes b.txt down; selection stays on its path.
+    refresh_files_cache(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(prefix.clone(), false),
+            test_file_record(a.clone(), false),
+            test_file_record(b.clone(), false),
+            test_file_record(c.clone(), false),
+        ],
+    );
+    let moved_index = rt
+        .state
+        .files_rows
+        .iter()
+        .position(|row| row.path == b)
+        .expect("b.txt remains in results");
+    assert!(moved_index > 1);
+    assert_eq!(rt.state.files_selected, moved_index);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().name, "b.txt");
+
+    // When b.txt disappears, selection falls to the neighboring row.
+    refresh_files_cache(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(prefix, false),
+            test_file_record(a, false),
+            test_file_record(c.clone(), false),
+        ],
+    );
+    assert_eq!(rt.state.files_rows.get(rt.state.files_selected).map(|row| row.path.clone()), Some(c));
+}
+
+#[test]
+fn files_view_empty_states_and_lazy_index_start_with_temp_scope() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("lazy");
+    std::fs::write(scope.join("alpha.txt"), "hello").expect("write fixture file");
+
+    // No scopes configured -> prompting empty state.
+    rt.update(|s, _| s.core.settings.files_scopes.clear());
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_empty_state(), Some(FilesEmptyState::NoScopes));
+    assert!(rt.find("files-list").is_some());
+    assert!(rt.find("files-row-0").is_none());
+
+    // Cold scan in progress -> loading/indexing state.
+    rt.update(|s, _| {
+        s.core.settings.files_scopes = vec![scope.clone()];
+        s.files_indexing = true;
+        s.files_rows.clear();
+        assert_eq!(s.files_empty_state(), Some(FilesEmptyState::Indexing));
+    });
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.files_open);
+
+    // Lazy start scans only the isolated temp scope, never the real $HOME.
+    let settings = Settings {
+        files_scopes: vec![scope.clone()],
+        ..Settings::default()
+    };
+    rt.update(|s, _| {
+        s.core.settings = settings.clone();
+        s.ensure_files_index_started_with(&settings);
+    });
+    let index = rt.state.core.files_index().expect("file index service");
+    assert!(index.started());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while index.is_indexing() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!index.is_indexing());
+    assert!(index.snapshot().records.iter().any(|record| {
+        record.path == scope.join("alpha.txt")
+    }));
+    assert!(crate::storage::files_index_path().exists());
+
+    open_files_via_command(&mut rt);
+    rt.key(key(Key::Text("alpha".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_rows.len(), 1);
+    assert!(rt.find("files-row-0").is_some());
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().name, "alpha.txt");
+}
+
+#[test]
+fn files_view_ctrl_k_opens_file_actions() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("actions");
+    let file = scope.join("report.txt");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![test_file_record(file.clone(), false)],
+        vec![file],
+    );
+    open_files_via_command(&mut rt);
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.action_panel.is_some());
+    assert!(rt.find("action-row-0").is_some());
+    assert_eq!(
+        rt.state
+            .action_panel
+            .as_ref()
+            .unwrap()
+            .current_level()
+            .actions[0]
+            .title,
+        "Open File"
+    );
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
 }

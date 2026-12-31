@@ -5,6 +5,7 @@ use crate::core::Icon as CoreIcon;
 use crate::platform;
 use crate::ui::{self, RADIUS_SM, ColorIcon, HEADER_HEIGHT};
 
+use super::super::files::FilesEmptyState;
 use super::super::{FileRow, PaletteView, decode_png_to_pixels};
 use super::widgets::{color_icon, kbd_symbol_chip, panel_icon, shortcut_symbol};
 
@@ -68,8 +69,8 @@ fn render_files_list(s: &PaletteView) -> El {
         .gap(ui::sp(2.0))
         .scroll(ScrollSpec::default())
         .border_sides([0.0, ui::sp(1.0), 0.0, 0.0], k.c.border_base);
-    if s.files_rows.is_empty() {
-        return list.child(render_files_empty_state(s, k));
+    if let Some(empty_state) = s.files_empty_state() {
+        return list.child(render_files_empty_state(empty_state, s.query.trim().is_empty(), k));
     }
     for (index, file) in s.files_rows.iter().enumerate() {
         let key = format!("files-row-{index}");
@@ -95,31 +96,27 @@ fn render_files_list(s: &PaletteView) -> El {
     list
 }
 
-fn render_files_empty_state(s: &PaletteView, k: &Kit) -> El {
-    let (icon, title, subtitle) = if s.core.settings.files_scopes.is_empty() {
-        (
+fn render_files_empty_state(state: FilesEmptyState, empty_query: bool, k: &Kit) -> El {
+    let (icon, title, subtitle) = match state {
+        FilesEmptyState::NoScopes => (
             CoreIcon::FolderOpen,
             "Add folders to search",
             "Add search scopes in Settings → Files to start indexing.",
-        )
-    } else if s.files_indexing {
-        (
+        ),
+        FilesEmptyState::Indexing => (
             CoreIcon::RefreshCw,
             "Indexing files…",
             "Scanning your folders in the background.",
-        )
-    } else if s.query.trim().is_empty() {
-        (
+        ),
+        FilesEmptyState::NoResults => (
             CoreIcon::Search,
             "No results",
-            "No recently opened files yet.",
-        )
-    } else {
-        (
-            CoreIcon::Search,
-            "No results",
-            "No files match your search.",
-        )
+            if empty_query {
+                "No recently opened files yet."
+            } else {
+                "No files match your search."
+            },
+        ),
     };
     col()
         .grow(1.0)

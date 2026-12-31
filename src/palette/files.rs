@@ -13,6 +13,13 @@ use crate::features::files::search;
 
 use super::{ActionLevel, ActionPanelState, FileDetail, FileRow, PaletteView};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FilesEmptyState {
+    NoScopes,
+    Indexing,
+    NoResults,
+}
+
 impl PaletteView {
     pub(super) fn open_files_view(&mut self, tx: &mut Tx) {
         if !self.visible {
@@ -59,6 +66,19 @@ impl PaletteView {
         } else {
             self.close_files_view(tx);
         }
+    }
+
+    pub(super) fn files_empty_state(&self) -> Option<FilesEmptyState> {
+        if !self.files_rows.is_empty() {
+            return None;
+        }
+        Some(if self.core.settings.files_scopes.is_empty() {
+            FilesEmptyState::NoScopes
+        } else if self.files_indexing {
+            FilesEmptyState::Indexing
+        } else {
+            FilesEmptyState::NoResults
+        })
     }
 
     pub(super) fn set_files_query(&mut self, value: String) {
