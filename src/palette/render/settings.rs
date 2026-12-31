@@ -61,7 +61,10 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     if let Some((message, _)) = s.toast.clone() {
         super::push_toast(&mut layer, message, k);
     }
-    rune_kit::root(root, layer)
+    rune_kit::root(
+        super::with_backdrop_material(root, s.core.settings.window_blur_sigma),
+        layer,
+    )
 }
 
 fn render_settings_sidebar(s: &PaletteView) -> El {

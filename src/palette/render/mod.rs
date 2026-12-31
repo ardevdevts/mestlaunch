@@ -22,6 +22,17 @@ pub use settings::settings_view;
 
 use widgets::{keybind, shortcut_symbol};
 
+pub(super) fn with_backdrop_material(el: El, sigma: f32) -> El {
+    if sigma > 0.0 && !cfg!(windows) {
+        el.system_material_with(
+            rune::SystemMaterial::Backdrop,
+            rune::MaterialParams::new().blur(sigma),
+        )
+    } else {
+        el
+    }
+}
+
 fn on_search_change(s: &mut PaletteView, tx: &mut Tx) {
     s.query = s.search_input.text.clone();
     if s.clipboard_open {
@@ -90,7 +101,7 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     if let Some((message, _)) = toast {
         push_toast(&mut layer, message, k);
     }
-    rune_kit::root(root, layer)
+    rune_kit::root(with_backdrop_material(root, blur_sigma), layer)
 }
 
 fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {

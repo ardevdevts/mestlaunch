@@ -551,9 +551,10 @@ pub(super) fn window_backdrop_for_settings(
     }
     if cfg!(windows) {
         rune::WindowBackdrop::Acrylic
-    } else if cfg!(target_os = "linux") {
-        rune::WindowBackdrop::Blur
     } else {
+        // Linux uses per-element `El::system_material` so the Wayland blur
+        // region follows the root's rounded corners instead of the full
+        // square window surface.
         rune::WindowBackdrop::None
     }
 }
