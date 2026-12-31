@@ -126,9 +126,11 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
             })
         }
         SelectKind::WindowOpacity => {
-            let choices = [0.4f32, 0.55, 0.7, 0.85, 1.0]
-                .into_iter()
-                .map(|opacity| (format_percent(opacity), opacity.to_string()))
+            let choices = (0..=100u32)
+                .map(|percent| {
+                    let opacity = percent as f32 / 100.0;
+                    (format!("{percent}%"), opacity.to_string())
+                })
                 .collect();
             let current = settings.window_opacity;
             finish(choices, current.to_string(), || format_percent(current))

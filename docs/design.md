@@ -92,7 +92,7 @@ The settings window is a Windows 11-style settings surface, not a launcher panel
 
 ### Controls
 
-- **Enumerated settings use Rune Kit `Select`** in `Field` appearance. `src/palette/settings_controls.rs` defines `SelectKind`, `SelectOptions`, and `options_for(settings)`. `PaletteView::open_select` holds the manually controlled open state; chosen values apply through the matching `PaletteView` setter in `settings_select_button`. Appearance includes `Blur backdrop` (`window_blur_sigma`, `Off` or a sigma in pixels) and `Window opacity` (background opacity: `40%`, `55%`, `70%`, `85%`, or `100%`).
+- **Enumerated settings use Rune Kit `Select`** in `Field` appearance. `src/palette/settings_controls.rs` defines `SelectKind`, `SelectOptions`, and `options_for(settings)`. `PaletteView::open_select` holds the manually controlled open state; chosen values apply through the matching `PaletteView` setter in `settings_select_button`. Appearance includes `Blur backdrop` (`window_blur_sigma`, `Off` or a sigma in pixels) and `Window opacity` (background opacity selectable from `0%` through `100%` in 1% steps).
 - Select triggers are about `180` logical pixels wide (`200` for clipboard primary action), expose an accessibility label, and use keys of the form `settings-select-<slug>-trigger`; option rows are `settings-select-<slug>-option-<value>` and the popup is `settings-select-<slug>-content`.
 - Preserve non-preset values: when the current setting is not in the preset list, append it as an option with a formatted label so the trigger never shows a blank selection.
 - **Booleans use Rune Kit `Switch`** in a standard settings row, with the label/description on the left and the switch on the right.

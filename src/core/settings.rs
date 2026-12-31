@@ -209,7 +209,7 @@ impl Settings {
             default_window_blur_sigma()
         };
         self.window_opacity = if self.window_opacity.is_finite() {
-            self.window_opacity.clamp(0.3, 1.0)
+            self.window_opacity.clamp(0.0, 1.0)
         } else {
             default_window_opacity()
         };

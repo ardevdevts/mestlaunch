@@ -102,7 +102,7 @@ impl PaletteView {
 
     pub(super) fn set_window_opacity(&mut self, opacity: f32, tx: &mut Tx) {
         self.core.settings.window_opacity = if opacity.is_finite() {
-            opacity.clamp(0.3, 1.0)
+            opacity.clamp(0.0, 1.0)
         } else {
             1.0
         };

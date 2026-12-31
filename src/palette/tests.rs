@@ -483,3 +483,22 @@ fn window_shadow_gutter_insets_the_palette_panel() {
     })
     .unwrap();
 }
+
+#[test]
+fn window_opacity_offers_every_integer_percentage() {
+    let settings = crate::core::settings::Settings::default();
+    let options = super::settings_controls::options_for(SelectKind::WindowOpacity, &settings);
+    assert_eq!(options.choices.len(), 101);
+    assert_eq!(options.choices[0].0, "0%");
+    assert_eq!(options.choices[13].0, "13%");
+    assert_eq!(options.choices[100].0, "100%");
+    assert_eq!(options.current_label, "85%");
+
+    let mut settings = settings;
+    settings.window_opacity = -0.5;
+    settings.clamp_appearance();
+    assert_eq!(settings.window_opacity, 0.0);
+    settings.window_opacity = 1.5;
+    settings.clamp_appearance();
+    assert_eq!(settings.window_opacity, 1.0);
+}
