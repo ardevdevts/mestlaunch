@@ -197,6 +197,7 @@ pub(super) fn render_settings_shortcuts(s: &PaletteView) -> El {
     }
 
     col()
+        .key("settings-shortcuts")
         .grow(1.0)
         .min_h(0.0)
         .gap(ui::sp(12.0))
@@ -334,6 +335,7 @@ pub(super) fn render_settings_applications(s: &PaletteView) -> El {
     }
 
     col()
+        .key("settings-applications")
         .grow(1.0)
         .min_h(0.0)
         .gap(ui::sp(12.0))

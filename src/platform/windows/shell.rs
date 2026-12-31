@@ -9,7 +9,7 @@ use crate::core::SystemActionKind;
 
 use super::{target_lossy, wide};
 
-pub(super) fn shell_execute(operation: &str, target: &OsStr, parameters: Option<&OsStr>) -> Result<(), String> {
+pub(crate) fn shell_execute(operation: &str, target: &OsStr, parameters: Option<&OsStr>) -> Result<(), String> {
     let operation = wide(OsStr::new(operation));
     let target = wide(target);
     let parameters = parameters.map(wide);

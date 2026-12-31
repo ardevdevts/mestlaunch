@@ -4,12 +4,41 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 use windows_sys::Win32::UI::Shell::{
-    SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+    SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
 use super::wide;
+
+/// Shell file/folder icon (PER-88). For a folder whose path no longer exists,
+/// use the directory file attribute so `SHGetFileInfoW` still resolves the
+/// folder icon instead of a generic file icon.
+pub fn extract_file_icon_png(path: &Path, is_dir: bool) -> Option<Vec<u8>> {
+    if is_dir && !path.exists() {
+        let wide_path = wide(path.as_os_str());
+        let mut info: SHFILEINFOW = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            SHGetFileInfoW(
+                wide_path.as_ptr(),
+                FILE_ATTRIBUTE_DIRECTORY,
+                &mut info,
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES,
+            )
+        };
+        if result == 0 || info.hIcon.is_null() {
+            return None;
+        }
+        let png = unsafe { hicon_to_png(info.hIcon) };
+        unsafe {
+            DestroyIcon(info.hIcon);
+        }
+        return png;
+    }
+    extract_icon_from_file(path)
+}
 
 pub fn extract_icon_png(path: &Path) -> Option<Vec<u8>> {
     let is_lnk = path

@@ -4,10 +4,12 @@ pub mod command;
 pub mod currency;
 pub mod entry;
 pub mod feature;
+pub mod file_actions;
 pub mod frecency;
 pub mod fuzzy;
 pub mod hotkey;
 pub mod icon;
+pub mod path;
 pub mod ranking;
 pub mod settings;
 

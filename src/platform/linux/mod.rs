@@ -1,12 +1,16 @@
 mod clipboard;
 mod datetime;
 mod desktop;
+mod desktop_entry;
+mod fs;
 mod http;
 mod icon;
+mod kde;
 mod locale;
-mod shell;
-mod uri;
+pub(crate) mod shell;
+pub(crate) mod uri;
 mod window;
+mod window_gravity;
 
 mod x11;
 
@@ -15,11 +19,23 @@ pub use datetime::format_local_datetime;
 #[allow(unused_imports)]
 pub use desktop::DesktopApp;
 pub use desktop::scan_desktop_apps;
+pub use desktop_entry::ensure_desktop_entry;
+pub use fs::{
+    classify_mount, file_metadata, is_cloud_placeholder, is_hidden_or_system, is_symlink,
+};
 pub use http::http_get;
 pub use icon::extract_icon_png;
+#[cfg(not(test))]
+pub use icon::extract_file_icon_png as extract_file_icon_png_platform;
+pub use kde::cleanup_legacy_shortcuts;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use window::{foreground_app_name, foreground_window, paste_to_window};
+pub use window_gravity::{
+    active_window_position, finish_launcher_window, move_launcher_to_current_desktop,
+    move_launcher_to_current_desktop_on_ready, prepare_launcher_window,
+    prepare_launcher_window_hide,
+};
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};

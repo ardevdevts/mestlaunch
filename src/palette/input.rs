@@ -108,6 +108,33 @@ pub(super) fn palette_key_capture(s: &mut PaletteView, event: &KeyEvent, tx: &mu
         }
     }
 
+    if s.files_open {
+        match &event.key {
+            Key::Escape => {
+                s.files_escape(tx);
+                return true;
+            }
+            Key::Up => {
+                s.move_files_selection(-1, tx);
+                return true;
+            }
+            Key::Down => {
+                s.move_files_selection(1, tx);
+                return true;
+            }
+            Key::Enter if is_unmodified(mods) => {
+                s.confirm_files_selection(tx);
+                return true;
+            }
+            _ => {}
+        }
+        if ctrl && !shift && ch == Some('k') {
+            s.open_files_action_panel(tx);
+            return true;
+        }
+        return false;
+    }
+
     if s.clipboard_open {
         if s.clipboard_filter_open {
             match &event.key {
@@ -450,6 +477,55 @@ fn handle_modal_key(s: &mut PaletteView, event: &KeyEvent, tx: &mut Tx) -> bool 
                 true
             }
             _ => false,
+        },
+        ModalState::FileRename { path, title, .. } => match &key {
+            Key::Escape => {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                true
+            }
+            Key::Enter if is_unmodified(mods) => {
+                let name = s.file_rename_input.text.clone();
+                if let Err(error) = super::files::validate_rename_input(&path, &name) {
+                    s.modal = Some(ModalState::FileRename {
+                        path,
+                        title,
+                        error: Some(error),
+                    });
+                    return true;
+                }
+                s.modal = None;
+                let now = now_secs();
+                let effects = s.core.execute(
+                    &ActionCommand::RenameFile {
+                        path,
+                        new_name: name,
+                    },
+                    "",
+                    now,
+                );
+                s.apply_effects(effects, tx);
+                s.focus_after_modal(tx);
+                true
+            }
+            _ => false,
+        },
+        ModalState::RecycleConfirm { path, .. } => match &key {
+            Key::Escape => {
+                s.modal = None;
+                s.focus_after_modal(tx);
+                true
+            }
+            Key::Enter if is_unmodified(mods) => {
+                s.modal = None;
+                let now = now_secs();
+                let effects = s.core.execute(&ActionCommand::RecyclePath(path), "", now);
+                s.apply_effects(effects, tx);
+                s.focus_after_modal(tx);
+                true
+            }
+            // Capture all other keys so they cannot affect the list behind the modal.
+            _ => true,
         },
         ModalState::CalculatorHistory { .. } => {
             let ctrl = is_ctrl(mods);

@@ -1,18 +1,28 @@
 mod clipboard;
 mod datetime;
+mod fs;
 mod http;
 mod icon;
 mod locale;
-mod shell;
+pub(crate) mod shell;
 mod window;
 
 pub use clipboard::{consume_self_write, copy_to_clipboard, read_clipboard, write_clipboard};
 pub use datetime::format_local_datetime;
+pub use fs::{
+    classify_mount, file_metadata, is_cloud_placeholder, is_hidden_or_system, is_symlink,
+};
 pub use http::http_get;
 pub use icon::extract_icon_png;
+#[cfg(not(test))]
+pub use icon::extract_file_icon_png as extract_file_icon_png_platform;
 pub use locale::locale_number_format;
 pub use shell::{open_path, open_url, reveal_path, run_system_action};
-pub use window::{foreground_app_name, foreground_window, paste_to_window};
+pub use window::{
+    finish_launcher_window, foreground_app_name, foreground_window,
+    move_launcher_to_current_desktop, paste_to_window, prepare_launcher_window,
+    prepare_launcher_window_hide,
+};
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

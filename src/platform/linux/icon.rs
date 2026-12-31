@@ -18,6 +18,20 @@ pub fn extract_icon_png(path: &Path) -> Option<Vec<u8>> {
     load_icon_file(path)
 }
 
+/// Freedesktop icon for a file or folder, resolved from its MIME type without
+/// ever opening or hydrating the file itself (PER-88).
+#[cfg_attr(test, allow(dead_code))]
+pub fn extract_file_icon_png(path: &Path, is_dir: bool) -> Option<Vec<u8>> {
+    if is_dir || path.is_dir() {
+        return resolve_icon("folder");
+    }
+    let mime = mime_for_path(path)?;
+    let name = file_icon_name(&mime);
+    resolve_icon(&name).or_else(|| resolve_icon(generic_icon_name(&mime)))
+}
+
+const ICON_CONTEXTS: &[&str] = &["apps", "mimetypes", "places"];
+
 fn resolve_icon(spec: &str) -> Option<Vec<u8>> {
     let spec = spec.trim();
     if spec.is_empty() {
@@ -114,16 +128,18 @@ fn resolve_icon_uncached(spec: &str) -> Option<Vec<u8>> {
                 continue;
             }
             for size in sizes {
-                let layouts = [
-                    theme_root.join(size).join("apps"),
-                    theme_root.join("apps").join(size),
-                ];
-                for apps in layouts {
-                    for extension in ["png", "svg"] {
-                        let candidate = apps.join(format!("{icon_name}.{extension}"));
-                        if candidate.is_file() {
-                            if let Some(png) = load_icon_file(&candidate) {
-                                return Some(png);
+                for context in ICON_CONTEXTS {
+                    let layouts = [
+                        theme_root.join(size).join(context),
+                        theme_root.join(context).join(size),
+                    ];
+                    for dir in layouts {
+                        for extension in ["png", "svg"] {
+                            let candidate = dir.join(format!("{icon_name}.{extension}"));
+                            if candidate.is_file() {
+                                if let Some(png) = load_icon_file(&candidate) {
+                                    return Some(png);
+                                }
                             }
                         }
                     }
@@ -313,9 +329,188 @@ fn pixmap_dirs() -> &'static Vec<PathBuf> {
     })
 }
 
+/// Shared MIME-info `globs2` entries: `(weight, glob, mime_type)`.
+#[cfg_attr(test, allow(dead_code))]
+fn mime_globs() -> &'static Vec<(u32, String, String)> {
+    static GLOBS: OnceLock<Vec<(u32, String, String)>> = OnceLock::new();
+    GLOBS.get_or_init(|| {
+        let mut globs = Vec::new();
+        let mut files = Vec::new();
+        files.push(data_home().join("mime").join("globs2"));
+        for dir in data_dirs() {
+            files.push(dir.join("mime").join("globs2"));
+        }
+        for file in files {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            for line in text.lines() {
+                let mut parts = line.splitn(3, ':');
+                let (Some(weight), Some(glob), Some(mime)) =
+                    (parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                if let Ok(weight) = weight.parse::<u32>() {
+                    globs.push((weight, glob.to_ascii_lowercase(), mime.to_string()));
+                }
+            }
+        }
+        // Higher weight first (shared-mime-info convention).
+        globs.sort_by(|a, b| b.0.cmp(&a.0));
+        globs
+    })
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn mime_for_path(path: &Path) -> Option<String> {
+    mime_for_path_with_globs(path, mime_globs())
+}
+
+fn mime_for_path_with_globs(
+    path: &Path,
+    globs: &[(u32, String, String)],
+) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase);
+    for (_, glob, mime) in globs {
+        if glob == &name {
+            return Some(mime.clone());
+        }
+    }
+    if let Some(ext) = &ext {
+        let pattern = format!("*.{ext}");
+        for (_, glob, mime) in globs {
+            if glob == &pattern {
+                return Some(mime.clone());
+            }
+        }
+    }
+    ext.as_deref()
+        .and_then(builtin_mime_for_extension)
+        .map(str::to_string)
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn builtin_mime_for_extension(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "pdf" => "application/pdf",
+        "txt" | "log" | "ini" | "conf" => "text/plain",
+        "md" | "markdown" => "text/markdown",
+        "rs" => "text/x-rust",
+        "py" => "text/x-python",
+        "js" | "mjs" => "text/javascript",
+        "ts" | "tsx" => "text/x-typescript",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "json" => "application/json",
+        "toml" => "application/toml",
+        "yaml" | "yml" => "application/yaml",
+        "xml" => "application/xml",
+        "csv" => "text/csv",
+        "sql" => "application/sql",
+        "sh" => "application/x-shellscript",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "ico" => "image/vnd.microsoft.icon",
+        "zip" => "application/zip",
+        "gz" => "application/gzip",
+        "tar" => "application/x-tar",
+        "7z" => "application/x-7z-compressed",
+        "rar" => "application/vnd.rar",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/x-wav",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "mp4" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "avi" => "video/x-msvideo",
+        "mov" => "video/quicktime",
+        "exe" | "dll" => "application/x-msdownload",
+        "appimage" => "application/vnd.appimage",
+        "deb" => "application/vnd.debian.binary-package",
+        "rpm" => "application/x-rpm",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        "epub" => "application/epub+zip",
+        "iso" => "application/x-iso9660-image",
+        _ => return None,
+    })
+}
+
+/// Freedesktop icon naming convention: `application/pdf` -> `application-pdf`.
+fn file_icon_name(mime: &str) -> String {
+    mime.replace('/', "-")
+}
+
+fn generic_icon_name(mime: &str) -> &'static str {
+    match mime.split('/').next().unwrap_or_default() {
+        "text" | "message" => "text-x-generic",
+        "image" => "image-x-generic",
+        "audio" => "audio-x-generic",
+        "video" => "video-x-generic",
+        _ => "application-x-generic",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mime_lookup_prefers_globs2_then_builtin_extension_map() {
+        let globs = vec![(
+            100,
+            "*.custom".to_string(),
+            "application/x-custom".to_string(),
+        )];
+        assert_eq!(
+            mime_for_path_with_globs(Path::new("/tmp/fixture/report.custom"), &globs).as_deref(),
+            Some("application/x-custom")
+        );
+        assert_eq!(
+            mime_for_path_with_globs(Path::new("/tmp/fixture/report.pdf"), &globs).as_deref(),
+            Some("application/pdf")
+        );
+        assert_eq!(
+            mime_for_path_with_globs(Path::new("/tmp/fixture/no-extension"), &globs),
+            None
+        );
+    }
+
+    #[test]
+    fn freedesktop_icon_names_follow_mime_convention() {
+        assert_eq!(file_icon_name("application/pdf"), "application-pdf");
+        assert_eq!(file_icon_name("image/png"), "image-png");
+        assert_eq!(generic_icon_name("text/plain"), "text-x-generic");
+        assert_eq!(generic_icon_name("image/webp"), "image-x-generic");
+        assert_eq!(generic_icon_name("audio/mpeg"), "audio-x-generic");
+        assert_eq!(generic_icon_name("application/octet-stream"), "application-x-generic");
+    }
+
+    #[test]
+    fn builtin_mime_types_cover_common_file_extensions() {
+        assert_eq!(builtin_mime_for_extension("pdf"), Some("application/pdf"));
+        assert_eq!(builtin_mime_for_extension("TXT"), None);
+        assert_eq!(
+            builtin_mime_for_extension("png"),
+            Some("image/png")
+        );
+        assert_eq!(builtin_mime_for_extension("unknown-ext"), None);
+    }
 
     #[test]
     fn rasterizes_simple_svg() {

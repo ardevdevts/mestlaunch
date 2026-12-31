@@ -9,7 +9,6 @@ mod icons;
 pub use color_icons::ColorIcon;
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
-static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 
 pub const ICON_SIZE: f32 = 24.0;
 pub const ACTION_ICON_SIZE: f32 = 14.0;
@@ -19,11 +18,18 @@ pub const FOOTER_HEIGHT: f32 = 64.0;
 pub const ACTION_PANEL_BOTTOM: f32 = 52.0;
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 8.0;
+/// Palette window width at which the Files view shows its right-hand detail pane.
+pub const FILES_DETAIL_MIN_WIDTH: f32 = 620.0;
+#[cfg(test)]
 pub const RADIUS_LG: f32 = 12.0;
 
 pub const BORDER_WIDTH: f32 = 1.0;
 pub const WINDOW_RADIUS: f32 = 16.0;
+#[cfg(test)]
 pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
+pub const WINDOW_SHADOW_GUTTER: f32 = 40.0;
+pub const WINDOW_SHADOW_Y: f32 = 8.0;
+pub const WINDOW_SHADOW_BLUR: f32 = 28.0;
 
 pub fn set_ui_scale(scale: f32) {
     UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
@@ -37,14 +43,20 @@ pub fn sp(value: f32) -> f32 {
     value * ui_scale()
 }
 
-pub fn set_background_opacity(opacity: f32) {
-    BACKGROUND_OPACITY_BITS.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+/// Transparent margin reserved around the visible window surface for the client-side shadow.
+pub fn window_shadow_gutter() -> f32 {
+    if cfg!(target_os = "linux") {
+        WINDOW_SHADOW_GUTTER
+    } else {
+        0.0
+    }
 }
 
-pub fn background_opacity() -> f32 {
-    f32::from_bits(BACKGROUND_OPACITY_BITS.load(Ordering::Relaxed))
+/// Converts a visible window panel size into the outer window size, including any shadow gutter.
+pub fn window_outer_size(width: f32, height: f32) -> (f32, f32) {
+    let gutter = sp(window_shadow_gutter());
+    (width + gutter * 2.0, height + gutter * 2.0)
 }
-
 
 pub fn mono_icon(icon: Icon) -> &'static RuneIcon {
     icons::icon(icon)
@@ -65,7 +77,6 @@ pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
         Icon::Keyboard => ColorIcon::Keyboard,
         Icon::Info => ColorIcon::Info,
         Icon::Search => ColorIcon::Search,
-        Icon::Sparkles => ColorIcon::Sparkles,
         Icon::Monitor => ColorIcon::Monitor,
         Icon::Clipboard => ColorIcon::Clipboard,
         Icon::Rocket => ColorIcon::Rocket,
@@ -87,23 +98,18 @@ pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
         Icon::FileText => ColorIcon::FileText,
         Icon::Files => ColorIcon::Files,
         Icon::Link => ColorIcon::Link,
-        Icon::Palette => ColorIcon::Palette,
         Icon::Type => ColorIcon::Type,
         Icon::Save => ColorIcon::Save,
         Icon::ClipboardPaste => ColorIcon::ClipboardPaste,
-        Icon::ClipboardCopy => ColorIcon::ClipboardCopy,
         Icon::ClipboardList => ColorIcon::ClipboardList,
         Icon::Eraser => ColorIcon::Eraser,
         Icon::Mail => ColorIcon::Mail,
-        Icon::AlertTriangle
-        | Icon::Check
+        Icon::Check
         | Icon::X
         | Icon::RefreshCw
         | Icon::ArrowLeft
-        | Icon::File
         | Icon::Clock
         | Icon::Hash
-        | Icon::ChevronDown
         | Icon::ChevronLeft
         | Icon::ChevronRight
         | Icon::Menu
@@ -123,11 +129,11 @@ pub fn icon_tint(entry: &Entry) -> Color {
         EntryKind::Application => Color::srgba(0xE6E9F0FF),
         EntryKind::Command => Color::srgba(0xFFB454FF),
         EntryKind::SystemAction => Color::srgba(0x9CA3AFFF),
+        EntryKind::File => Color::srgba(0x9CE6B0FF),
         EntryKind::QueryResult => Color::srgba(0x7FB2FFFF),
         EntryKind::Calculator => Color::srgba(0x8B9CFFFF),
     }
 }
-
 
 #[cfg(test)]
 mod tests {

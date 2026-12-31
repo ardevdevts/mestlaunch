@@ -116,7 +116,10 @@ pub fn file_name(path: &str) -> String {
 }
 
 pub fn single_line_preview(text: &str, max_chars: usize) -> String {
-    let prefix: String = text.chars().take(max_chars.saturating_mul(8).max(256)).collect();
+    let prefix: String = text
+        .chars()
+        .take(max_chars.saturating_mul(8).max(256))
+        .collect();
     let collapsed = prefix.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&collapsed, max_chars)
 }
@@ -131,6 +134,7 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     truncated
 }
 
+#[cfg(test)]
 pub fn format_relative_time(captured_at: f64, now: f64) -> String {
     let diff = (now - captured_at).max(0.0);
     if diff < 60.0 {
@@ -148,6 +152,7 @@ pub fn format_relative_time(captured_at: f64, now: f64) -> String {
     }
 }
 
+#[cfg(test)]
 pub fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;

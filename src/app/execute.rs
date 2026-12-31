@@ -1,9 +1,13 @@
-use crate::core::{ActionCommand, CommandView, Entry, EntryPayload};
+use std::sync::mpsc;
+
+use crate::core::file_actions::validate_file_name;
+use crate::core::{ActionCommand, Entry, EntryPayload};
+use crate::features::files::exclude_pattern_for;
 use crate::features::web_search;
 use crate::platform;
 
 use super::clipboard::cleanup_clipboard_files;
-use super::{AppCore, Effect};
+use super::{AppCore, Effect, FileMutationResult};
 
 impl AppCore {
     pub fn execute(&mut self, action: &ActionCommand, query: &str, now: f64) -> Vec<Effect> {
@@ -14,12 +18,10 @@ impl AppCore {
                 };
                 self.record_open(&entry, query, now);
                 match entry.payload.clone() {
-                    EntryPayload::Application { path } => {
-                        match platform::open_path(&path) {
-                            Ok(()) => vec![Effect::ClosePalette],
-                            Err(error) => vec![Effect::Toast(error)],
-                        }
-                    }
+                    EntryPayload::Application { path } => match platform::open_path(&path) {
+                        Ok(()) => vec![Effect::ClosePalette],
+                        Err(error) => vec![Effect::Toast(error)],
+                    },
                     EntryPayload::Command { command_id } => {
                         self.run_command(&command_id, query, now)
                     }
@@ -28,6 +30,9 @@ impl AppCore {
                             Ok(()) => vec![Effect::ClosePalette],
                             Err(error) => vec![Effect::Toast(error)],
                         }
+                    }
+                    EntryPayload::File { path, .. } => {
+                        self.execute(&ActionCommand::OpenFile(path), query, now)
                     }
                     EntryPayload::QueryResult { action } => self.execute(&action, query, now),
                     EntryPayload::Calculator {
@@ -117,9 +122,6 @@ impl AppCore {
                 self.settings.frecency.reset(preference_key);
                 self.save();
                 vec![Effect::Toast("Ranking reset".to_string())]
-            }
-            ActionCommand::OpenSettings(tab) => {
-                vec![Effect::OpenView(CommandView::Settings(*tab))]
             }
             ActionCommand::RefreshApplications => {
                 for feature in &mut self.features {
@@ -271,9 +273,9 @@ impl AppCore {
             ActionCommand::ClipboardRevealFile(path) => {
                 match platform::reveal_path(std::path::Path::new(path)) {
                     Ok(()) => vec![Effect::Toast(format!(
-                    "Opened in {}",
-                    platform::file_manager_name()
-                ))],
+                        "Opened in {}",
+                        platform::file_manager_name()
+                    ))],
                     Err(error) => vec![Effect::Toast(error)],
                 }
             }
@@ -331,10 +333,146 @@ impl AppCore {
                     vec![Effect::Toast("Refreshing currency rates…".to_string())]
                 }
             }
-            ActionCommand::ClosePalette => vec![Effect::ClosePalette],
+            ActionCommand::OpenFile(path) => match platform::open_path(path) {
+                Ok(()) => {
+                    if let Some(index) = self.files_index() {
+                        index.record_recent_open(path);
+                    }
+                    vec![Effect::ClosePalette]
+                }
+                Err(error) => vec![Effect::Toast(error)],
+            },
+            ActionCommand::ExcludeFromIndex(path) => {
+                let pattern = exclude_pattern_for(path, &self.settings.files_scopes);
+                if !self.settings.files_ignore_patterns.contains(&pattern) {
+                    self.settings.files_ignore_patterns.push(pattern);
+                }
+                self.save();
+                if let Some(index) = self.files_index() {
+                    index.rescan(&self.settings);
+                }
+                vec![
+                    Effect::RefreshEntries,
+                    Effect::Toast("Excluded from index".to_string()),
+                ]
+            }
+            ActionCommand::IndexFiles => {
+                if let Some(index) = self.files_index() {
+                    index.rescan(&self.settings);
+                    vec![
+                        Effect::RefreshEntries,
+                        Effect::Toast("Indexing files…".to_string()),
+                    ]
+                } else {
+                    Vec::new()
+                }
+            }
+            ActionCommand::StopIndexing => {
+                if let Some(index) = self.files_index() {
+                    index.cancel();
+                    vec![Effect::Toast("Indexing stopped".to_string())]
+                } else {
+                    Vec::new()
+                }
+            }
+            ActionCommand::ResetFileSearch => {
+                self.settings.reset_files_settings();
+                self.save();
+                if let Some(index) = self.files_index() {
+                    if index.started() {
+                        index.rescan(&self.settings);
+                    } else {
+                        index.apply_settings(&self.settings);
+                    }
+                }
+                vec![
+                    Effect::RefreshEntries,
+                    Effect::Toast("File search reset to defaults".to_string()),
+                ]
+            }
+            ActionCommand::CopyFile(path) => match platform::copy_file_to_clipboard(path) {
+                Ok(()) => vec![Effect::Toast("Copied file to clipboard".to_string())],
+                Err(error) => vec![Effect::Toast(error)],
+            },
+            ActionCommand::OpenInTerminal(path) => {
+                match platform::open_in_terminal(path) {
+                    Ok(()) => vec![Effect::Toast("Opened in Terminal".to_string())],
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::RunAsAdmin(path) => match platform::run_as_admin(path) {
+                Ok(()) => vec![Effect::Toast("Launched as administrator".to_string())],
+                Err(error) => vec![Effect::Toast(error)],
+            },
+            ActionCommand::RenameFile { path, new_name } => {
+                if let Err(error) = validate_file_name(new_name, cfg!(windows)) {
+                    return vec![Effect::Toast(error)];
+                }
+                if let Some(parent) = path.parent() {
+                    let target = parent.join(new_name);
+                    if &target != path && target.exists() {
+                        return vec![Effect::Toast(format!("'{new_name}' already exists"))];
+                    }
+                }
+                let old = path.clone();
+                let new_name = new_name.to_string();
+                let sender = self.file_action_tx.clone();
+                self.spawn_file_mutation(sender, move || match platform::rename_file(&old, &new_name) {
+                    Ok(target) => FileMutationResult::Renamed { from: old, to: target },
+                    Err(error) => FileMutationResult::Failed(error),
+                })
+            }
+            ActionCommand::RecyclePath(path) => {
+                let target = path.clone();
+                let sender = self.file_action_tx.clone();
+                self.spawn_file_mutation(sender, move || match platform::recycle_path(&target) {
+                    Ok(()) => FileMutationResult::Recycled(target),
+                    Err(error) => FileMutationResult::Failed(error),
+                })
+            }
+            ActionCommand::DuplicateFile(path) => {
+                let source = path.clone();
+                let sender = self.file_action_tx.clone();
+                self.spawn_file_mutation(sender, move || match platform::duplicate_file(&source) {
+                    Ok(target) => FileMutationResult::Duplicated {
+                        source: source.clone(),
+                        target,
+                    },
+                    Err(error) => FileMutationResult::Failed(error),
+                })
+            }
+            ActionCommand::PreviewFile(path) => match platform::preview_file(path) {
+                Ok(()) => vec![Effect::ClosePalette],
+                Err(error) => vec![Effect::Toast(error)],
+            },
             ActionCommand::PopToRoot => Vec::new(),
             ActionCommand::Quit => vec![Effect::Quit],
         }
+    }
+
+    /// Runs a disk mutation off the UI thread and reports the result back
+    /// through the channel drained in `PaletteView::poll`. If no channel or
+    /// worker is available, executes inline so the action is never silently lost.
+    fn spawn_file_mutation(
+        &self,
+        sender: Option<mpsc::Sender<FileMutationResult>>,
+        job: impl FnOnce() -> FileMutationResult + Send + 'static,
+    ) -> Vec<Effect> {
+        let Some(sender) = sender else {
+            eprintln!("mestlauch: file action channel is not connected");
+            return vec![Effect::Toast("Could not run file action".to_string())];
+        };
+        if std::thread::Builder::new()
+            .name("mestlauch-files-action".into())
+            .spawn(move || {
+                let _ = sender.send(job());
+            })
+            .is_err()
+        {
+            eprintln!("mestlauch: could not start file action worker");
+            return vec![Effect::Toast("Could not run file action".to_string())];
+        }
+        Vec::new()
     }
 
     fn run_command(&mut self, command_id: &str, query: &str, now: f64) -> Vec<Effect> {

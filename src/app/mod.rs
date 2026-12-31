@@ -1,4 +1,6 @@
-use std::sync::{Arc, RwLock};
+use std::any::Any;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::clipboard::{ClipboardItem, ClipboardKind, ClipboardStore};
@@ -11,6 +13,8 @@ use crate::core::{
 };
 use crate::features;
 use crate::features::calculator::history::CalculatorHistory;
+use crate::features::files::index::FileIndexService;
+use crate::features::files::FilesFeature;
 use crate::storage;
 
 mod actions;
@@ -27,6 +31,47 @@ pub fn now_secs() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Outcome of a file mutation performed on a worker thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileMutationResult {
+    Renamed { from: PathBuf, to: PathBuf },
+    Recycled(PathBuf),
+    Duplicated { source: PathBuf, target: PathBuf },
+    Failed(String),
+}
+
+/// Translates a completed file mutation into palette effects. Shared by the
+/// worker drain on the UI thread and the inline fallback path.
+pub fn file_mutation_effects(result: FileMutationResult) -> Vec<Effect> {
+    match result {
+        FileMutationResult::Renamed { from, to } => vec![
+            Effect::FileRenamed { from, to },
+            Effect::Toast("Renamed".to_string()),
+        ],
+        FileMutationResult::Recycled(path) => vec![
+            Effect::FileRecycled(path),
+            Effect::Toast(format!(
+                "Moved to {}",
+                crate::core::file_actions::trash_label()
+            )),
+        ],
+        FileMutationResult::Duplicated { source: _, target } => vec![
+            Effect::FileDuplicated(target.clone()),
+            Effect::Toast(format!(
+                "Saved duplicate as {}",
+                target
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| target.display().to_string())
+            )),
+        ],
+        FileMutationResult::Failed(error) => {
+            eprintln!("mestlauch: file action failed: {error}");
+            vec![Effect::Toast(error)]
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     OpenView(CommandView),
@@ -39,6 +84,9 @@ pub enum Effect {
     PasteIntoPrevious,
     SetQuery(String),
     OpenCalculatorHistory,
+    FileRenamed { from: PathBuf, to: PathBuf },
+    FileRecycled(PathBuf),
+    FileDuplicated(PathBuf),
 }
 
 pub struct AppCore {
@@ -47,6 +95,7 @@ pub struct AppCore {
     pub clipboard: ClipboardStore,
     pub currency: Arc<RwLock<CurrencyRates>>,
     pub calculator_history: CalculatorHistory,
+    file_action_tx: Option<mpsc::Sender<FileMutationResult>>,
 }
 
 impl AppCore {
@@ -94,11 +143,17 @@ impl AppCore {
             clipboard,
             currency,
             calculator_history,
+            file_action_tx: None,
         };
         if !removed.is_empty() || !missing.is_empty() {
             core.save_clipboard();
         }
         core
+    }
+
+    /// Connects the UI-thread effect drain used by off-UI-thread file mutations.
+    pub fn set_file_action_sender(&mut self, tx: mpsc::Sender<FileMutationResult>) {
+        self.file_action_tx = Some(tx);
     }
 
     pub fn refresh_currency_rates(&self) {
@@ -168,6 +223,15 @@ impl AppCore {
 
     pub fn command_by_id(&self, id: &str) -> Option<Command> {
         self.all_commands().into_iter().find(|command| command.id == id)
+    }
+
+    pub(super) fn files_index(&self) -> Option<&Arc<FileIndexService>> {
+        self.features
+            .iter()
+            .find_map(|feature| {
+                (feature.as_ref() as &dyn Any).downcast_ref::<FilesFeature>()
+            })
+            .map(FilesFeature::index)
     }
 
     pub fn all_entries(&self, query: &str) -> Vec<Entry> {

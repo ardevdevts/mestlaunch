@@ -6,10 +6,6 @@ use crate::core::{
 pub struct SystemActionsFeature;
 
 impl Feature for SystemActionsFeature {
-    fn id(&self) -> &'static str {
-        "system-actions"
-    }
-
     fn entries(&self, _query: &str, _ctx: &FeatureContext) -> Vec<Entry> {
         SystemActionKind::ALL
             .iter()
@@ -41,9 +37,7 @@ impl Feature for SystemActionsFeature {
         };
         vec![
             ActionSpec::new(
-                "system.run",
                 entry.kind.descriptor().open_verb,
-                "Actions",
                 ActionCommand::SystemAction(action),
             )
             .shortcut("Enter")

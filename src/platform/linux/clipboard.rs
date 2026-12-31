@@ -57,6 +57,7 @@ fn backend() -> Result<Backend, String> {
         .to_string())
 }
 
+#[cfg(test)]
 fn payload_fingerprint(payload: &ClipboardPayload) -> String {
     match payload {
         ClipboardPayload::Text { text, html, rtf } => {

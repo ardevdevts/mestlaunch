@@ -1,11 +1,10 @@
-use rune::{Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, Transition, Tx, col, row, text};
 use rune_kit::{Callout, Kit, Sidebar, SidebarRow, TextInput};
 
-use crate::core::settings::BackgroundMaterial;
 use crate::core::{ActionCommand, EntryKind, Icon as CoreIcon, SettingsTab};
-use crate::ui::{self, color_icon_for, mono_icon, BORDER_WIDTH, WINDOW_RADIUS};
+use crate::ui::{self, color_icon_for, mono_icon};
 
-use super::super::settings_controls::SelectKind;
+use super::super::settings_controls::{parse_opacity_percent, SelectKind};
 use super::super::PaletteView;
 use super::widgets::{
     app_icon, kbd_chip, outline_button, panel_icon, settings_card_rows, settings_row_item,
@@ -23,17 +22,19 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         SettingsTab::Clipboard => super::settings_clipboard::render_settings_clipboard(s, &mut layer),
         SettingsTab::Shortcuts => super::settings_lists::render_settings_shortcuts(s),
         SettingsTab::Applications => super::settings_lists::render_settings_applications(s),
+        SettingsTab::Files => super::settings_files::render_settings_files(s, &mut layer),
         SettingsTab::About => render_settings_about(s),
-    };
+    }
+    .transition(
+        Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
+    )
+    .transition_motion(k.motion.control, k.motion.control);
     let footer = render_settings_footer(s);
     let root = col()
         .key("settings-root")
         .w_full()
         .h_full()
-        .fill(k.c.page.alpha(ui::background_opacity()))
-        .border(ui::sp(BORDER_WIDTH), k.c.border_base)
-        .radius(ui::sp(WINDOW_RADIUS))
-        .clip_rounded(ui::sp(WINDOW_RADIUS))
+        .fill(k.c.page)
         .child(
             row()
                 .grow(1.0)
@@ -188,7 +189,42 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
         k,
     );
 
-    let opacity_disabled = settings.background_material == BackgroundMaterial::None;
+    let opacity_input = TextInput::new(&s.window_opacity_input)
+        .label("Window opacity")
+        .placeholder("0–100")
+        .width(Some(ui::sp(110.0)))
+        .on_edit(|s: &mut PaletteView| &mut s.window_opacity_input)
+        .on_submit(|s: &mut PaletteView, tx: &mut Tx| {
+            if let Some(opacity) = parse_opacity_percent(&s.window_opacity_input.text) {
+                s.set_window_opacity(opacity, tx);
+            }
+        })
+        .build(k)
+        .key("window-opacity-input");
+    let opacity_dirty = parse_opacity_percent(&s.window_opacity_input.text)
+        .is_some_and(|opacity| (opacity - settings.window_opacity).abs() > 0.0005);
+    let window_opacity_row = settings_row_with_leading(
+        "Window opacity",
+        "Type a percentage from 0 to 100 and press Enter or Apply",
+        vec![],
+        vec![
+            opacity_input,
+            outline_button(
+                "apply-window-opacity",
+                "Apply",
+                None,
+                !opacity_dirty,
+                k,
+                |s, tx| {
+                    if let Some(opacity) = parse_opacity_percent(&s.window_opacity_input.text) {
+                        s.set_window_opacity(opacity, tx);
+                    }
+                },
+            ),
+        ],
+        k,
+    );
+
     let appearance_rows = vec![
         settings_row_item(
             "Interface scale",
@@ -210,33 +246,20 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
         ),
         font_family_row,
         settings_row_item(
-            "Background material",
-            "Window backdrop material",
+            "Blur backdrop",
+            "Gaussian blur sigma of the translucent window backdrop",
             settings_select_button(
                 s,
-                SelectKind::BackgroundMaterial,
+                SelectKind::WindowBlurSigma,
                 180.0,
-                "Background material",
+                "Blur backdrop",
                 false,
                 k,
                 layer,
             ),
             k,
         ),
-        settings_row_item(
-            "Background opacity",
-            "Transparency for Mica and Acrylic materials",
-            settings_select_button(
-                s,
-                SelectKind::BackgroundOpacity,
-                180.0,
-                "Background opacity",
-                opacity_disabled,
-                k,
-                layer,
-            ),
-            k,
-        ),
+        window_opacity_row,
         settings_row_item(
             "Window width",
             "Width of the launcher window",
@@ -415,6 +438,7 @@ fn render_kind_switch(
         EntryKind::Application => "application",
         EntryKind::Command => "command",
         EntryKind::SystemAction => "system-action",
+        EntryKind::File => "file",
         EntryKind::QueryResult => "query-result",
         EntryKind::Calculator => "calculator",
     };
@@ -422,6 +446,7 @@ fn render_kind_switch(
         EntryKind::Application => CoreIcon::App,
         EntryKind::Command => CoreIcon::Command,
         EntryKind::SystemAction => CoreIcon::Monitor,
+        EntryKind::File => CoreIcon::Files,
         EntryKind::QueryResult => CoreIcon::Search,
         EntryKind::Calculator => CoreIcon::Calculator,
     };

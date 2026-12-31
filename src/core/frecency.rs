@@ -88,10 +88,6 @@ impl FrecencyStore {
         self.visits.remove(key);
     }
 
-    pub fn prune(&mut self, now: f64) {
-        self.visits.retain(|_, visit| visit.anchor > now);
-    }
-
     fn frecency_at(anchor: f64, now: f64) -> f64 {
         if anchor > now {
             ((anchor - now) * Self::decay()).exp()

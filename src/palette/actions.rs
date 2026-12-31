@@ -347,7 +347,7 @@ impl PaletteView {
             action
         };
         self.execute_action(action.command, tx);
-        if self.clipboard_open && self.modal.is_none() {
+        if (self.clipboard_open || self.files_open) && self.modal.is_none() {
             self.action_panel = None;
             tx.focus("search-input", false);
         }
@@ -405,6 +405,29 @@ impl PaletteView {
                 self.clipboard_rename_input.replace_text(existing);
                 self.modal = Some(ModalState::ClipboardRename { id, title });
                 tx.focus_when_shown("clipboard-rename-input", false);
+            }
+            ActionCommand::RenameFile { path, new_name } if new_name.is_empty() => {
+                let title = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                self.action_panel = None;
+                self.file_rename_input.replace_text(title.clone());
+                self.modal = Some(ModalState::FileRename {
+                    path,
+                    title,
+                    error: None,
+                });
+                tx.focus_when_shown("file-rename-input", false);
+            }
+            ActionCommand::RecyclePath(path) => {
+                let title = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                self.action_panel = None;
+                self.modal = Some(ModalState::RecycleConfirm { path, title });
+                tx.focus("search-input", false);
             }
             other => {
                 if matches!(

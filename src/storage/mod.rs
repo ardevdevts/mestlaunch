@@ -1,10 +1,12 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::core::clipboard::ClipboardStore;
 use crate::core::settings::Settings;
 use crate::core::CurrencyRates;
 use crate::features::calculator::history::CalculatorHistory;
+use crate::features::files::model::FileIndex;
+use crate::features::files::recent::RecentFiles;
 
 fn app_data_dir() -> PathBuf {
     if let Some(dir) = crate::runtime::data_dir() {
@@ -31,6 +33,14 @@ pub fn currency_rates_path() -> PathBuf {
 
 pub fn calculator_history_path() -> PathBuf {
     app_data_dir().join("calculator_history.json")
+}
+
+pub fn files_index_path() -> PathBuf {
+    app_data_dir().join("files_index.json")
+}
+
+pub fn files_recent_path() -> PathBuf {
+    app_data_dir().join("files_recent.json")
 }
 
 pub fn load_settings() -> Settings {
@@ -94,7 +104,33 @@ pub fn save_calculator_history(history: &CalculatorHistory) -> Result<(), String
     write_json_atomic(&calculator_history_path(), history)
 }
 
-fn write_json_atomic<T: serde::Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
+pub fn load_files_index() -> Option<FileIndex> {
+    let path = files_index_path();
+    let contents = fs::read_to_string(&path).ok()?;
+    match serde_json::from_str(&contents) {
+        Ok(index) => Some(index),
+        Err(error) => {
+            eprintln!("mestlauch: ignoring invalid file index cache at {}: {error}", path.display());
+            None
+        }
+    }
+}
+
+/// Explicit cache flush helper for Settings / watcher slices.
+#[allow(dead_code)]
+pub fn save_files_index(index: &FileIndex) -> Result<(), String> {
+    write_json_atomic(&files_index_path(), index)
+}
+
+pub fn load_files_recent() -> RecentFiles {
+    RecentFiles::load(&files_recent_path())
+}
+
+pub fn save_files_recent(recent: &RecentFiles) -> Result<(), String> {
+    write_json_atomic(&files_recent_path(), recent)
+}
+
+pub fn write_json_atomic_at<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -103,6 +139,10 @@ fn write_json_atomic<T: serde::Serialize>(path: &PathBuf, value: &T) -> Result<(
     fs::write(&temp, json).map_err(|error| error.to_string())?;
     fs::rename(&temp, path).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+fn write_json_atomic<T: serde::Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
+    write_json_atomic_at(path, value)
 }
 
 pub fn save_clipboard_image(id: &str, png: &[u8]) -> Result<(String, String, u64), String> {

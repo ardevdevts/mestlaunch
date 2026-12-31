@@ -1,38 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::core::frecency::FrecencyStore;
+use crate::core::path::{normalize_path, path_key};
 use crate::core::hotkey::{Hotkey, HotkeyBinding, HotkeyTarget};
 use crate::core::{Entry, EntryKind};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BackgroundMaterial {
-    #[default]
-    Acrylic,
-    Mica,
-    MicaAlt,
-    None,
-}
-
-impl BackgroundMaterial {
-    pub const ALL: [BackgroundMaterial; 4] = [
-        BackgroundMaterial::Acrylic,
-        BackgroundMaterial::Mica,
-        BackgroundMaterial::MicaAlt,
-        BackgroundMaterial::None,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            BackgroundMaterial::Acrylic => "Acrylic",
-            BackgroundMaterial::Mica => "Mica",
-            BackgroundMaterial::MicaAlt => "Mica Alt",
-            BackgroundMaterial::None => "None",
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -105,14 +79,16 @@ pub struct Settings {
     pub font_weight: u16,
     #[serde(default = "default_font_family")]
     pub font_family: String,
-    #[serde(default)]
-    pub background_material: BackgroundMaterial,
-    #[serde(default = "default_background_opacity")]
-    pub background_opacity: f32,
+    #[serde(default = "default_window_blur_sigma")]
+    pub window_blur_sigma: f32,
+    #[serde(default = "default_window_opacity")]
+    pub window_opacity: f32,
     #[serde(default = "default_window_width")]
     pub window_width: f32,
     #[serde(default = "default_window_height")]
     pub window_height: f32,
+    #[serde(default)]
+    pub window_position: Option<[f32; 2]>,
     #[serde(default)]
     pub compact_empty_state: bool,
     #[serde(default = "default_true")]
@@ -135,6 +111,16 @@ pub struct Settings {
     pub cleared_hotkeys: HashSet<String>,
     #[serde(default)]
     pub calculator_decimal_separator: DecimalSeparator,
+    #[serde(default = "default_files_scopes")]
+    pub files_scopes: Vec<PathBuf>,
+    #[serde(default)]
+    pub files_ignore_patterns: Vec<String>,
+    #[serde(default)]
+    pub files_include_hidden: bool,
+    #[serde(default = "default_true")]
+    pub files_inline_in_root: bool,
+    #[serde(default = "default_files_max_results")]
+    pub files_max_results: usize,
 }
 
 fn default_launcher_hotkey() -> Hotkey {
@@ -163,8 +149,12 @@ fn default_font_family() -> String {
     }
 }
 
-fn default_background_opacity() -> f32 {
-    0.7
+fn default_window_blur_sigma() -> f32 {
+    16.0
+}
+
+fn default_window_opacity() -> f32 {
+    0.85
 }
 
 fn default_window_width() -> f32 {
@@ -183,6 +173,36 @@ fn default_clipboard_max_items() -> usize {
     200
 }
 
+pub fn default_files_scopes() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+
+    home.filter(|value| !value.is_empty())
+        .map(|value| vec![normalize_path(&PathBuf::from(value))])
+        .unwrap_or_default()
+}
+
+fn default_files_max_results() -> usize {
+    50
+}
+
+fn normalize_files_scopes(scopes: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for scope in scopes {
+        let normalized = normalize_path(scope);
+        if normalized.as_os_str().is_empty() {
+            continue;
+        }
+        if seen.insert(path_key(&normalized)) {
+            out.push(normalized);
+        }
+    }
+    out
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -197,10 +217,11 @@ impl Default for Settings {
             font_size: default_font_size(),
             font_weight: default_font_weight(),
             font_family: default_font_family(),
-            background_material: BackgroundMaterial::default(),
-            background_opacity: default_background_opacity(),
+            window_blur_sigma: default_window_blur_sigma(),
+            window_opacity: default_window_opacity(),
             window_width: default_window_width(),
             window_height: default_window_height(),
+            window_position: None,
             compact_empty_state: false,
             clipboard_enabled: default_true(),
             clipboard_max_items: default_clipboard_max_items(),
@@ -212,6 +233,11 @@ impl Default for Settings {
             clipboard_primary_action: ClipboardPrimaryAction::default(),
             cleared_hotkeys: HashSet::new(),
             calculator_decimal_separator: DecimalSeparator::default(),
+            files_scopes: default_files_scopes(),
+            files_ignore_patterns: Vec::new(),
+            files_include_hidden: false,
+            files_inline_in_root: default_true(),
+            files_max_results: default_files_max_results(),
         }
     }
 }
@@ -224,9 +250,24 @@ impl Settings {
         if self.font_family.trim().is_empty() {
             self.font_family = default_font_family();
         }
-        self.background_opacity = self.background_opacity.clamp(0.3, 1.0);
+        self.window_blur_sigma = if self.window_blur_sigma.is_finite() {
+            self.window_blur_sigma.clamp(0.0, 64.0)
+        } else {
+            default_window_blur_sigma()
+        };
+        self.window_opacity = if self.window_opacity.is_finite() {
+            self.window_opacity.clamp(0.0, 1.0)
+        } else {
+            default_window_opacity()
+        };
         self.window_width = self.window_width.clamp(480.0, 1600.0);
         self.window_height = self.window_height.clamp(240.0, 1200.0);
+        if self
+            .window_position
+            .is_some_and(|[x, y]| !x.is_finite() || !y.is_finite())
+        {
+            self.window_position = None;
+        }
         self.clipboard_max_items = self.clipboard_max_items.clamp(10, 2000);
         self.clipboard_retention_days = self.clipboard_retention_days.min(3650);
         self.clipboard_ignored_apps = self
@@ -235,6 +276,22 @@ impl Settings {
             .map(|app| app.trim().to_string())
             .filter(|app| !app.is_empty())
             .collect();
+        self.files_scopes = normalize_files_scopes(&self.files_scopes);
+        self.files_ignore_patterns = self
+            .files_ignore_patterns
+            .iter()
+            .map(|pattern| pattern.trim().to_string())
+            .filter(|pattern| !pattern.is_empty())
+            .collect();
+        self.files_max_results = self.files_max_results.clamp(10, 200);
+    }
+
+    pub fn reset_files_settings(&mut self) {
+        self.files_scopes = default_files_scopes();
+        self.files_ignore_patterns.clear();
+        self.files_include_hidden = false;
+        self.files_inline_in_root = default_true();
+        self.files_max_results = default_files_max_results();
     }
 
     pub fn is_app_ignored(&self, app: &str) -> bool {

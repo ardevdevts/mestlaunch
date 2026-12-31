@@ -19,10 +19,6 @@ pub use eval::evaluate_query;
 pub struct CalculatorFeature;
 
 impl Feature for CalculatorFeature {
-    fn id(&self) -> &'static str {
-        "calculator"
-    }
-
     fn commands(&self) -> Vec<Command> {
         vec![
             Command::new("calculator.history", "Calculator History", Icon::Clock)
@@ -76,9 +72,7 @@ impl Feature for CalculatorFeature {
         };
         let mut actions = vec![
             ActionSpec::new(
-                "calc.copy",
                 "Copy Answer",
-                "Actions",
                 ActionCommand::CalculatorCopy {
                     expression: expression.clone(),
                     answer: answer.clone(),
@@ -92,9 +86,7 @@ impl Feature for CalculatorFeature {
         if *can_chain {
             actions.push(
                 ActionSpec::new(
-                    "calc.put-in-search",
                     "Put Answer in Search Bar",
-                    "Actions",
                     ActionCommand::CalculatorPutInSearch {
                         expression: expression.clone(),
                         answer: answer.clone(),
@@ -107,9 +99,7 @@ impl Feature for CalculatorFeature {
         }
         actions.push(
             ActionSpec::new(
-                "calc.copy-calculation",
                 "Copy Calculation",
-                "Actions",
                 ActionCommand::CalculatorCopyCalculation {
                     expression: expression.clone(),
                     answer: answer.clone(),
@@ -121,9 +111,7 @@ impl Feature for CalculatorFeature {
         );
         actions.push(
             ActionSpec::new(
-                "calc.copy-unformatted",
                 "Copy Unformatted Answer",
-                "Actions",
                 ActionCommand::CalculatorCopyUnformatted {
                     expression: expression.clone(),
                     answer: answer.clone(),
@@ -136,9 +124,7 @@ impl Feature for CalculatorFeature {
         if let Some(swap_query) = swap_query {
             actions.push(
                 ActionSpec::new(
-                    "calc.swap-units",
                     "Swap Units",
-                    "Calculator",
                     ActionCommand::CalculatorSwapUnits {
                         query: swap_query.clone(),
                     },
@@ -147,19 +133,11 @@ impl Feature for CalculatorFeature {
             );
         }
         actions.push(
-            ActionSpec::new(
-                "calc.history",
-                "Show History",
-                "Calculator",
-                ActionCommand::CalculatorShowHistory,
-            )
-            .icon(Icon::Clock),
+            ActionSpec::new("Show History", ActionCommand::CalculatorShowHistory).icon(Icon::Clock),
         );
         actions.push(
             ActionSpec::new(
-                "calc.refresh-currencies",
                 "Refresh Currencies",
-                "Calculator",
                 ActionCommand::CalculatorRefreshCurrencies,
             )
             .icon(Icon::RefreshCw),

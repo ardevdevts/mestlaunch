@@ -1,5 +1,5 @@
 use crate::core::settings::{
-    BackgroundMaterial, ClipboardPrimaryAction, DecimalSeparator, Settings,
+    ClipboardPrimaryAction, DecimalSeparator, Settings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -7,10 +7,9 @@ pub enum SelectKind {
     UiScale,
     FontSize,
     FontWeight,
-    BackgroundMaterial,
-    BackgroundOpacity,
     WindowWidth,
     WindowHeight,
+    WindowBlurSigma,
     DecimalSeparator,
     ClipboardRetention,
     ClipboardMaxItems,
@@ -36,6 +35,19 @@ fn format_pixels(value: f32) -> String {
     } else {
         format!("{value:.1} px")
     }
+}
+
+/// Parses a typed window-opacity percentage (`0`–`100`, optional `%`) into `0.0..=1.0`.
+pub fn parse_opacity_percent(input: &str) -> Option<f32> {
+    let trimmed = input.trim().trim_end_matches('%').trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let percent = trimmed.parse::<f32>().ok()?;
+    if !percent.is_finite() || !(0.0..=100.0).contains(&percent) {
+        return None;
+    }
+    Some(percent / 100.0)
 }
 
 fn finish(
@@ -88,22 +100,6 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
             let current = settings.font_weight;
             finish(choices, current.to_string(), || current.to_string())
         }
-        SelectKind::BackgroundMaterial => {
-            let choices = BackgroundMaterial::ALL
-                .into_iter()
-                .map(|material| (material.label().to_string(), material.label().to_string()))
-                .collect();
-            let current = settings.background_material.label().to_string();
-            finish(choices, current.clone(), || current)
-        }
-        SelectKind::BackgroundOpacity => {
-            let choices = [0.4f32, 0.55, 0.7, 0.85, 1.0]
-                .into_iter()
-                .map(|opacity| (format_percent(opacity), opacity.to_string()))
-                .collect();
-            let current = settings.background_opacity;
-            finish(choices, current.to_string(), || format_percent(current))
-        }
         SelectKind::WindowWidth => {
             let choices = [600.0f32, 680.0, 760.0, 860.0, 960.0, 1080.0, 1200.0]
                 .into_iter()
@@ -119,6 +115,27 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
                 .collect();
             let current = settings.window_height;
             finish(choices, current.to_string(), || format_pixels(current))
+        }
+        SelectKind::WindowBlurSigma => {
+            let choices = [0.0f32, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0]
+                .into_iter()
+                .map(|sigma| {
+                    let label = if sigma <= 0.0 {
+                        "Off".to_string()
+                    } else {
+                        format_pixels(sigma)
+                    };
+                    (label, sigma.to_string())
+                })
+                .collect();
+            let current = settings.window_blur_sigma;
+            finish(choices, current.to_string(), || {
+                if current <= 0.0 {
+                    "Off".to_string()
+                } else {
+                    format_pixels(current)
+                }
+            })
         }
         SelectKind::DecimalSeparator => {
             let choices = DecimalSeparator::ALL

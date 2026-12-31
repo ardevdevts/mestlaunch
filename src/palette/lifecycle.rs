@@ -89,6 +89,7 @@ impl PaletteView {
                 if self.visible && self.palette_focused {
                     self.hide(tx);
                 } else {
+                    self.prepare_window_show();
                     let foreground = platform::foreground_window();
                     if platform::foreground_app_name().is_some() {
                         self.previous_foreground = foreground;
@@ -102,6 +103,7 @@ impl PaletteView {
                 }
             }
             TrayAction::Clipboard { token } => {
+                self.prepare_window_show();
                 let foreground = platform::foreground_window();
                 if platform::foreground_app_name().is_some() {
                     self.previous_foreground = foreground;
@@ -117,9 +119,20 @@ impl PaletteView {
                 self.open_settings_window(SettingsTab::General, tx);
             }
             TrayAction::Quit => {
+                self.flush_window_position_save();
                 self._tray = None;
                 tx.quit();
             }
+        }
+    }
+
+    pub(super) fn prepare_window_show(&self) {
+        if let Some(window) = self
+            .palette_window
+            .as_ref()
+            .filter(|window| !window.is_closed())
+        {
+            platform::move_launcher_to_current_desktop(window);
         }
     }
 
@@ -128,6 +141,7 @@ impl PaletteView {
         if platform::foreground_app_name().is_some() {
             self.previous_foreground = foreground;
         }
+        self.prepare_window_show();
         self.app_handle.open();
         self.show_state(tx);
     }
@@ -137,19 +151,31 @@ impl PaletteView {
         self.action_panel = None;
         self.modal = None;
         self.clipboard_open = false;
+        self.files_open = false;
         self.clipboard_filter_open = false;
         self.open_select = None;
         self.query.clear();
         self.search_input.replace_text("");
         self.selected = 0;
         self.refresh_results();
-        self.sync_compact_layout(tx);
+        self.snap_compact_layout(tx);
         tx.set_title("Mestlauch");
         tx.focus("search-input", false);
     }
 
     pub(super) fn hide(&mut self, tx: &mut Tx) {
+        self.flush_window_position_save();
         self.visible = false;
+        self.palette_focused = false;
+        self.compact_motion = None;
+        self.window_animation_release_at = None;
+        if let Some(window) = self
+            .palette_window
+            .as_ref()
+            .filter(|handle| !handle.is_closed())
+        {
+            crate::platform::prepare_launcher_window_hide(window);
+        }
         self.app_handle.hide();
         self.action_panel = None;
         self.modal = None;
@@ -164,6 +190,7 @@ impl PaletteView {
                 Effect::OpenView(view) => match view {
                     CommandView::Settings(tab) => self.open_settings_window(tab, tx),
                     CommandView::Clipboard => self.open_clipboard_view(tx),
+                    CommandView::Files => self.open_files_view(tx),
                 },
                 Effect::ClosePalette => {
                     if tx.window_key() == Some("settings") {
@@ -174,6 +201,7 @@ impl PaletteView {
                     return;
                 }
                 Effect::Quit => {
+                    self.flush_window_position_save();
                     self._tray = None;
                     tx.quit();
                     return;
@@ -183,6 +211,9 @@ impl PaletteView {
                 Effect::RefreshEntries => {
                     self.refresh_results();
                     self.refresh_settings_entries();
+                    if self.files_open {
+                        self.refresh_files_rows();
+                    }
                 }
                 Effect::RefreshClipboard => {
                     self.refresh_clipboard_items();
@@ -199,6 +230,9 @@ impl PaletteView {
                 }
                 Effect::OpenCalculatorHistory => {
                     self.open_calculator_history(tx);
+                }
+                Effect::FileRenamed { .. } | Effect::FileRecycled(_) | Effect::FileDuplicated(_) => {
+                    self.apply_file_mutation_effect(effect, tx);
                 }
             }
         }

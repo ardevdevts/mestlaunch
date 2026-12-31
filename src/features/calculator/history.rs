@@ -23,9 +23,8 @@ impl CalculatorHistory {
         if expression.is_empty() || answer.is_empty() {
             return;
         }
-        self.entries.retain(|entry| {
-            !(entry.expression == expression && entry.answer == answer)
-        });
+        self.entries
+            .retain(|entry| !(entry.expression == expression && entry.answer == answer));
         self.entries.insert(
             0,
             CalculatorHistoryEntry {
@@ -57,10 +56,6 @@ impl CalculatorHistory {
 
     pub fn clear(&mut self) {
         self.entries.clear();
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 }
 
