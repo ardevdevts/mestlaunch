@@ -16,10 +16,24 @@ if [ -z "$VERSION" ]; then
 fi
 DEB_ARCH="amd64"
 RPM_ARCH="x86_64"
-BIN="${BIN:-target/release/mestlauch}"
 OUT="${OUT:-dist}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+
+if [ -z "${BIN:-}" ]; then
+  if [ -x "target/release/mestlaunch" ]; then
+    BIN="target/release/mestlaunch"
+  else
+    BIN="$(find target -maxdepth 3 -type f -name mestlaunch -perm -u+x 2>/dev/null | head -n1 || true)"
+  fi
+fi
+if [ -z "${BIN:-}" ] || [ ! -x "$BIN" ]; then
+  echo "build-packages: release binary not found (cwd=$(pwd))" >&2
+  ls -la target 2>&1 | head -20 >&2 || true
+  ls -la target/release 2>&1 | head -40 >&2 || true
+  exit 1
+fi
+echo "build-packages: packaging $VERSION from $BIN"
 
 mkdir -p "$OUT" "$WORK/root"
 install -Dm755 "$BIN" "$WORK/root/usr/bin/mestlauch"

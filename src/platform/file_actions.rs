@@ -159,12 +159,11 @@ mod platform {
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
 
-    use windows_sys::Win32::Foundation::HINSTANCE;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     use windows_sys::Win32::UI::Shell::{
         FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
-        SHFILEOPSTRUCTW, SHFileOperationW, SHELLEXECUTEINFOW, SEE_MASK_NOCLOSEPROCESS,
-        ShellExecuteExW,
+        SHFILEOPSTRUCTW, SHFileOperationW, SHELLEXECUTEINFOW, SHELLEXECUTEINFOW_0,
+        SEE_MASK_NOCLOSEPROCESS, ShellExecuteExW,
     };
 
     use crate::core::clipboard::ClipboardPayload;
@@ -220,12 +219,14 @@ mod platform {
             lpParameters: std::ptr::null(),
             lpDirectory: std::ptr::null(),
             nShow: 1,
-            hInstApp: 0 as HINSTANCE,
-            lpIDList: std::ptr::null(),
+            hInstApp: std::ptr::null_mut(),
+            lpIDList: std::ptr::null_mut(),
             lpClass: std::ptr::null(),
-            hkeyClass: 0,
+            hkeyClass: std::ptr::null_mut(),
             dwHotKey: 0,
-            hIcon: std::ptr::null_mut(),
+            Anonymous: SHELLEXECUTEINFOW_0 {
+                hIcon: std::ptr::null_mut(),
+            },
             hProcess: std::ptr::null_mut(),
         };
         let ok = unsafe { ShellExecuteExW(&info as *const _ as *mut _) };
@@ -275,7 +276,7 @@ mod platform {
             hNameMappings: std::ptr::null_mut(),
             lpszProgressTitle: std::ptr::null(),
         };
-        let result = unsafe { SHFileOperationW(&op) };
+        let result = unsafe { SHFileOperationW(&mut op) };
         if result == 0 && op.fAnyOperationsAborted == 0 {
             Ok(())
         } else {
