@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use rune::{
-    AppHandle, KeyEvent, Pixels, ShortcutId, TextEdit, Tx, WindowHandle,
+    AppHandle, Curve, Easing, KeyEvent, Pixels, ShortcutId, TextEdit, Tx, WindowHandle,
 };
 use rune_kit::Kit;
 
@@ -11,7 +11,6 @@ use crate::core::clipboard::{ClipboardFilter, ClipboardItem};
 use crate::core::fuzzy::match_query;
 use crate::core::hotkey::HotkeyTarget;
 use crate::core::ranking::{RankedEntry, Section};
-use crate::core::settings::BackgroundMaterial;
 use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
 use crate::ui::{self, HEADER_HEIGHT};
 
@@ -217,6 +216,7 @@ impl PaletteView {
         } else {
             self.core.settings.window_height
         });
+        tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
         tx.resize_window_instant((width, height));
     }
 
@@ -459,17 +459,21 @@ impl PaletteView {
 
 pub(super) fn apply_appearance_values(settings: &crate::core::settings::Settings) {
     ui::set_ui_scale(settings.ui_scale);
-    let opacity = if settings.background_material == BackgroundMaterial::None {
-        1.0
-    } else {
-        settings.background_opacity
-    };
-    ui::set_background_opacity(opacity);
 }
 
 pub(super) fn kit_for_settings(settings: &crate::core::settings::Settings) -> Kit {
     let scale = (settings.font_size / 16.0) * settings.ui_scale;
-    let mut kit = Kit::neutral(true).with_text_scale(scale);
+    let mut kit = rune_theme_opencode::kit(true).with_text_scale(scale);
+    kit.motion = kit
+        .motion
+        .hover_motion(
+            Curve::tween(0.12, Easing::EASE_OUT),
+            Curve::tween(0.10, Easing::EASE_OUT),
+        )
+        .press_motion(
+            Curve::tween(0.08, Easing::EASE_OUT),
+            Curve::tween(0.16, Easing::EASE_OUT),
+        );
     let family_name = settings.font_family.trim();
     let family = if family_name.is_empty() {
         rune::tok::Family::Sans
@@ -494,30 +498,6 @@ pub(super) fn kit_for_settings(settings: &crate::core::settings::Settings) -> Ki
     kit.ty.text_xsmall = adjust(kit.ty.text_xsmall);
     kit.ty.text_xsmall_medium = adjust(kit.ty.text_xsmall_medium);
     kit
-}
-
-pub(super) fn window_backdrop(material: BackgroundMaterial) -> rune::WindowBackdrop {
-    #[cfg(windows)]
-    {
-        match material {
-            BackgroundMaterial::Acrylic => rune::WindowBackdrop::Acrylic,
-            BackgroundMaterial::Mica => rune::WindowBackdrop::Mica,
-            BackgroundMaterial::MicaAlt => rune::WindowBackdrop::MicaAlt,
-            BackgroundMaterial::None => rune::WindowBackdrop::None,
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        match material {
-            BackgroundMaterial::None => rune::WindowBackdrop::None,
-            _ => rune::WindowBackdrop::Blur,
-        }
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _ = material;
-        rune::WindowBackdrop::None
-    }
 }
 
 fn suggestion_priority(kind: EntryKind) -> u8 {
@@ -555,10 +535,12 @@ pub fn open_palette() {
     let settings = crate::storage::load_settings();
     apply_appearance_values(&settings);
     let width = ui::sp(settings.window_width);
+    let compact_height = ui::sp(HEADER_HEIGHT);
+    let expanded_height = ui::sp(settings.window_height);
     let height = if settings.compact_empty_state {
-        ui::sp(HEADER_HEIGHT)
+        compact_height
     } else {
-        ui::sp(settings.window_height)
+        expanded_height
     };
     let spec = rune::AppSpec {
         poll: Some(PaletteView::poll),
@@ -579,7 +561,7 @@ pub fn open_palette() {
         .init(move || state)
         .keep_running()
         .window_options(options)
-        .window_backdrop(window_backdrop(settings.background_material))
+        .window_backdrop(rune::WindowBackdrop::None)
         .color_scheme(rune::ColorScheme::Dark)
         .on_key_capture(PaletteView::on_key_capture)
         .on_focus(PaletteView::on_focus_change)
@@ -593,6 +575,8 @@ pub fn open_palette() {
     let app = app.on_ready(move |window_handle| {
         let handle = ready_handle.clone();
         let wh = window_handle.clone();
+        #[cfg(target_os = "linux")]
+        crate::platform::pin_launcher_top_left(window_handle, width, height, expanded_height);
         handle.update(move |s, tx| {
             if s.palette_window.is_none() {
                 s.palette_window = Some(wh);

@@ -1,4 +1,4 @@
-use rune::{Cx, El, Tx, col, row};
+use rune::{Cx, El, Transition, Tx, col, row};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput, Toast,
     ToastRegion,
@@ -67,7 +67,7 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         .key("palette-root")
         .w_full()
         .h_full()
-        .fill(k.c.page.alpha(ui::background_opacity()))
+        .fill(k.c.page)
         .border(ui::sp(BORDER_WIDTH), k.c.border_base)
         .radius(ui::sp(WINDOW_RADIUS))
         .clip_rounded(ui::sp(WINDOW_RADIUS))
@@ -125,17 +125,32 @@ fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
         header = header.border_sides([0.0, 0.0, ui::sp(1.0), 0.0], k.c.border_base);
     }
     header
+        .transition(
+            Transition::offset(-ui::sp(6.0), 0.0).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.control, k.motion.control)
 }
 
 fn render_body(s: &PaletteView) -> El {
+    let k = &s.kit;
     if s.clipboard_open {
-        return clipboard::render_clipboard_body(s);
+        return clipboard::render_clipboard_body(s)
+            .key("clipboard-body")
+            .transition(
+                Transition::offset(ui::sp(10.0), 0.0).combined(Transition::opacity()),
+            )
+            .transition_motion(k.motion.control, k.motion.control);
     }
     col()
+        .key("results-body")
         .grow(1.0)
         .min_h(0.0)
         .w_full()
         .clip_rounded(0.0)
+        .transition(
+            Transition::offset(-ui::sp(10.0), 0.0).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.control, k.motion.control)
         .child(results::render_results(s))
 }
 
@@ -213,7 +228,11 @@ fn render_footer(s: &PaletteView) -> El {
         .justify_between()
         .px(ui::sp(16.0))
         .pb(ui::sp(12.0))
-        .fill(k.c.page.alpha(ui::background_opacity()))
+        .fill(k.c.page)
+        .transition(
+            Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.control, k.motion.control)
         .child(menu_button)
         .child(controls)
 }

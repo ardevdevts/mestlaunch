@@ -1,4 +1,4 @@
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, Transition, Tx, col, el, row, text};
 use rune_kit::{
     Badge, BadgeVariant, Callout, ControlSize, Dialog, Kit, ListRow, TextInput,
 };
@@ -155,16 +155,20 @@ pub(super) fn render_action_panel(s: &PaletteView) -> Option<El> {
     let panel = s.action_panel.as_ref()?;
     let k = &s.kit;
     let actions = panel.filtered_actions();
-    let mut action_list = col()
-        .key("action-list")
-        .px(ui::sp(6.0))
-        .pt(ui::sp(4.0))
-        .pb(ui::sp(6.0))
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec::default());
+    let level_key = format!(
+        "action-level-{}-{}",
+        panel.levels.len(),
+        panel.current_level().title
+    );
+    let mut action_rows = col()
+        .key(level_key)
+        .w_full()
+        .transition(
+            Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.control, k.motion.control);
     if actions.is_empty() {
-        action_list = action_list.child(
+        action_rows = action_rows.child(
             el()
                 .padding(ui::sp(16.0))
                 .child(text("No matching actions").font(k.ty.small).color(k.c.text_muted)),
@@ -206,7 +210,7 @@ pub(super) fn render_action_panel(s: &PaletteView) -> Option<El> {
                 k.c.text_muted,
             ));
         }
-        action_list = action_list.child(
+        action_rows = action_rows.child(
             list_row
                 .on_press(move |s: &mut PaletteView, tx: &mut Tx| {
                     if let Some(panel) = s.action_panel.as_mut() {
@@ -217,6 +221,15 @@ pub(super) fn render_action_panel(s: &PaletteView) -> Option<El> {
                 .build(k),
         );
     }
+    let action_list = col()
+        .key("action-list")
+        .px(ui::sp(6.0))
+        .pt(ui::sp(4.0))
+        .pb(ui::sp(6.0))
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(action_rows);
 
     let panel_width = (s.core.settings.window_width * 0.4).clamp(200.0, 280.0);
     let panel_max_height = (s.core.settings.window_height
@@ -248,6 +261,10 @@ pub(super) fn render_action_panel(s: &PaletteView) -> Option<El> {
         .border(1.0, k.c.border_base)
         .clip_rounded(k.radius.lg)
         .raise()
+        .transition(
+            Transition::offset(0.0, ui::sp(6.0)).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.overlay, k.motion.control)
         .child(
             row()
                 .px(ui::sp(12.0))

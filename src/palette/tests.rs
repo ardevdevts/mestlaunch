@@ -61,6 +61,19 @@ fn open_settings_window(rt: &mut Runtime<PaletteView>) {
 }
 
 #[test]
+fn kit_uses_opencode_theme_colors() {
+    let settings = crate::core::settings::Settings::default();
+    let kit = super::kit_for_settings(&settings);
+    let theme = rune_theme_opencode::kit(true);
+    assert_eq!(kit.c.page, theme.c.page);
+    assert_eq!(kit.c.bg_base, theme.c.bg_base);
+    assert_eq!(kit.c.layer_01, theme.c.layer_01);
+    assert_eq!(kit.c.border_base, theme.c.border_base);
+    assert_eq!(kit.c.text_base, theme.c.text_base);
+    assert_eq!(kit.c.text_accent, theme.c.text_accent);
+}
+
+#[test]
 fn palette_renders_search_and_results_and_types_into_search() {
     let (_guard, mut rt) = test_runtime();
     assert!(rt.find("search-input").is_some());

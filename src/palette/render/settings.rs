@@ -1,7 +1,6 @@
-use rune::{Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, Transition, Tx, col, row, text};
 use rune_kit::{Callout, Kit, Sidebar, SidebarRow, TextInput};
 
-use crate::core::settings::BackgroundMaterial;
 use crate::core::{ActionCommand, EntryKind, Icon as CoreIcon, SettingsTab};
 use crate::ui::{self, color_icon_for, mono_icon, BORDER_WIDTH, WINDOW_RADIUS};
 
@@ -24,13 +23,17 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         SettingsTab::Shortcuts => super::settings_lists::render_settings_shortcuts(s),
         SettingsTab::Applications => super::settings_lists::render_settings_applications(s),
         SettingsTab::About => render_settings_about(s),
-    };
+    }
+    .transition(
+        Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
+    )
+    .transition_motion(k.motion.control, k.motion.control);
     let footer = render_settings_footer(s);
     let root = col()
         .key("settings-root")
         .w_full()
         .h_full()
-        .fill(k.c.page.alpha(ui::background_opacity()))
+        .fill(k.c.page)
         .border(ui::sp(BORDER_WIDTH), k.c.border_base)
         .radius(ui::sp(WINDOW_RADIUS))
         .clip_rounded(ui::sp(WINDOW_RADIUS))
@@ -188,7 +191,6 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
         k,
     );
 
-    let opacity_disabled = settings.background_material == BackgroundMaterial::None;
     let appearance_rows = vec![
         settings_row_item(
             "Interface scale",
@@ -209,34 +211,6 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
             k,
         ),
         font_family_row,
-        settings_row_item(
-            "Background material",
-            "Window backdrop material",
-            settings_select_button(
-                s,
-                SelectKind::BackgroundMaterial,
-                180.0,
-                "Background material",
-                false,
-                k,
-                layer,
-            ),
-            k,
-        ),
-        settings_row_item(
-            "Background opacity",
-            "Transparency for Mica and Acrylic materials",
-            settings_select_button(
-                s,
-                SelectKind::BackgroundOpacity,
-                180.0,
-                "Background opacity",
-                opacity_disabled,
-                k,
-                layer,
-            ),
-            k,
-        ),
         settings_row_item(
             "Window width",
             "Width of the launcher window",

@@ -1,5 +1,5 @@
 use crate::core::settings::{
-    BackgroundMaterial, ClipboardPrimaryAction, DecimalSeparator, Settings,
+    ClipboardPrimaryAction, DecimalSeparator, Settings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -7,8 +7,6 @@ pub enum SelectKind {
     UiScale,
     FontSize,
     FontWeight,
-    BackgroundMaterial,
-    BackgroundOpacity,
     WindowWidth,
     WindowHeight,
     DecimalSeparator,
@@ -87,22 +85,6 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
             .collect();
             let current = settings.font_weight;
             finish(choices, current.to_string(), || current.to_string())
-        }
-        SelectKind::BackgroundMaterial => {
-            let choices = BackgroundMaterial::ALL
-                .into_iter()
-                .map(|material| (material.label().to_string(), material.label().to_string()))
-                .collect();
-            let current = settings.background_material.label().to_string();
-            finish(choices, current.clone(), || current)
-        }
-        SelectKind::BackgroundOpacity => {
-            let choices = [0.4f32, 0.55, 0.7, 0.85, 1.0]
-                .into_iter()
-                .map(|opacity| (format_percent(opacity), opacity.to_string()))
-                .collect();
-            let current = settings.background_opacity;
-            finish(choices, current.to_string(), || format_percent(current))
         }
         SelectKind::WindowWidth => {
             let choices = [600.0f32, 680.0, 760.0, 860.0, 960.0, 1080.0, 1200.0]

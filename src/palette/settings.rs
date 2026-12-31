@@ -1,13 +1,11 @@
 use rune::{SharedWindowSpec, Tx, WindowOptions};
 
 use crate::app::now_secs;
-use crate::core::settings::{BackgroundMaterial, DecimalSeparator};
+use crate::core::settings::DecimalSeparator;
 use crate::core::{ActionCommand, EntryKind, SettingsTab};
 use crate::ui::{self, HEADER_HEIGHT};
 
-use super::{
-    apply_appearance_values, kit_for_settings, window_backdrop, PaletteView,
-};
+use super::{apply_appearance_values, kit_for_settings, PaletteView};
 
 impl PaletteView {
     pub(super) fn move_settings_selection(&mut self, delta: isize, tx: &mut Tx) {
@@ -82,16 +80,6 @@ impl PaletteView {
         self.apply_appearance(tx);
     }
 
-    pub(super) fn set_background_material(
-        &mut self,
-        material: BackgroundMaterial,
-        tx: &mut Tx,
-    ) {
-        self.core.settings.background_material = material;
-        self.core.save();
-        self.apply_appearance(tx);
-    }
-
     pub(super) fn set_calculator_decimal_separator(
         &mut self,
         separator: DecimalSeparator,
@@ -100,12 +88,6 @@ impl PaletteView {
         self.core.settings.calculator_decimal_separator = separator;
         self.core.save();
         self.refresh_results();
-    }
-
-    pub(super) fn set_background_opacity(&mut self, opacity: f32, tx: &mut Tx) {
-        self.core.settings.background_opacity = opacity.clamp(0.3, 1.0);
-        self.core.save();
-        self.apply_appearance(tx);
     }
 
     pub(super) fn set_window_width(&mut self, width: f32, tx: &mut Tx) {
@@ -129,8 +111,6 @@ impl PaletteView {
     pub(super) fn apply_appearance(&mut self, tx: &mut Tx) {
         apply_appearance_values(&self.core.settings);
         self.kit = kit_for_settings(&self.core.settings);
-        let material = self.core.settings.background_material;
-        let backdrop = window_backdrop(material);
         let palette_width = ui::sp(self.core.settings.window_width);
         let palette_height = ui::sp(if self.compact_empty_state() {
             HEADER_HEIGHT
@@ -138,24 +118,17 @@ impl PaletteView {
             self.core.settings.window_height
         });
         let current_is_settings = tx.window_key() == Some("settings");
-        tx.set_window_backdrop(backdrop);
         if current_is_settings {
             if let Some(palette) = self.palette_window.clone() {
                 if !palette.is_closed() {
                     self.app_handle.update_window(&palette, move |_s, tx| {
-                        tx.set_window_backdrop(backdrop);
+                        tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
                         tx.resize_window_instant((palette_width, palette_height));
                     });
                 }
             }
-        } else if let Some(settings) = self.settings_window.clone() {
-            if !settings.is_closed() {
-                self.app_handle.update_window(&settings, move |_s, tx| {
-                    tx.set_window_backdrop(backdrop);
-                });
-            }
-        }
-        if !current_is_settings {
+        } else {
+            tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
             tx.resize_window_instant((palette_width, palette_height));
         }
     }
@@ -207,7 +180,6 @@ impl PaletteView {
             }
             self.settings_window = None;
         }
-        let backdrop = window_backdrop(self.core.settings.background_material);
         let spec = SharedWindowSpec::new(
             "settings",
             "Mestlauch Settings",
@@ -221,7 +193,7 @@ impl PaletteView {
                 .transparent(true)
                 .min_size((ui::sp(720.0), ui::sp(520.0))),
         )
-        .window_backdrop(backdrop)
+        .window_backdrop(rune::WindowBackdrop::None)
         .color_scheme(rune::ColorScheme::Dark)
         .on_key_capture(PaletteView::on_settings_key_capture)
         .on_close(PaletteView::on_settings_closed)

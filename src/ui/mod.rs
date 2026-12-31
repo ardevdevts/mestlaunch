@@ -9,7 +9,6 @@ mod icons;
 pub use color_icons::ColorIcon;
 
 static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
-static BACKGROUND_OPACITY_BITS: AtomicU32 = AtomicU32::new(0x3F33_3333);
 
 pub const ICON_SIZE: f32 = 24.0;
 pub const ACTION_ICON_SIZE: f32 = 14.0;
@@ -36,15 +35,6 @@ pub fn ui_scale() -> f32 {
 pub fn sp(value: f32) -> f32 {
     value * ui_scale()
 }
-
-pub fn set_background_opacity(opacity: f32) {
-    BACKGROUND_OPACITY_BITS.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
-}
-
-pub fn background_opacity() -> f32 {
-    f32::from_bits(BACKGROUND_OPACITY_BITS.load(Ordering::Relaxed))
-}
-
 
 pub fn mono_icon(icon: Icon) -> &'static RuneIcon {
     icons::icon(icon)

@@ -52,10 +52,11 @@ Usage:
 
 The interface is built with `rune-kit` components and semantic `Kit` tokens rather than a bespoke widget set.
 
-- `PaletteView` owns the active `Kit`, built from `Kit::neutral(true)` in `kit_for_settings`: interface scale and font size apply through `with_text_scale`, and the configured font family/weight are applied to the kit's type styles.
+- `PaletteView` owns the active `Kit`, built from the dark OpenCode theme (`rune_theme_opencode::kit(true)`) in `kit_for_settings`: interface scale and font size apply through `with_text_scale`, and the configured font family/weight are applied to the kit's type styles.
 - Use `k.c.*` for colors, `k.ty.*` / `k.caption()` for typography, `k.radius.*` for radii, `k.elevation.*` / `k.elevate(...)` for shadows, and `k.motion.*` for transitions. Do not add a parallel palette or one-off color values.
+- `kit_for_settings` sets shared hover and press curves on `k.motion`. Custom surfaces opt into motion explicitly: the action panel and nested action levels, clipboard view and preview swaps, and settings tab bodies use `Transition` paired with `k.motion.control` / `k.motion.overlay`. Motion is limited to surfaces and overlays rather than keystroke navigation, and Rune reduces it under system Reduce Motion.
 - Launcher-specific layout surfaces use `ui::sp(...)` for dimensions that follow the interface scale. Fixed window geometry constants live in `src/ui/mod.rs` (`WINDOW_RADIUS`, `BORDER_WIDTH`, `HEADER_HEIGHT`, `FOOTER_HEIGHT`, `ACTION_PANEL_BOTTOM`, icon sizes). Rune Kit component heights come from its `ControlSize` tiers.
-- Window decoration: the palette is a borderless, transparent Rune window whose root surface paints the hairline border (`k.c.border_base`) and clips to `WINDOW_RADIUS` (`16`). Backdrops use Rune `WindowBackdrop` (`Acrylic` / `Mica` / `MicaAlt` on Windows, `Blur` on Linux), with the root surface alpha following `ui::background_opacity()`.
+- Window decoration: the palette and settings window are borderless, transparent Rune windows whose root surfaces are solid opaque `k.c.page` with a hairline border (`k.c.border_base`) clipped to `WINDOW_RADIUS` (`16`). They use `WindowBackdrop::None`; no acrylic, mica, blur, or background opacity is applied.
 - Follow the shared spacing scale: gaps `4 / 8 / 12`, horizontal padding `8 / 12 / 16`, vertical padding `4 / 8 / 12`, and page padding up to `24`.
 - Use Rune Kit components:
   - Controls: `Button`, `IconButton`, `Switch`, `Select`, `TextInput`, `Field`, `Badge`, `Keybind`, `Divider`, `Callout`.
@@ -94,7 +95,6 @@ The settings window is a Windows 11-style settings surface, not a launcher panel
 - **Enumerated settings use Rune Kit `Select`** in `Field` appearance. `src/palette/settings_controls.rs` defines `SelectKind`, `SelectOptions`, and `options_for(settings)`. `PaletteView::open_select` holds the manually controlled open state; chosen values apply through the matching `PaletteView` setter in `settings_select_button`.
 - Select triggers are about `180` logical pixels wide (`200` for clipboard primary action), expose an accessibility label, and use keys of the form `settings-select-<slug>-trigger`; option rows are `settings-select-<slug>-option-<value>` and the popup is `settings-select-<slug>-content`.
 - Preserve non-preset values: when the current setting is not in the preset list, append it as an option with a formatted label so the trigger never shows a blank selection.
-- Disable background opacity when `background_material` is `BackgroundMaterial::None`.
 - **Booleans use Rune Kit `Switch`** in a standard settings row, with the label/description on the left and the switch on the right.
 - **Free-form text uses Rune Kit `TextInput`**:
   - Font family is a single input plus an `Apply` button. `Apply` is disabled until the trimmed value differs from the saved family; `Enter` also applies. The input has key `font-family-input` and an accessible label.

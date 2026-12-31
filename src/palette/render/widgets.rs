@@ -5,7 +5,7 @@ use rune_kit::{
 };
 
 use crate::core::clipboard::{parse_color, ClipboardFilter, ClipboardItem, ClipboardKind};
-use crate::core::settings::{BackgroundMaterial, ClipboardPrimaryAction, DecimalSeparator};
+use crate::core::settings::{ClipboardPrimaryAction, DecimalSeparator};
 use crate::core::{Entry, Icon};
 use crate::ui::{
     self, color_icon_for, entry_color_icon, icon_tint, mono_icon, ColorIcon, ACTION_ICON_SIZE,
@@ -423,20 +423,6 @@ fn apply_select_value(s: &mut PaletteView, kind: SelectKind, value: &str, tx: &m
         SelectKind::FontWeight => {
             if let Ok(v) = value.parse::<u16>() {
                 s.set_font_weight(v, tx);
-            }
-        }
-        SelectKind::BackgroundMaterial => {
-            if let Some(material) = BackgroundMaterial::ALL
-                .iter()
-                .copied()
-                .find(|material| material.label() == value)
-            {
-                s.set_background_material(material, tx);
-            }
-        }
-        SelectKind::BackgroundOpacity => {
-            if let Ok(v) = value.parse::<f32>() {
-                s.set_background_opacity(v, tx);
             }
         }
         SelectKind::WindowWidth => {

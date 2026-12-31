@@ -1,4 +1,4 @@
-use rune::{El, ScrollSpec, SurfaceFit, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, SurfaceFit, Transition, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, ListRow, Select,
     SelectAppearance, TextInput,
@@ -92,6 +92,10 @@ pub(super) fn render_clipboard_header(s: &PaletteView, layer: &mut Vec<El>) -> E
                 .no_window_drag()
                 .child(filter_select),
         )
+        .transition(
+            Transition::offset(ui::sp(6.0), 0.0).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.control, k.motion.control)
 }
 
 
@@ -238,10 +242,15 @@ fn render_clipboard_preview(s: &PaletteView) -> El {
         .key("clipboard-primary-actions");
 
     col()
+        .key(format!("clipboard-preview-{}", item.id))
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
         .h_full()
+        .transition(
+            Transition::offset(0.0, ui::sp(4.0)).combined(Transition::opacity()),
+        )
+        .transition_motion(k.motion.control, k.motion.control)
         .child(
             el()
                 .grow(1.0)
