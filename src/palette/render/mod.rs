@@ -70,39 +70,81 @@ fn on_action_search_change(s: &mut PaletteView, _tx: &mut Tx) {
 
 pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     cx.keyboard_focus_only();
+    s.reduced_motion
+        .store(cx.is_reduced_motion(), std::sync::atomic::Ordering::Relaxed);
     let k = &s.kit;
+    let compact_setting = s.core.settings.compact_empty_state;
     let compact = s.compact_empty_state();
+    let progress = s.compact_progress.clamp(0.0, 1.0);
+    let content_visible = !compact || progress > 0.0;
+    let animated_compact_surface =
+        compact_setting && (compact || s.compact_motion_active() || progress < 1.0);
+    let header_height = ui::sp(HEADER_HEIGHT);
+    let expanded_panel_height = ui::sp(s.core.settings.window_height);
+    let panel_available =
+        (cx.window_height() - ui::sp(ui::window_shadow_gutter()) * 2.0).max(header_height);
+    let compact_panel_height =
+        (header_height + (expanded_panel_height - header_height) * progress).min(panel_available);
     let blur_sigma = s.core.settings.window_blur_sigma;
     let surface_opacity = s.surface_opacity();
     let mut layer = Vec::new();
     let header = render_header(s, &mut layer);
-    let body = if compact {
-        None
-    } else {
+    let body = if content_visible {
         Some(render_body(s))
-    };
-    let footer = if compact || s.clipboard_open {
-        None
     } else {
+        None
+    };
+    let footer = if content_visible && !s.clipboard_open {
         Some(render_footer(s))
+    } else {
+        None
     };
     let modal = s.modal.clone();
     let toast = s.toast.clone();
     let mut root = col()
         .key("palette-root")
         .w_full()
-        .h_full()
         .backdrop_blur(blur_sigma)
         .fill(k.c.page.alpha(surface_opacity))
         .border(ui::sp(BORDER_WIDTH), k.c.border_base)
         .radius(ui::sp(WINDOW_RADIUS))
-        .clip_rounded(ui::sp(WINDOW_RADIUS))
-        .child(header);
-    if let Some(body) = body {
-        root = root.child(body);
-    }
-    if let Some(footer) = footer {
-        root = root.child(footer);
+        .clip_rounded(ui::sp(WINDOW_RADIUS));
+    root = if animated_compact_surface {
+        root.h(compact_panel_height)
+    } else {
+        root.h_full()
+    };
+    root = root.child(header);
+    if compact_setting {
+        if content_visible {
+            let mut content = col()
+                .key("palette-content")
+                .w_full()
+                .transition(Transition::none());
+            if animated_compact_surface {
+                let expanded_content_height = (expanded_panel_height - header_height).max(0.0);
+                content = content
+                    .h(expanded_content_height)
+                    .shrink_by(0.0)
+                    .instant_changes();
+            } else {
+                content = content.grow(1.0).min_h(0.0);
+            }
+            if let Some(body) = body {
+                content = content.child(body);
+            }
+            if let Some(footer) = footer {
+                content = content.child(footer);
+            }
+            root = root.child(content);
+        }
+    } else {
+        if let Some(body) = body {
+            root = root.child(body);
+        }
+        if let Some(footer) = footer {
+            root = root.child(footer);
+        }
     }
     if let Some(panel) = results::render_action_panel(s) {
         root = root.child(panel);
@@ -147,6 +189,7 @@ fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
         .items_center()
         .gap(ui::sp(8.0))
         .h(ui::sp(HEADER_HEIGHT))
+        .shrink_by(0.0)
         .px(ui::sp(12.0))
         .window_drag_thresholded()
         .child(
@@ -316,4 +359,3 @@ pub(super) fn push_toast(layer: &mut Vec<El>, message: String, k: &Kit) {
             .build(k),
     );
 }
-

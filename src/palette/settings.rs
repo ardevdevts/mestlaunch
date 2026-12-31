@@ -131,7 +131,7 @@ impl PaletteView {
     pub(super) fn set_compact_empty_state(&mut self, enabled: bool, tx: &mut Tx) {
         self.core.settings.compact_empty_state = enabled;
         self.core.save();
-        self.sync_compact_layout(tx);
+        self.snap_compact_layout(tx);
     }
 
     pub(super) fn apply_appearance(&mut self, tx: &mut Tx) {

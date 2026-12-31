@@ -157,7 +157,7 @@ impl PaletteView {
         self.search_input.replace_text("");
         self.selected = 0;
         self.refresh_results();
-        self.sync_compact_layout(tx);
+        self.snap_compact_layout(tx);
         tx.set_title("Mestlauch");
         tx.focus("search-input", false);
     }
@@ -166,6 +166,7 @@ impl PaletteView {
         self.flush_window_position_save();
         self.visible = false;
         self.palette_focused = false;
+        self.compact_motion = None;
         self.window_animation_release_at = None;
         if let Some(window) = self
             .palette_window

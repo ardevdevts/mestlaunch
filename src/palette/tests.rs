@@ -12,10 +12,13 @@ use super::{palette_view, PaletteView};
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn test_runtime() -> (MutexGuard<'static, ()>, Runtime<PaletteView>) {
+    test_runtime_sized((860.0, 600.0))
+}
+
+fn test_runtime_sized(size: (f32, f32)) -> (MutexGuard<'static, ()>, Runtime<PaletteView>) {
     let guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     crate::runtime::init_test_profile();
     crate::runtime::reset_test_profile();
-    let size = (860.0, 600.0);
     let spec = AppSpec {
         poll: Some(PaletteView::poll),
         ..AppSpec::without_init("Mestlauch", size, palette_view)
@@ -83,6 +86,78 @@ fn palette_renders_search_and_results_and_types_into_search() {
     assert_eq!(rt.state.query, "settings");
     assert!(!rt.state.flat_entries.is_empty());
     assert!(rt.find("entry-row-0").is_some());
+}
+
+#[test]
+fn compact_results_grow_smoothly_from_the_search_input() {
+    let settings = crate::core::settings::Settings::default();
+    let outer = crate::ui::window_outer_size(
+        crate::ui::sp(settings.window_width),
+        crate::ui::sp(settings.window_height),
+    );
+    let (_guard, mut rt) = test_runtime_sized(outer);
+    rt.update(|s, tx| {
+        s.core.settings.compact_empty_state = true;
+        s.snap_compact_layout(tx);
+    });
+    rt.frame(0.0);
+    let header_height = crate::ui::sp(crate::ui::HEADER_HEIGHT);
+    let expanded_height = crate::ui::sp(rt.state.core.settings.window_height);
+    let root_height =
+        |rt: &mut Runtime<PaletteView>| rt.presented("palette-root").expect("palette root").0[3];
+    assert!((root_height(&mut rt) - header_height).abs() < 1.0);
+    assert!(rt.find("palette-content").is_none());
+
+    rt.key(key(Key::Text("settings".into()), Mods::default()));
+    rt.frame(1.0 / 60.0);
+    let first_height = root_height(&mut rt);
+    assert!(
+        first_height < expanded_height - 1.0,
+        "results must not flash at their full height before growing: {first_height} vs {expanded_height}"
+    );
+    assert!(
+        (first_height - rt.state.compact_panel_height()).abs() < 1.0,
+        "panel height must track the compact growth progress"
+    );
+    assert!(rt.state.compact_motion.is_some());
+    assert!(rt.find("palette-content").is_some());
+
+    let mut previous = first_height;
+    let mut saw_mid_growth = false;
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+        let height = root_height(&mut rt);
+        assert!(
+            height + 0.05 >= previous,
+            "window should grow smoothly without shrinking: {previous} -> {height}"
+        );
+        if height > header_height + 1.0 && height < expanded_height - 1.0 {
+            saw_mid_growth = true;
+        }
+        previous = height;
+    }
+    assert!(saw_mid_growth, "expected intermediate growth frames");
+    assert!(rt.state.compact_motion.is_none());
+    assert!((previous - expanded_height).abs() < 1.0);
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 60.0);
+    let collapse_start = root_height(&mut rt);
+    assert!(collapse_start <= expanded_height);
+    assert!(rt.find("palette-content").is_some());
+    let mut collapse_previous = collapse_start;
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+        let height = root_height(&mut rt);
+        assert!(
+            height <= collapse_previous + 0.05,
+            "window should collapse smoothly without growing: {collapse_previous} -> {height}"
+        );
+        collapse_previous = height;
+    }
+    assert!(rt.state.compact_motion.is_none());
+    assert!((collapse_previous - header_height).abs() < 1.0);
+    assert!(rt.find("palette-content").is_none());
 }
 
 #[test]

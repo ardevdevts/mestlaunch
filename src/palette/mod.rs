@@ -1,8 +1,9 @@
 use std::collections::HashMap;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use rune::{
-    AppHandle, Curve, Easing, KeyEvent, Pixels, ShortcutId, TextEdit, Tx, WindowHandle,
+    AppHandle, Curve, Easing, KeyEvent, Pixels, ShortcutId, Spring, TextEdit, Tx, WindowHandle,
 };
 use rune_kit::Kit;
 
@@ -30,6 +31,38 @@ pub mod render;
 pub(super) use settings_controls::SelectKind;
 
 const WINDOW_POSITION_SAVE_DELAY_MS: u64 = 250;
+const COMPACT_SPRING_EPSILON: f32 = 0.0005;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CompactMotion {
+    pub(super) target: f32,
+    pub(super) start: f64,
+    pub(super) origin: f32,
+    pub(super) velocity: f32,
+    pub(super) spring: Spring,
+}
+
+impl CompactMotion {
+    pub(super) fn sample(&self, now: f64) -> (f32, f32, bool) {
+        let elapsed = (now - self.start).max(0.0);
+        let duration = f64::from(self.spring.settling_duration_from(
+            self.origin,
+            self.velocity,
+            self.target,
+            COMPACT_SPRING_EPSILON,
+        ));
+        if duration <= 0.0 || elapsed >= duration {
+            return (self.target, 0.0, false);
+        }
+        let (position, velocity) =
+            self.spring
+                .sample(self.origin, self.velocity, self.target, elapsed as f32);
+        if !position.is_finite() || !velocity.is_finite() {
+            return (self.target, 0.0, false);
+        }
+        (position, velocity, true)
+    }
+}
 
 #[derive(Clone)]
 pub(super) enum PaletteRow {
@@ -113,6 +146,9 @@ pub struct PaletteView {
     pub(super) visible: bool,
     pub(super) palette_focused: bool,
     pub(super) compact_layout: bool,
+    pub(super) compact_progress: f32,
+    pub(super) compact_motion: Option<CompactMotion>,
+    pub(super) reduced_motion: AtomicBool,
     pub(super) hotkeys: Vec<ShortcutId>,
     pub(super) hotkey_targets: HashMap<u32, HotkeyTarget>,
     pub(super) hotkey_errors: Vec<String>,
@@ -139,6 +175,7 @@ impl PaletteView {
     pub fn new(app_handle: AppHandle<PaletteView>) -> Self {
         let core = AppCore::new();
         let compact_layout = core.settings.compact_empty_state;
+        let compact_progress = if compact_layout { 0.0 } else { 1.0 };
         let window_position = saved_window_placement(&core.settings).map(|p| p.position);
         let agent = crate::runtime::is_agent();
         apply_appearance_values(&core.settings);
@@ -183,6 +220,9 @@ impl PaletteView {
             visible: !agent,
             palette_focused: false,
             compact_layout,
+            compact_progress,
+            compact_motion: None,
+            reduced_motion: AtomicBool::new(false),
             hotkeys: Vec::new(),
             hotkey_targets: HashMap::new(),
             hotkey_errors: Vec::new(),
@@ -225,21 +265,101 @@ impl PaletteView {
             && self.modal.is_none()
     }
 
+    pub(super) fn compact_panel_height(&self) -> f32 {
+        let compact_height = ui::sp(HEADER_HEIGHT);
+        let expanded_height = ui::sp(self.core.settings.window_height);
+        let progress = self.compact_progress.clamp(0.0, 1.0);
+        compact_height + (expanded_height - compact_height) * progress
+    }
+
+    fn resize_palette_panel(&self, panel_height: f32, tx: &mut Tx) {
+        let width = ui::sp(self.core.settings.window_width);
+        let (width, height) = ui::window_outer_size(width, panel_height);
+        if tx.window_key() == Some("settings") {
+            if let Some(handle) = self
+                .palette_window
+                .clone()
+                .filter(|handle| !handle.is_closed())
+            {
+                self.app_handle.update_window(&handle, move |_s, tx| {
+                    tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
+                    tx.resize_window_instant((width, height));
+                });
+            }
+            return;
+        }
+        tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
+        tx.resize_window_instant((width, height));
+    }
+
     pub(super) fn sync_compact_layout(&mut self, tx: &mut Tx) {
         let compact = self.compact_empty_state();
         if compact == self.compact_layout {
             return;
         }
+        let now = tx.clock();
+        let (origin, velocity) = self
+            .compact_motion
+            .and_then(|motion| {
+                let (position, velocity, moving) = motion.sample(now);
+                moving.then_some((position, velocity))
+            })
+            .unwrap_or((self.compact_progress, 0.0));
+        let target = if compact { 0.0 } else { 1.0 };
         self.compact_layout = compact;
-        let width = ui::sp(self.core.settings.window_width);
-        let height = ui::sp(if compact {
-            HEADER_HEIGHT
+        if self.reduced_motion.load(Ordering::Relaxed)
+            || ((origin - target).abs() <= COMPACT_SPRING_EPSILON
+                && velocity.abs() <= COMPACT_SPRING_EPSILON * 10.0)
+        {
+            self.compact_progress = target;
+            self.compact_motion = None;
         } else {
-            self.core.settings.window_height
-        });
-        let (width, height) = ui::window_outer_size(width, height);
-        tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
-        tx.resize_window_instant((width, height));
+            self.compact_progress = origin.clamp(0.0, 1.0);
+            self.compact_motion = Some(CompactMotion {
+                target,
+                start: now,
+                origin,
+                velocity,
+                spring: self.kit.motion.overlay,
+            });
+            tx.wake_after(Duration::ZERO);
+        }
+        let height = self.compact_panel_height();
+        self.resize_palette_panel(height, tx);
+    }
+
+    pub(super) fn snap_compact_layout(&mut self, tx: &mut Tx) {
+        let compact = self.compact_empty_state();
+        self.compact_layout = compact;
+        self.compact_progress = if compact { 0.0 } else { 1.0 };
+        self.compact_motion = None;
+        let height = self.compact_panel_height();
+        self.resize_palette_panel(height, tx);
+    }
+
+    pub(super) fn compact_motion_active(&self) -> bool {
+        self.compact_motion.is_some()
+    }
+
+    fn step_compact_motion(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(motion) = self.compact_motion else {
+            return false;
+        };
+        let (position, _, moving) = if self.reduced_motion.load(Ordering::Relaxed) {
+            (motion.target, 0.0, false)
+        } else {
+            motion.sample(now)
+        };
+        self.compact_progress = position.clamp(0.0, 1.0);
+        if moving {
+            tx.wake_after(Duration::ZERO);
+        } else {
+            self.compact_progress = motion.target;
+            self.compact_motion = None;
+        }
+        let height = self.compact_panel_height();
+        self.resize_palette_panel(height, tx);
+        true
     }
 
     pub(super) fn on_placement(
@@ -439,8 +559,11 @@ impl PaletteView {
         self.capture_clipboard_now(tx);
     }
 
-    pub(super) fn poll(&mut self, _now: f64, tx: &mut Tx) -> bool {
+    pub(super) fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        if self.step_compact_motion(now, tx) {
+            changed = true;
+        }
         if !self.services_started && self.runtime_services {
             self.services_started = true;
             self.start_tray();
