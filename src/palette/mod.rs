@@ -27,6 +27,7 @@ mod input;
 mod lifecycle;
 mod settings;
 mod settings_controls;
+mod settings_files;
 
 #[cfg(test)]
 mod tests;
@@ -171,6 +172,8 @@ pub struct PaletteView {
     pub(super) clipboard_rename_input: TextEdit,
     pub(super) file_rename_input: TextEdit,
     pub(super) clipboard_ignore_input: TextEdit,
+    pub(super) files_ignore_input: TextEdit,
+    pub(super) files_max_results_input: TextEdit,
     pub(super) query: String,
     pub(super) sections: Vec<Section>,
     pub(super) flat_entries: Vec<RankedEntry>,
@@ -267,6 +270,9 @@ impl PaletteView {
         }
         let (file_action_tx, file_action_rx) = mpsc::channel::<FileMutationResult>();
         core.set_file_action_sender(file_action_tx);
+        let files_ignore_input = TextEdit::new(core.settings.files_ignore_patterns.join(", "));
+        let files_max_results_input =
+            TextEdit::new(core.settings.files_max_results.to_string());
         let mut view = Self {
             kit,
             font_family_input: TextEdit::new(core.settings.font_family.clone()),
@@ -280,6 +286,8 @@ impl PaletteView {
             clipboard_rename_input: TextEdit::new(""),
             file_rename_input: TextEdit::new(""),
             clipboard_ignore_input: TextEdit::new(""),
+            files_ignore_input,
+            files_max_results_input,
             query: String::new(),
             sections: Vec::new(),
             flat_entries: Vec::new(),

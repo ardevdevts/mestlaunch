@@ -379,7 +379,11 @@ impl AppCore {
                 self.settings.reset_files_settings();
                 self.save();
                 if let Some(index) = self.files_index() {
-                    index.rescan(&self.settings);
+                    if index.started() {
+                        index.rescan(&self.settings);
+                    } else {
+                        index.apply_settings(&self.settings);
+                    }
                 }
                 vec![
                     Effect::RefreshEntries,

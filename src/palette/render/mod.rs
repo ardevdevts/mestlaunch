@@ -16,6 +16,7 @@ mod files;
 mod results;
 mod settings;
 mod settings_clipboard;
+mod settings_files;
 mod settings_lists;
 mod widgets;
 
