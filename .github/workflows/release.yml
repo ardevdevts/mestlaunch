@@ -69,39 +69,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  build-windows:
-    name: Build Windows executable (x64)
-    needs: test
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: windows-release
-
-      - name: Build release
-        run: cargo build --release --locked
-
-      - name: Stage executable
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/mestlaunch.exe "dist/mestlauch-${{ github.ref_name }}-windows-x64.exe"
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-exe
-          path: dist/mestlauch-${{ github.ref_name }}-windows-x64.exe
-          if-no-files-found: error
-
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build-linux, build-windows]
+    needs: [build-linux]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
