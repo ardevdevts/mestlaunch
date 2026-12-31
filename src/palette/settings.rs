@@ -141,10 +141,6 @@ impl PaletteView {
         let backdrop = window_backdrop_for_settings(&self.core.settings);
         let window_opacity = self.core.settings.window_opacity;
         let current_is_settings = tx.window_key() == Some("settings");
-        tx.set_window_backdrop(backdrop);
-        if !cfg!(target_os = "macos") {
-            tx.set_window_opacity(window_opacity);
-        }
         if current_is_settings {
             if let Some(palette) = self.palette_window.clone() {
                 if !palette.is_closed() {
@@ -159,18 +155,12 @@ impl PaletteView {
                 }
             }
         } else {
+            tx.set_window_backdrop(backdrop);
+            if !cfg!(target_os = "macos") {
+                tx.set_window_opacity(window_opacity);
+            }
             tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
             tx.resize_window_instant((palette_width, palette_height));
-            if let Some(settings) = self.settings_window.clone() {
-                if !settings.is_closed() {
-                    self.app_handle.update_window(&settings, move |_s, tx| {
-                        tx.set_window_backdrop(backdrop);
-                        if !cfg!(target_os = "macos") {
-                            tx.set_window_opacity(window_opacity);
-                        }
-                    });
-                }
-            }
         }
     }
 
@@ -221,10 +211,8 @@ impl PaletteView {
             }
             self.settings_window = None;
         }
-        let backdrop = window_backdrop_for_settings(&self.core.settings);
-        let window_opacity = self.core.settings.window_opacity;
-        let settings_size = ui::window_outer_size(ui::sp(900.0), ui::sp(680.0));
-        let min_size = ui::window_outer_size(ui::sp(720.0), ui::sp(520.0));
+        let settings_size = (ui::sp(900.0), ui::sp(680.0));
+        let min_size = (ui::sp(720.0), ui::sp(520.0));
         let spec = SharedWindowSpec::new(
             "settings",
             "Mestlauch Settings",
@@ -234,22 +222,15 @@ impl PaletteView {
         .min_size(min_size)
         .options(
             WindowOptions::default()
-                .borderless(true)
                 .resizable(true)
-                .transparent(true)
-                .min_size(min_size)
-                .windows(|options| options.undecorated_shadow(true)),
+                .min_size(min_size),
         )
-        .window_backdrop(backdrop)
+        .window_backdrop(rune::WindowBackdrop::None)
         .color_scheme(rune::ColorScheme::Dark)
         .on_key_capture(PaletteView::on_settings_key_capture)
         .on_close(PaletteView::on_settings_closed)
         .poll(PaletteView::poll);
         let handle = tx.open_shared_window(spec);
-        handle.set_window_backdrop(backdrop);
-        if !cfg!(target_os = "macos") {
-            handle.set_opacity(window_opacity, None);
-        }
         self.settings_window = Some(handle);
     }
 

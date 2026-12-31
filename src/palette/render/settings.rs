@@ -2,7 +2,7 @@ use rune::{Cx, El, ScrollSpec, Transition, Tx, col, row, text};
 use rune_kit::{Callout, Kit, Sidebar, SidebarRow, TextInput};
 
 use crate::core::{ActionCommand, EntryKind, Icon as CoreIcon, SettingsTab};
-use crate::ui::{self, color_icon_for, mono_icon, BORDER_WIDTH, WINDOW_RADIUS};
+use crate::ui::{self, color_icon_for, mono_icon};
 
 use super::super::settings_controls::SelectKind;
 use super::super::PaletteView;
@@ -33,11 +33,7 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         .key("settings-root")
         .w_full()
         .h_full()
-        .backdrop_blur(s.core.settings.window_blur_sigma)
-        .fill(k.c.page.alpha(s.surface_opacity()))
-        .border(ui::sp(BORDER_WIDTH), k.c.border_base)
-        .radius(ui::sp(WINDOW_RADIUS))
-        .clip_rounded(ui::sp(WINDOW_RADIUS))
+        .fill(k.c.page)
         .child(
             row()
                 .grow(1.0)
@@ -61,19 +57,7 @@ pub fn settings_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     if let Some((message, _)) = s.toast.clone() {
         super::push_toast(&mut layer, message, k);
     }
-    let panel = super::with_window_shadow(super::with_backdrop_material(
-        root,
-        s.core.settings.window_blur_sigma,
-    ));
-    let gutter = ui::sp(ui::window_shadow_gutter());
-    let frame = col()
-        .key("settings-frame")
-        .w_full()
-        .h_full()
-        .px(gutter)
-        .py(gutter)
-        .child(panel);
-    rune_kit::root(frame, layer)
+    rune_kit::root(root, layer)
 }
 
 fn render_settings_sidebar(s: &PaletteView) -> El {
@@ -113,7 +97,7 @@ fn render_settings_sidebar(s: &PaletteView) -> El {
     col()
         .w(ui::sp(220.0))
         .h_full()
-        .fill(k.c.bg_base.alpha(s.surface_opacity()))
+        .fill(k.c.bg_base)
         .border_sides([0.0, ui::sp(1.0), 0.0, 0.0], k.c.border_base)
         .child(sidebar.build(k))
 }
@@ -126,7 +110,6 @@ fn render_settings_page_header(s: &PaletteView) -> El {
         .px(ui::sp(16.0))
         .pt(ui::sp(16.0))
         .pb(ui::sp(8.0))
-        .window_drag_thresholded()
         .child(
             text(tab.title())
                 .font(k.ty.body_medium)

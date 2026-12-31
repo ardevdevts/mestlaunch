@@ -458,7 +458,7 @@ fn settings_window_exposes_blur_and_opacity_controls() {
 }
 
 #[test]
-fn window_shadow_gutter_insets_the_visible_panels() {
+fn window_shadow_gutter_insets_the_palette_panel() {
     let (_guard, mut rt) = test_runtime();
     let gutter = crate::ui::sp(crate::ui::window_shadow_gutter());
     let (frame, _) = rt.presented("palette-frame").expect("palette frame");
@@ -472,13 +472,14 @@ fn window_shadow_gutter_insets_the_visible_panels() {
     open_settings_window(&mut rt);
     rt.with_window("settings", |settings_rt| {
         settings_rt.frame(0.0);
-        let (frame, _) = settings_rt
-            .presented("settings-frame")
-            .expect("settings frame");
         let (root, _) = settings_rt.presented("settings-root").expect("settings root");
-        assert!((root[0] - frame[0] - gutter).abs() < 0.5);
-        assert!((root[1] - frame[1] - gutter).abs() < 0.5);
+        assert!((root[0] - 0.0).abs() < 0.5);
+        assert!((root[1] - 0.0).abs() < 0.5);
         assert!(root[2] > 0.0 && root[3] > 0.0);
+        assert!(settings_rt
+            .instances
+            .iter()
+            .all(|inst| inst.params[1] != rune::render::KIND_BACKDROP_BLUR));
     })
     .unwrap();
 }
