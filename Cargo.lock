@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "mestlaunch"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "embed-resource",
  "globset",
