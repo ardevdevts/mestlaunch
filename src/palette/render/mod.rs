@@ -5,9 +5,7 @@ use rune_kit::{
 };
 
 use crate::core::{Icon as CoreIcon, SettingsTab};
-use crate::ui::{
-    self, mono_icon, BORDER_WIDTH, FOOTER_HEIGHT, HEADER_HEIGHT, WINDOW_RADIUS,
-};
+use crate::ui::{self, mono_icon, BORDER_WIDTH, FOOTER_HEIGHT, HEADER_HEIGHT};
 
 use super::{ModalState, PaletteView};
 
@@ -29,7 +27,7 @@ pub(super) fn with_window_shadow(el: El) -> El {
         el.shadow(
             ui::sp(ui::WINDOW_SHADOW_Y),
             ui::sp(ui::WINDOW_SHADOW_BLUR),
-            Color::srgba(0x00000099),
+            Color::srgba(0x000000CC),
         )
     } else {
         el
@@ -96,6 +94,7 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     let compact_panel_height =
         (header_height + (expanded_panel_height - header_height) * progress).min(panel_available);
     let blur_sigma = s.core.settings.window_blur_sigma;
+    let window_radius = ui::sp(s.core.settings.window_radius);
     let surface_opacity = s.surface_opacity();
     let mut layer = Vec::new();
     let header = render_header(s, &mut layer);
@@ -117,8 +116,8 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
         .backdrop_blur(blur_sigma)
         .fill(k.c.page.alpha(surface_opacity))
         .border(ui::sp(BORDER_WIDTH), k.c.border_base)
-        .radius(ui::sp(WINDOW_RADIUS))
-        .clip_rounded(ui::sp(WINDOW_RADIUS));
+        .radius(window_radius)
+        .clip_rounded(window_radius);
     root = if animated_compact_surface {
         root.h(compact_panel_height)
     } else {
@@ -165,7 +164,17 @@ pub(super) fn palette_view(s: &PaletteView, cx: &mut Cx<PaletteView>) -> El {
     if let Some((message, _)) = toast {
         push_toast(&mut layer, message, k);
     }
-    let panel = with_window_shadow(with_backdrop_material(root, blur_sigma));
+    let mut shadow_surface = col()
+        .key("palette-shadow")
+        .w_full()
+        .radius(window_radius);
+    shadow_surface = if animated_compact_surface {
+        shadow_surface.h(compact_panel_height)
+    } else {
+        shadow_surface.h_full()
+    };
+    let panel = with_window_shadow(shadow_surface)
+        .child(with_backdrop_material(root, blur_sigma));
     let gutter = ui::sp(ui::window_shadow_gutter());
     let frame = col()
         .key("palette-frame")

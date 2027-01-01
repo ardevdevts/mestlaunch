@@ -9,6 +9,7 @@ pub enum SelectKind {
     FontWeight,
     WindowWidth,
     WindowHeight,
+    WindowRadius,
     WindowBlurSigma,
     DecimalSeparator,
     ClipboardRetention,
@@ -114,6 +115,14 @@ pub fn options_for(kind: SelectKind, settings: &Settings) -> SelectOptions {
                 .map(|height| (format_pixels(height), height.to_string()))
                 .collect();
             let current = settings.window_height;
+            finish(choices, current.to_string(), || format_pixels(current))
+        }
+        SelectKind::WindowRadius => {
+            let choices = [0.0f32, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0]
+                .into_iter()
+                .map(|radius| (format_pixels(radius), radius.to_string()))
+                .collect();
+            let current = settings.window_radius;
             finish(choices, current.to_string(), || format_pixels(current))
         }
         SelectKind::WindowBlurSigma => {

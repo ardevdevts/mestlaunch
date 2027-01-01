@@ -116,6 +116,16 @@ impl PaletteView {
         self.apply_appearance(tx);
     }
 
+    pub(super) fn set_window_radius(&mut self, radius: f32, tx: &mut Tx) {
+        self.core.settings.window_radius = if radius.is_finite() {
+            radius.clamp(0.0, 32.0)
+        } else {
+            ui::WINDOW_RADIUS
+        };
+        self.core.save();
+        self.apply_appearance(tx);
+    }
+
     pub(super) fn set_window_width(&mut self, width: f32, tx: &mut Tx) {
         self.core.settings.window_width = width.clamp(480.0, 1600.0);
         self.core.save();

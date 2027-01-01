@@ -27,9 +27,9 @@ pub const BORDER_WIDTH: f32 = 1.0;
 pub const WINDOW_RADIUS: f32 = 16.0;
 #[cfg(test)]
 pub const WINDOW_SURFACE_RADIUS: f32 = WINDOW_RADIUS - BORDER_WIDTH;
-pub const WINDOW_SHADOW_GUTTER: f32 = 40.0;
-pub const WINDOW_SHADOW_Y: f32 = 8.0;
-pub const WINDOW_SHADOW_BLUR: f32 = 28.0;
+pub const WINDOW_SHADOW_GUTTER: f32 = 80.0;
+pub const WINDOW_SHADOW_Y: f32 = 12.0;
+pub const WINDOW_SHADOW_BLUR: f32 = 40.0;
 
 pub fn set_ui_scale(scale: f32) {
     UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);

@@ -273,6 +273,20 @@ fn render_settings_general(s: &PaletteView, layer: &mut Vec<El>) -> El {
             k,
         ),
         settings_row_item(
+            "Window border radius",
+            "Corner rounding of the launcher window",
+            settings_select_button(
+                s,
+                SelectKind::WindowRadius,
+                180.0,
+                "Window border radius",
+                false,
+                k,
+                layer,
+            ),
+            k,
+        ),
+        settings_row_item(
             "Compact empty state",
             "Show only the search bar when there is no query",
             switch(

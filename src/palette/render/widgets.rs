@@ -435,6 +435,11 @@ fn apply_select_value(s: &mut PaletteView, kind: SelectKind, value: &str, tx: &m
                 s.set_window_height(v, tx);
             }
         }
+        SelectKind::WindowRadius => {
+            if let Ok(v) = value.parse::<f32>() {
+                s.set_window_radius(v, tx);
+            }
+        }
         SelectKind::WindowBlurSigma => {
             if let Ok(v) = value.parse::<f32>() {
                 s.set_window_blur_sigma(v, tx);

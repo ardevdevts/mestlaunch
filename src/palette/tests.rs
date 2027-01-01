@@ -544,8 +544,27 @@ fn settings_window_exposes_blur_and_opacity_controls() {
             .is_some());
         assert!(settings_rt.find("window-opacity-input").is_some());
         assert!(settings_rt.find("apply-window-opacity").is_some());
+        assert!(settings_rt
+            .find("settings-select-window-border-radius-trigger")
+            .is_some());
     })
     .unwrap();
+}
+
+#[test]
+fn palette_paints_window_shadow_with_backdrop_blur() {
+    let (_guard, mut rt) = test_runtime();
+    assert!(rt
+        .instances
+        .iter()
+        .any(|inst| inst.params[1] == rune::render::KIND_SHADOW));
+
+    rt.update(|s, tx| s.set_window_blur_sigma(0.0, tx));
+    rt.frame(1.0 / 30.0);
+    assert!(rt
+        .instances
+        .iter()
+        .any(|inst| inst.params[1] == rune::render::KIND_SHADOW));
 }
 
 #[test]
@@ -573,6 +592,62 @@ fn window_shadow_gutter_insets_the_palette_panel() {
             .all(|inst| inst.params[1] != rune::render::KIND_BACKDROP_BLUR));
     })
     .unwrap();
+}
+
+#[test]
+fn window_radius_setting_is_configurable_and_clamped() {
+    let (_guard, mut rt) = test_runtime();
+    assert_eq!(rt.state.core.settings.window_radius, 16.0);
+
+    rt.update(|s, tx| s.set_window_radius(8.0, tx));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.core.settings.window_radius, 8.0);
+    assert_eq!(crate::storage::load_settings().window_radius, 8.0);
+
+    let options = super::settings_controls::options_for(
+        SelectKind::WindowRadius,
+        &rt.state.core.settings,
+    );
+    assert_eq!(options.current_label, "8 px");
+    assert!(options
+        .choices
+        .iter()
+        .any(|(label, value)| label == "8 px" && value == "8"));
+    assert_eq!(
+        options
+            .choices
+            .first()
+            .map(|(label, value)| (label.as_str(), value.as_str())),
+        Some(("0 px", "0"))
+    );
+
+    let custom = Settings {
+        window_radius: 13.0,
+        ..Default::default()
+    };
+    let options = super::settings_controls::options_for(SelectKind::WindowRadius, &custom);
+    assert_eq!(options.current_label, "13 px");
+    assert!(options
+        .choices
+        .iter()
+        .any(|(label, value)| label == "13 px" && value == "13"));
+
+    rt.update(|s, tx| s.set_window_radius(-2.0, tx));
+    assert_eq!(rt.state.core.settings.window_radius, 0.0);
+    rt.update(|s, tx| s.set_window_radius(99.0, tx));
+    assert_eq!(rt.state.core.settings.window_radius, 32.0);
+    rt.update(|s, tx| s.set_window_radius(f32::NAN, tx));
+    assert_eq!(rt.state.core.settings.window_radius, 16.0);
+
+    let mut settings = Settings {
+        window_radius: 99.0,
+        ..Default::default()
+    };
+    settings.clamp_appearance();
+    assert_eq!(settings.window_radius, 32.0);
+    settings.window_radius = f32::INFINITY;
+    settings.clamp_appearance();
+    assert_eq!(settings.window_radius, 16.0);
 }
 
 #[test]
