@@ -283,6 +283,7 @@ fn render_footer(s: &PaletteView) -> El {
         Some(("Actions", vec!["Ctrl", "K"], CoreIcon::Sliders))
     };
 
+    let capsule_radius = ui::sp(999.0);
     let primary_button = Button::new(primary_label)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
@@ -298,6 +299,7 @@ fn render_footer(s: &PaletteView) -> El {
             }
         })
         .build(k)
+        .radius(capsule_radius)
         .key("primary-action");
 
     let mut controls = row().items_center().gap(ui::sp(6.0)).child(primary_button);
@@ -321,6 +323,7 @@ fn render_footer(s: &PaletteView) -> El {
                 }
             })
             .build(k)
+            .radius(capsule_radius)
             .key("actions-button");
         controls = controls.child(secondary_button);
     }
@@ -333,6 +336,7 @@ fn render_footer(s: &PaletteView) -> El {
             s.open_settings_window(SettingsTab::General, tx);
         })
         .build(k)
+        .radius(capsule_radius)
         .key("menu-button");
 
     let island_height = ui::sp(40.0);
@@ -343,10 +347,10 @@ fn render_footer(s: &PaletteView) -> El {
             .items_center()
             .justify_center()
             .px(ui::sp(4.0))
-            .radius(k.radius.lg)
+            .radius(capsule_radius)
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_base)
-            .clip_rounded(k.radius.lg)
+            .clip_rounded(capsule_radius)
             .child(menu_button),
         &k.elevation.floating,
     );
@@ -357,10 +361,10 @@ fn render_footer(s: &PaletteView) -> El {
             .items_center()
             .px(ui::sp(4.0))
             .gap(ui::sp(4.0))
-            .radius(k.radius.lg)
+            .radius(capsule_radius)
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_base)
-            .clip_rounded(k.radius.lg)
+            .clip_rounded(capsule_radius)
             .child(controls),
         &k.elevation.floating,
     );
