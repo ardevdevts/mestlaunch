@@ -89,6 +89,7 @@ impl AppCore {
             }
             ActionCommand::ClearHotkey { preference_key } => {
                 self.settings.entry_hotkeys.remove(preference_key);
+                self.settings.cleared_hotkeys.insert(preference_key.clone());
                 self.save();
                 vec![
                     Effect::RefreshHotkeys,

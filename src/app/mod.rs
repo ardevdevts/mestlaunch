@@ -231,6 +231,20 @@ impl AppCore {
         self.all_commands().into_iter().find(|command| command.id == id)
     }
 
+    /// The hotkey currently bound to a preference key, including a command's
+    /// default hotkey when it has not been cleared or replaced.
+    pub fn effective_hotkey(&self, preference_key: &str) -> Option<Hotkey> {
+        if let Some(hotkey) = self.settings.entry_hotkeys.get(preference_key) {
+            return Some(hotkey.clone());
+        }
+        if self.settings.cleared_hotkeys.contains(preference_key) {
+            return None;
+        }
+        let command_id = preference_key.strip_prefix("cmd:")?;
+        self.command_by_id(command_id)
+            .and_then(|command| command.default_hotkey)
+    }
+
     pub(super) fn files_index(&self) -> Option<&Arc<FileIndexService>> {
         self.features
             .iter()

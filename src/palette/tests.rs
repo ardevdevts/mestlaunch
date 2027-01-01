@@ -2914,6 +2914,81 @@ fn emoji_view_category_and_skin_dropdowns_work_from_keyboard() {
 }
 
 #[test]
+fn emoji_default_hotkey_is_surfaced_in_actions_and_clear_disables_it() {
+    let (_guard, mut rt) = test_runtime();
+    let key = "cmd:emoji-picker";
+    let default = Hotkey::parse("ctrl+alt+e").unwrap();
+    let custom = Hotkey::parse("ctrl+shift+e").unwrap();
+    assert_eq!(rt.state.core.effective_hotkey(key), Some(default.clone()));
+    assert!(rt.state.core.bindings().iter().any(|binding| {
+        binding.hotkey == default
+            && binding.target
+                == crate::core::hotkey::HotkeyTarget::RunCommand("emoji-picker".into())
+    }));
+    let entry = rt
+        .state
+        .core
+        .entry_by_preference_key(key)
+        .expect("emoji picker entry");
+    let configure = rt
+        .state
+        .core
+        .actions_for(&entry, now_secs())
+        .into_iter()
+        .find(|action| action.title == "Configure Command")
+        .expect("configure command submenu");
+    assert!(configure
+        .children
+        .iter()
+        .any(|action| action.title == "Delete Hotkey"));
+
+    rt.update(|s, _| s.core.set_hotkey(key, custom.clone()));
+    assert_eq!(rt.state.core.effective_hotkey(key), Some(custom.clone()));
+    let bindings = rt.state.core.bindings();
+    assert!(bindings.iter().any(|binding| {
+        binding.hotkey == custom
+            && binding.target
+                == crate::core::hotkey::HotkeyTarget::OpenEntry(key.into())
+    }));
+    assert!(!bindings.iter().any(|binding| binding.hotkey == default));
+
+    rt.update(|s, tx| {
+        let effects = s.core.execute(
+            &ActionCommand::ClearHotkey {
+                preference_key: key.into(),
+            },
+            "",
+            now_secs(),
+        );
+        assert!(effects.iter().any(|effect| matches!(effect, Effect::RefreshHotkeys)));
+        s.apply_effects(effects, tx);
+    });
+    assert_eq!(rt.state.core.effective_hotkey(key), None);
+    assert!(rt.state.core.settings.cleared_hotkeys.contains(key));
+    assert!(!rt.state.core.bindings().iter().any(|binding| {
+        binding.hotkey == custom
+            || binding.target == crate::core::hotkey::HotkeyTarget::RunCommand("emoji-picker".into())
+            || binding.target == crate::core::hotkey::HotkeyTarget::OpenEntry(key.into())
+    }));
+    let entry = rt
+        .state
+        .core
+        .entry_by_preference_key(key)
+        .expect("emoji picker entry");
+    let configure = rt
+        .state
+        .core
+        .actions_for(&entry, now_secs())
+        .into_iter()
+        .find(|action| action.title == "Configure Command")
+        .expect("configure command submenu");
+    assert!(!configure
+        .children
+        .iter()
+        .any(|action| action.title == "Delete Hotkey"));
+}
+
+#[test]
 fn emoji_view_ctrl_k_action_panel_lists_emoji_actions_and_skin_tones() {
     let (_guard, mut rt) = test_runtime();
     open_emoji_via_command(&mut rt);

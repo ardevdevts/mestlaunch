@@ -16,7 +16,15 @@ fn candidate_score(query: &str, candidate: &str, field_rank: i64) -> Option<i64>
     Some(tier_weight(matched.tier) + field_rank * 100 + matched.shape())
 }
 
-fn match_def(def: &EmojiDef, raw: &str, normalized: &str) -> Option<i64> {
+fn match_def(
+    def: &EmojiDef,
+    raw: &str,
+    shortcode_query: &str,
+    normalized: &str,
+) -> Option<i64> {
+    if !shortcode_query.is_empty() && def.shortcode.eq_ignore_ascii_case(shortcode_query) {
+        return Some(30_000);
+    }
     if normalized.is_empty() {
         // Punctuation-only queries such as ":)" match emoticon tags verbatim.
         if raw.is_empty() {
@@ -43,15 +51,16 @@ fn match_def(def: &EmojiDef, raw: &str, normalized: &str) -> Option<i64> {
     best
 }
 
-fn query_parts(query: &str) -> (String, String) {
+fn query_parts(query: &str) -> (String, String, String) {
     let trimmed = query.trim();
     if trimmed.is_empty() || trimmed == ":" {
-        return (String::new(), String::new());
+        return (String::new(), String::new(), String::new());
     }
     let stripped = trimmed.strip_prefix(':').unwrap_or(trimmed);
     let stripped = stripped.strip_suffix(':').unwrap_or(stripped);
-    let normalized = normalize(stripped.trim());
-    (trimmed.to_string(), normalized)
+    let shortcode = stripped.trim().to_string();
+    let normalized = normalize(&shortcode);
+    (trimmed.to_string(), shortcode, normalized)
 }
 
 pub fn score_emoji_query(def: &EmojiDef, query: &str) -> Option<i64> {
@@ -59,8 +68,8 @@ pub fn score_emoji_query(def: &EmojiDef, query: &str) -> Option<i64> {
     if trimmed.is_empty() || trimmed == ":" {
         return Some(0);
     }
-    let (raw, normalized) = query_parts(query);
-    match_def(def, &raw, &normalized)
+    let (raw, shortcode, normalized) = query_parts(query);
+    match_def(def, &raw, &shortcode, &normalized)
 }
 
 pub fn emoji_matches(def: &EmojiDef, query: &str) -> bool {
@@ -79,13 +88,13 @@ pub fn search_catalog(query: &str, category: Option<EmojiCategory>) -> Vec<usize
             .map(|(index, _)| index)
             .collect();
     }
-    let (raw, normalized) = query_parts(query);
+    let (raw, shortcode, normalized) = query_parts(query);
     let mut scored: Vec<(i64, usize)> = Vec::new();
     for (index, def) in ALL_EMOJIS.iter().enumerate() {
         if category.is_some_and(|c| def.category != c) {
             continue;
         }
-        if let Some(score) = match_def(def, &raw, &normalized) {
+        if let Some(score) = match_def(def, &raw, &shortcode, &normalized) {
             scored.push((score, index));
         }
     }
@@ -106,6 +115,18 @@ mod tests {
         assert_eq!(ALL_EMOJIS[wave[0]].shortcode, "wave");
         let thumbs = search_catalog("thumbs up", None);
         assert_eq!(ALL_EMOJIS[thumbs[0]].emoji, "👍");
+    }
+
+    #[test]
+    fn exact_shortcodes_distinguish_plus_and_minus_one() {
+        let down = search_catalog(":-1:", None);
+        assert_eq!(ALL_EMOJIS[down[0]].shortcode, "-1");
+        assert_eq!(ALL_EMOJIS[down[0]].emoji, "👎");
+        let up = search_catalog(":+1:", None);
+        assert_eq!(ALL_EMOJIS[up[0]].shortcode, "+1");
+        assert_eq!(ALL_EMOJIS[up[0]].emoji, "👍");
+        let down_plain = search_catalog("-1", None);
+        assert_eq!(ALL_EMOJIS[down_plain[0]].shortcode, "-1");
     }
 
     #[test]

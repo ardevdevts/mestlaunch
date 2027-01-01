@@ -111,9 +111,7 @@ fn render_entry_row(s: &PaletteView, entry_index: usize, k: &Kit) -> El {
         .cloned();
     let hotkey = s
         .core
-        .settings
-        .entry_hotkeys
-        .get(&entry.preference_key)
+        .effective_hotkey(&entry.preference_key)
         .map(|hotkey| hotkey.display());
     let favorite = s.core.settings.is_favorite(&entry.preference_key);
 
@@ -305,18 +303,13 @@ pub(super) fn render_modal(s: &PaletteView, modal: ModalState, layer: &mut Vec<E
                 HotkeyTarget::ToggleLauncher => {
                     Some(s.core.settings.launcher_hotkey.display())
                 }
-                HotkeyTarget::OpenEntry(key) => s
-                    .core
-                    .settings
-                    .entry_hotkeys
-                    .get(key)
-                    .map(|hotkey| hotkey.display()),
+                HotkeyTarget::OpenEntry(key) => {
+                    s.core.effective_hotkey(key).map(|hotkey| hotkey.display())
+                }
 
                 HotkeyTarget::RunCommand(id) => s
                     .core
-                    .settings
-                    .entry_hotkeys
-                    .get(&format!("cmd:{id}"))
+                    .effective_hotkey(&format!("cmd:{id}"))
                     .map(|hotkey| hotkey.display()),
             };
             let mut dialog = Dialog::new("hotkey-recorder", title)

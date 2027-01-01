@@ -199,6 +199,32 @@ mod tests {
     }
 
     #[test]
+    fn holding_hands_keeps_the_interior_handshake_unmodified() {
+        let (_, hands) =
+            find_emoji_by_shortcode("people_holding_hands").expect("people holding hands");
+        assert_eq!(hands.glyph(EmojiSkinTone::Light), "🧑🏻‍🤝‍🧑🏻");
+        assert_eq!(hands.glyph(EmojiSkinTone::Medium), "🧑🏽‍🤝‍🧑🏽");
+        assert_eq!(hands.glyph(EmojiSkinTone::Dark), "🧑🏿‍🤝‍🧑🏿");
+        for tone in [
+            EmojiSkinTone::Light,
+            EmojiSkinTone::MediumLight,
+            EmojiSkinTone::Medium,
+            EmojiSkinTone::MediumDark,
+            EmojiSkinTone::Dark,
+        ] {
+            let glyph = hands.glyph(tone);
+            assert!(glyph.contains("🤝‍"), "handshake must be followed by ZWJ: {glyph}");
+            assert!(!glyph.contains("🤝🏻"));
+            assert!(!glyph.contains("🤝🏼"));
+            assert!(!glyph.contains("🤝🏽"));
+            assert!(!glyph.contains("🤝🏾"));
+            assert!(!glyph.contains("🤝🏿"));
+        }
+        let (_, family) = find_emoji_by_shortcode("family").expect("family");
+        assert!(!family.supports_tone(), "family has no Unicode tone variants");
+    }
+
+    #[test]
     fn tone_variants_are_complete_and_distinct() {
         for emoji in ALL_EMOJIS {
             if emoji.supports_tone() {
