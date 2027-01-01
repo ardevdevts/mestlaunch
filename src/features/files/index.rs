@@ -40,7 +40,7 @@ pub struct IndexStatus {
 }
 
 /// Owns the atomic snapshot, config, recent list, serialized scan worker, and
-/// recursive scope watchers.
+/// bounded scope watchers.
 ///
 /// Readers clone the snapshot under a short read lock and never wait on a scan.
 /// Scans are cooperative and swap the snapshot only on completion; cancelling
@@ -318,7 +318,7 @@ impl FileIndexService {
         }
     }
 
-    /// Lazy start: loads the warm cache and recent list, starts the recursive
+    /// Lazy start: loads the warm cache and recent list, starts the bounded
     /// scope watchers, then scans in the background. A second call is a no-op.
     pub fn ensure_started(self: &Arc<Self>, settings: &Settings) {
         if self.started.swap(true, Ordering::SeqCst) {

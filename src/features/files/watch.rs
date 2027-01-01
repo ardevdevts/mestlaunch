@@ -1,15 +1,19 @@
-//! Recursive filesystem watcher with burst debouncing (spec §6.4).
+//! Bounded filesystem watcher with burst debouncing (spec §6.4).
 //!
-//! Each available scope root gets its own recursive `notify` watcher (inotify
-//! on Linux, ReadDirectoryChangesW on Windows). A single trailing debounce
-//! coalesces bursts of creates/renames/deletes into one refresh. Buffer
-//! overflow forces a full resync, and disconnected roots are probed until they
-//! reappear so they can be rescanned without restarting the app.
+//! Each available scope root gets its own `notify` watcher (inotify on Linux,
+//! ReadDirectoryChangesW on Windows), but watches are installed per directory
+//! up to [`MAX_WATCH_DEPTH`] and capped at [`WATCH_BUDGET`] per root, skipping
+//! hidden and noise directories. Deeper directories are covered by a periodic
+//! sweep instead of one watch per directory, so a broad scope cannot exhaust
+//! the OS watch limit. A single trailing debounce coalesces bursts of
+//! creates/renames/deletes into one refresh. Buffer overflow forces a full
+//! resync, and disconnected roots are probed until they reappear so they can
+//! be rescanned without restarting the app.
 //!
 //! `WatchBackend` is an injectable seam: headless tests drive synthetic
 //! signals through a fake backend instead of spawning OS watchers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -20,12 +24,23 @@ use std::time::{Duration, Instant};
 use notify::Watcher as NotifyWatcher;
 
 use crate::core::path::normalize_path;
+use crate::features::files::scan;
 use crate::platform;
 
 /// Trailing debounce applied to bursts of filesystem changes.
 pub const DEFAULT_DEBOUNCE: Duration = Duration::from_secs(1);
 /// How often unavailable scope roots are probed for reconnection.
 pub const RECONNECT_POLL: Duration = Duration::from_secs(3);
+/// Deepest directory level that gets its own OS watch; children below it are
+/// covered by [`SWEEP_INTERVAL`] sweeps.
+pub const MAX_WATCH_DEPTH: usize = 6;
+/// Maximum number of directory watches installed for one scope root. When a
+/// scope has more directories than this, the remaining ones fall back to the
+/// periodic sweep.
+pub const WATCH_BUDGET: usize = 4096;
+/// How often the watched scopes are swept to pick up changes in directories
+/// without a watch.
+pub const SWEEP_INTERVAL: Duration = Duration::from_secs(300);
 
 /// The kind of refresh a coalesced burst requests from the index service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,11 +67,11 @@ pub enum SignalKind {
     Reconnected,
 }
 
-/// A live recursive watch. The handle must be kept alive for the watch to stay
+/// A live bounded watch. The handle must be kept alive for the watch to stay
 /// active; dropping it unwatches the root.
 pub trait RootWatch: Send + 'static {}
 
-/// Seam for creating one recursive watcher per scope root.
+/// Seam for creating one bounded watcher per scope root.
 pub trait WatchBackend: Send + 'static {
     fn watch(&mut self, root: &Path, tx: Sender<WatchSignal>)
         -> io::Result<Box<dyn RootWatch>>;
@@ -231,6 +246,7 @@ impl<B: WatchBackend, S: RefreshSink> Supervisor<B, S> {
     fn run(mut self, roots: Vec<PathBuf>) {
         self.sync_roots(roots);
         let mut next_probe = Instant::now() + self.reconnect_poll;
+        let mut next_sweep = Instant::now() + SWEEP_INTERVAL;
         loop {
             loop {
                 match self.control_rx.try_recv() {
@@ -244,8 +260,18 @@ impl<B: WatchBackend, S: RefreshSink> Supervisor<B, S> {
             if let Some(kind) = self.debounce.poll(now) {
                 self.sink.request_refresh(kind);
             }
-            let deadline = (self.debounce.deadline().unwrap_or(now + self.reconnect_poll))
-                .min(now + self.reconnect_poll);
+            if now >= next_sweep {
+                next_sweep = now + SWEEP_INTERVAL;
+                if !self.watched.is_empty() {
+                    self.sink.request_refresh(RefreshKind::Refresh);
+                }
+            }
+            let deadline = self
+                .debounce
+                .deadline()
+                .unwrap_or(now + self.reconnect_poll)
+                .min(now + self.reconnect_poll)
+                .min(next_sweep);
             let timeout = deadline.saturating_duration_since(Instant::now());
             match self.signal_rx.recv_timeout(timeout) {
                 Ok(signal) => self.handle_signal(signal),
@@ -367,14 +393,155 @@ impl<B: WatchBackend, S: RefreshSink> Supervisor<B, S> {
     }
 }
 
-/// `notify`-backed recursive watcher for Linux (inotify) and Windows
+/// `notify`-backed bounded watcher for Linux (inotify) and Windows
 /// (ReadDirectoryChangesW).
 pub struct NotifyBackend;
 
 /// Keeps the OS watcher handle alive for the lifetime of the root watch.
-struct NotifyRootWatch(#[allow(dead_code)] notify::RecommendedWatcher);
+struct NotifyRootWatch {
+    commands: Sender<WatchCommand>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+enum WatchCommand {
+    Event(notify::Result<notify::Event>),
+    Stop,
+}
 
 impl RootWatch for NotifyRootWatch {}
+
+impl Drop for NotifyRootWatch {
+    fn drop(&mut self) {
+        let _ = self.commands.send(WatchCommand::Stop);
+        if let Some(handle) = self
+            .thread
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Owns the OS watcher plus the per-directory watch table for one root.
+struct WatchTree {
+    watcher: notify::RecommendedWatcher,
+    /// Watched directory to its depth below the root.
+    watched: HashMap<PathBuf, usize>,
+}
+
+impl WatchTree {
+    fn add_tree(&mut self, seeds: Vec<(PathBuf, usize)>) {
+        let budget = WATCH_BUDGET.saturating_sub(self.watched.len());
+        let plan = plan_watches(seeds, budget, &|dir| !self.watched.contains_key(dir));
+        for (dir, depth) in plan {
+            if self
+                .watcher
+                .watch(&dir, notify::RecursiveMode::NonRecursive)
+                .is_ok()
+            {
+                self.watched.insert(dir, depth);
+            }
+        }
+    }
+
+    fn handle_event(&mut self, event: &notify::Event) {
+        let mut seeds = Vec::new();
+        for path in &event.paths {
+            if self.watched.contains_key(path) {
+                if event.kind.is_remove() || !path.is_dir() {
+                    self.watched.remove(path);
+                }
+                continue;
+            }
+            let arrived = event.kind.is_create()
+                || matches!(
+                    event.kind,
+                    notify::EventKind::Modify(notify::event::ModifyKind::Name(_))
+                );
+            if !arrived {
+                continue;
+            }
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            let Some(&depth) = self.watched.get(parent) else {
+                continue;
+            };
+            if depth >= MAX_WATCH_DEPTH || !watchable_dir(path) {
+                continue;
+            }
+            seeds.push((path.to_path_buf(), depth + 1));
+        }
+        if !seeds.is_empty() {
+            self.add_tree(seeds);
+        }
+    }
+}
+
+/// Directories worth installing a watch on: real directories that are neither
+/// hidden nor noise, matching the scan filter closely enough that watches are
+/// never spent on trees the index ignores.
+fn watchable_dir(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return false;
+    }
+    if platform::is_hidden_or_system(path) {
+        return false;
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    !scan::is_noise_dir_name(name)
+}
+
+/// Breadth-first list of directories to watch at or below `seeds`, stopping at
+/// [`MAX_WATCH_DEPTH`] and [`WATCH_BUDGET`].
+fn plan_watches(
+    seeds: Vec<(PathBuf, usize)>,
+    budget: usize,
+    accepts: &dyn Fn(&Path) -> bool,
+) -> Vec<(PathBuf, usize)> {
+    let mut plan = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut queue: VecDeque<(PathBuf, usize)> = seeds.into();
+    while let Some((dir, depth)) = queue.pop_front() {
+        if plan.len() >= budget || depth > MAX_WATCH_DEPTH {
+            continue;
+        }
+        if !seen.insert(dir.clone()) {
+            continue;
+        }
+        if depth > 0 && !watchable_dir(&dir) {
+            continue;
+        }
+        if !accepts(&dir) {
+            continue;
+        }
+        plan.push((dir.clone(), depth));
+        if depth == MAX_WATCH_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let is_dir = entry
+                .file_type()
+                .map(|kind| kind.is_dir() && !kind.is_symlink())
+                .unwrap_or(false);
+            if is_dir {
+                queue.push_back((entry.path(), depth + 1));
+            }
+        }
+    }
+    plan
+}
 
 impl WatchBackend for NotifyBackend {
     fn watch(
@@ -383,11 +550,13 @@ impl WatchBackend for NotifyBackend {
         tx: Sender<WatchSignal>,
     ) -> io::Result<Box<dyn RootWatch>> {
         let root = root.to_path_buf();
+        let (commands, command_rx) = mpsc::channel();
         let signal_tx = tx.clone();
         let event_root = root.clone();
-        let mut watcher = notify::recommended_watcher(
+        let command_tx = commands.clone();
+        let watcher = notify::recommended_watcher(
             move |result: notify::Result<notify::Event>| {
-                let kind = match result {
+                let kind = match &result {
                     Ok(event) if event.need_rescan() => SignalKind::Overflow,
                     Ok(event) if matches!(event.kind, notify::EventKind::Access(_)) => return,
                     Ok(_) => SignalKind::Changed,
@@ -408,13 +577,29 @@ impl WatchBackend for NotifyBackend {
                     root: event_root.clone(),
                     kind,
                 });
+                let _ = command_tx.send(WatchCommand::Event(result));
             },
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
-        watcher
-            .watch(&root, notify::RecursiveMode::Recursive)
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        Ok(Box::new(NotifyRootWatch(watcher)))
+        let mut tree = WatchTree {
+            watcher,
+            watched: HashMap::new(),
+        };
+        tree.add_tree(vec![(root, 0)]);
+        let thread = std::thread::spawn(move || {
+            while let Ok(command) = command_rx.recv() {
+                match command {
+                    WatchCommand::Event(Ok(event)) => tree.handle_event(&event),
+                    WatchCommand::Event(Err(_)) => {}
+                    WatchCommand::Stop => break,
+                }
+            }
+            drop(tree);
+        });
+        Ok(Box::new(NotifyRootWatch {
+            commands,
+            thread: Mutex::new(Some(thread)),
+        }))
     }
 }
 
@@ -566,5 +751,40 @@ pub mod testing {
             Some(RefreshKind::Resync)
         );
         assert_eq!(debounce.poll(start + Duration::from_millis(500)), None);
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn plan_respects_depth_noise_and_budget() {
+        let root = std::env::temp_dir().join(format!("mestlauch-watch-plan-{}", std::process::id()));
+        let mut path = root.clone();
+        for level in 0..=MAX_WATCH_DEPTH + 2 {
+            path = path.join(format!("level{level}"));
+            fs::create_dir_all(&path).expect("nested dir");
+        }
+        fs::create_dir_all(root.join("node_modules").join("pkg")).expect("noise dir");
+        fs::create_dir_all(root.join(".hidden")).expect("hidden dir");
+
+        let plan = plan_watches(vec![(root.clone(), 0)], WATCH_BUDGET, &|_| true);
+        let depth_of = |suffix: &str| {
+            plan.iter()
+                .find(|(dir, _)| dir.ends_with(suffix))
+                .map(|(_, depth)| *depth)
+        };
+        assert_eq!(depth_of("level0"), Some(1));
+        assert_eq!(depth_of(&format!("level{}", MAX_WATCH_DEPTH - 1)), Some(MAX_WATCH_DEPTH));
+        assert_eq!(depth_of(&format!("level{MAX_WATCH_DEPTH}")), None);
+        assert_eq!(depth_of(&format!("level{}", MAX_WATCH_DEPTH + 1)), None);
+        assert!(plan.iter().all(|(dir, _)| !dir.ends_with("node_modules")));
+        assert!(plan.iter().all(|(dir, _)| !dir.ends_with(".hidden")));
+
+        let capped = plan_watches(vec![(root.clone(), 0)], 1, &|_| true);
+        assert_eq!(capped.len(), 1);
+        let _ = fs::remove_dir_all(&root);
     }
 }
