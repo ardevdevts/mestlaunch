@@ -208,6 +208,10 @@ pub fn scan_scopes(config: &IndexConfig, cancel: &AtomicBool) -> ScanResult {
     scan_scopes_with(config, cancel, read_dir_items)
 }
 
+pub(crate) fn is_noise_dir_name(name: &str) -> bool {
+    NOISE_DIRS.contains(&name)
+}
+
 struct IgnoreRules {
     noise_names: Vec<&'static str>,
     noise_globs: GlobSet,
