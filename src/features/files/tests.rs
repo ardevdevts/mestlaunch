@@ -14,7 +14,9 @@ use crate::core::{
     Icon, SettingsTab,
 };
 use crate::features::files::index::FileIndexService;
-use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord};
+use crate::features::files::model::{
+    CACHE_VERSION, FileIndex, FileRecord, MAX_CACHE_BYTES, MAX_INDEX_BYTES, MAX_INDEX_RECORDS,
+};
 use crate::features::files::recent::RecentFiles;
 use crate::features::files::scan::{self, DirItem, read_dir_items};
 use crate::features::files::search::search_records;
@@ -98,7 +100,7 @@ fn cold_scan_finds_nested_files_and_folders_in_deterministic_order() {
         .snapshot()
         .records
         .iter()
-        .map(|record| record.name.clone())
+        .map(|record| record.name().into_owned())
         .collect();
     assert_eq!(names, vec!["docs", "notes", "todo.txt", "report.pdf", "pictures"]);
     let keys: Vec<String> = service
@@ -120,16 +122,107 @@ fn unreadable_folder_is_skipped_without_aborting_scan() {
     dir.mkdir("denied/secret.txt");
 
     let settings = settings_with_scopes(&[dir.path.clone()]);
-    let fake_read = |path: &Path| -> io::Result<Vec<DirItem>> {
+    let fake_read = |path: &Path, emit: &mut dyn FnMut(DirItem) -> bool| {
         if path.file_name().is_some_and(|name| name == "denied") {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
-        read_dir_items(path)
+        read_dir_items(path, emit)
     };
     let config = crate::features::files::model::IndexConfig::from_settings(&settings);
     let result = scan::scan_scopes_with(&config, &Arc::new(AtomicBool::new(false)), fake_read);
-    let names: Vec<String> = result.records.iter().map(|r| r.name.clone()).collect();
+    let names: Vec<String> = result.records.iter().map(|r| r.name().into_owned()).collect();
     assert_eq!(names, vec!["denied", "good.txt"]);
+}
+
+#[test]
+fn duplicate_scopes_are_deduplicated_after_sorting() {
+    let dir = TempDir::new("duplicate-scope");
+    dir.write("only.txt", "ok");
+    let config = crate::features::files::model::IndexConfig {
+        scopes: vec![dir.path.clone(), dir.path.clone()],
+        ignore_patterns: Vec::new(),
+        include_hidden: false,
+    };
+    let result = scan::scan_scopes(&config, &AtomicBool::new(false));
+    assert!(!result.cancelled);
+    assert!(!result.truncated);
+    assert_eq!(result.records.len(), 1);
+    assert_eq!(result.records[0].name().as_ref(), "only.txt");
+}
+
+#[test]
+fn scan_caps_retained_bytes_and_marks_index_truncated() {
+    let dir = TempDir::new("cap");
+    let root = dir.path.clone();
+    let read_root = root.clone();
+    let total = MAX_INDEX_RECORDS + 64;
+    let fake_read = move |path: &Path, emit: &mut dyn FnMut(DirItem) -> bool| {
+        if path != read_root.as_path() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        for index in 0..total {
+            let name = format!("file-{index:06}.txt");
+            if !emit(DirItem {
+                path: read_root.join(&name),
+                name,
+                is_dir: false,
+                is_symlink: false,
+                hidden: false,
+                placeholder: false,
+                meta: Some(crate::platform::FileMeta {
+                    is_dir: false,
+                    size_bytes: Some(1),
+                    created: None,
+                    modified: None,
+                }),
+            }) {
+                break;
+            }
+        }
+        Ok(())
+    };
+    let config = crate::features::files::model::IndexConfig {
+        scopes: vec![root],
+        ignore_patterns: Vec::new(),
+        include_hidden: false,
+    };
+    let result = scan::scan_scopes_with(&config, &AtomicBool::new(false), fake_read);
+    assert!(!result.cancelled);
+    assert!(result.truncated);
+    assert!(!result.records.is_empty());
+    assert!(result.records.len() < total);
+    assert!(result.records.len() <= MAX_INDEX_RECORDS);
+    let retained: usize = result.records.iter().map(FileRecord::retained_bytes).sum();
+    assert!(
+        retained <= MAX_INDEX_BYTES,
+        "retained {retained} exceeded budget {MAX_INDEX_BYTES}"
+    );
+}
+
+#[test]
+fn streaming_directory_read_stops_when_consumer_stops() {
+    let dir = TempDir::new("stream-stop");
+    for index in 0..32 {
+        dir.write(&format!("file-{index}.txt"), "ok");
+    }
+    let mut seen = 0usize;
+    read_dir_items(&dir.path, &mut |_| {
+        seen += 1;
+        seen < 3
+    })
+    .expect("read directory");
+    assert_eq!(seen, 3);
+}
+
+#[test]
+fn oversized_cache_is_rejected_before_parsing() {
+    let dir = TempDir::new("oversized-cache");
+    let cache = dir.path.join("cache.json");
+    let file = fs::File::create(&cache).expect("create oversized cache");
+    file.set_len(MAX_CACHE_BYTES + 1).expect("size sparse cache");
+    drop(file);
+    let service = FileIndexService::new();
+    assert!(!service.load_cache_from(&cache));
 }
 
 #[test]
@@ -152,7 +245,7 @@ fn hidden_noise_and_user_globs_are_excluded() {
         .snapshot()
         .records
         .iter()
-        .map(|r| r.name.clone())
+        .map(|r| r.name().into_owned())
         .collect();
     assert_eq!(names, vec!["docs", "keep.txt", "visible.txt"]);
 
@@ -162,7 +255,7 @@ fn hidden_noise_and_user_globs_are_excluded() {
         .snapshot()
         .records
         .iter()
-        .map(|r| r.name.clone())
+        .map(|r| r.name().into_owned())
         .collect();
     assert!(names.iter().any(|name| name == ".hidden-file"));
     assert!(!names.iter().any(|name| name == "app.log"));
@@ -193,7 +286,7 @@ fn symlinks_and_missing_scopes_are_handled_safely() {
         .snapshot()
         .records
         .iter()
-        .map(|r| r.name.clone())
+        .map(|r| r.name().into_owned())
         .collect();
     assert!(names.iter().any(|name| name == "real.txt"));
     assert!(!names.iter().any(|name| name == "link.txt"));
@@ -256,7 +349,7 @@ fn cancellation_keeps_last_good_snapshot() {
     let cancelled = Arc::new(AtomicBool::new(true));
     let result = service.scan_sync_with_cancel(&first_settings, None, cancelled);
     assert!(result.cancelled);
-    assert_eq!(service.snapshot().records[0].name, "first.txt");
+    assert_eq!(service.snapshot().records[0].name().as_ref(), "first.txt");
 }
 
 #[test]
@@ -271,18 +364,18 @@ fn search_ranks_name_above_path_and_keeps_single_char_substring_only() {
     ];
 
     let exact = search_records(&records, "docs.txt", 10);
-    assert_eq!(exact[0].name, "docs.txt");
+    assert_eq!(exact[0].name().as_ref(), "docs.txt");
 
     let stem = search_records(&records, "report", 10);
-    assert_eq!(stem[0].name, "report.pdf");
+    assert_eq!(stem[0].name().as_ref(), "report.pdf");
 
     let path_tokens = search_records(&records, "docs invoice", 10);
     assert_eq!(path_tokens.len(), 1);
-    assert_eq!(path_tokens[0].name, "invoice.pdf");
+    assert_eq!(path_tokens[0].name().as_ref(), "invoice.pdf");
 
     // Single-character queries stay substring-only and order by match offset.
     let single = search_records(&records, "c", 10);
-    assert_eq!(single[0].name, "docs.txt");
+    assert_eq!(single[0].name().as_ref(), "docs.txt");
 
     let capped = search_records(&records, "o", 2);
     assert_eq!(capped.len(), 2);
@@ -300,7 +393,7 @@ fn fuzzy_tiers_order_exact_prefix_word_start_substring_subsequence() {
     ];
     let results: Vec<String> = search_records(&records, "vis", 10)
         .into_iter()
-        .map(|record| record.name)
+        .map(|record| record.name().into_owned())
         .collect();
     assert_eq!(
         results,
@@ -450,7 +543,7 @@ fn exclude_pattern_is_relative_to_deepest_scope_and_ignored_by_scanner() {
         .snapshot()
         .records
         .iter()
-        .map(|r| r.name.clone())
+        .map(|r| r.name().into_owned())
         .collect();
     assert!(!names.iter().any(|name| name == "note.txt"));
     assert!(names.iter().any(|name| name == "keep.txt"));
@@ -587,7 +680,7 @@ fn watcher_burst_of_changes_coalesces_into_one_refresh() {
         .snapshot()
         .records
         .iter()
-        .map(|record| record.name.clone())
+        .map(|record| record.name().into_owned())
         .collect();
     assert_eq!(names, vec!["renamed.txt", "second.txt"]);
 }
@@ -637,7 +730,7 @@ fn watcher_overflow_forces_full_resync_and_cancels_pending_refresh() {
         service.revision() == before + 1 && !service.is_indexing()
     });
     assert_eq!(service.snapshot().records.len(), 1);
-    assert_eq!(service.snapshot().records[0].name, "late.txt");
+    assert_eq!(service.snapshot().records[0].name().as_ref(), "late.txt");
 }
 
 #[test]
@@ -697,7 +790,7 @@ fn watcher_disconnected_root_resyncs_on_reconnect() {
         .snapshot()
         .records
         .iter()
-        .any(|record| record.name == "from-usb.txt"));
+        .any(|record| record.name().as_ref() == "from-usb.txt"));
     assert!(service.status().offline_scopes.is_empty());
 }
 
@@ -735,7 +828,7 @@ fn live_settings_changes_reindex_and_update_watched_roots_without_restart() {
         .snapshot()
         .records
         .iter()
-        .map(|record| record.name.clone())
+        .map(|record| record.name().into_owned())
         .collect();
     assert_eq!(names, vec!["keep.txt"]);
     assert!(!service.apply_settings(&settings), "no redundant reindex");
@@ -770,6 +863,7 @@ fn synthetic_search_service(
         scanned_at: Some(1),
         include_hidden: false,
         ignore_patterns: Vec::new(),
+        truncated: false,
     };
     let cache_path = dir.path.join("cache.json");
     fs::write(&cache_path, serde_json::to_string(&cache).unwrap()).expect("write synthetic cache");
@@ -820,7 +914,11 @@ fn large_search_returns_immediately_streams_partials_and_stays_bounded() {
     assert!(saw_partial, "expected incremental partial results before completion");
     let output = service.search_output();
     assert_eq!(output.records.len(), 20);
-    let names: Vec<&str> = output.records.iter().map(|record| record.name.as_str()).collect();
+    let names: Vec<String> = output
+        .records
+        .iter()
+        .map(|record| record.name().into_owned())
+        .collect();
     assert_eq!(names[0], "report-000000.txt");
     assert_eq!(names[19], "report-000019.txt");
     assert!(!service.is_searching());
@@ -862,13 +960,13 @@ fn stop_indexing_cancels_in_flight_scan_and_keeps_last_good_snapshot() {
     let release_rx = Mutex::new(release_rx);
     let service = Arc::new(
         FileIndexService::new()
-            .with_read_dir(Arc::new(move |path: &Path| {
+            .with_read_dir(Arc::new(move |path: &Path, emit: &mut dyn FnMut(DirItem) -> bool| {
                 let _ = entered_tx.send(());
                 let _ = release_rx
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .recv_timeout(Duration::from_secs(3));
-                read_dir_items(path)
+                read_dir_items(path, emit)
             })),
     );
     service.scan_sync(&settings, None);
@@ -887,6 +985,6 @@ fn stop_indexing_cancels_in_flight_scan_and_keeps_last_good_snapshot() {
 
     assert_eq!(service.revision(), revision, "cancelled scan did not publish");
     assert_eq!(service.snapshot().records.len(), 1);
-    assert_eq!(service.snapshot().records[0].name, "first.txt");
+    assert_eq!(service.snapshot().records[0].name().as_ref(), "first.txt");
     assert!(!cache.exists(), "cancelled scan did not write cache");
 }

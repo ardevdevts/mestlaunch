@@ -82,7 +82,6 @@ fn scan_apps() -> Vec<Entry> {
             )
             .subtitle(subtitle)
             .preference_key(preference_key)
-            .icon_png(crate::platform::extract_icon_png(&path))
             .keywords(&keywords)
         })
         .collect()
@@ -176,7 +175,6 @@ fn walk(dir: &Path, depth: usize, seen_names: &mut HashSet<String>, apps: &mut V
             )
             .subtitle(subtitle)
             .preference_key(preference_key)
-            .icon_png(crate::platform::extract_icon_png(&path))
             .keywords(&["application", "app"]),
         );
     }

@@ -94,6 +94,63 @@ pub fn extract_file_icon_png(path: &Path, is_dir: bool) -> Option<Vec<u8>> {
     }
 }
 
+/// Extracts a PNG icon for an installed application.
+///
+/// Under `cfg(test)` this returns `None` unless a test installs a faked icon
+/// extractor, so headless view tests never extract real OS icons.
+pub fn extract_app_icon_png(path: &Path) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    {
+        if let Some(extractor) = test_app_icon_extractor() {
+            return extractor(path);
+        }
+        return None;
+    }
+    #[cfg(not(test))]
+    {
+        extract_icon_png(path)
+    }
+}
+
+#[cfg(test)]
+type AppIconExtractor = dyn Fn(&Path) -> Option<Vec<u8>> + Send + Sync;
+
+#[cfg(test)]
+static TEST_APP_ICON_EXTRACTOR: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::Arc<AppIconExtractor>>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn test_app_icon_extractor() -> Option<std::sync::Arc<AppIconExtractor>> {
+    TEST_APP_ICON_EXTRACTOR
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+}
+
+/// Installs a faked application-icon extractor for headless view tests.
+#[cfg(test)]
+pub fn set_app_icon_extractor_for_tests(extractor: std::sync::Arc<AppIconExtractor>) {
+    if let Ok(mut guard) = TEST_APP_ICON_EXTRACTOR
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+    {
+        *guard = Some(extractor);
+    }
+}
+
+/// Removes the faked application-icon extractor installed for tests.
+#[cfg(test)]
+pub fn clear_app_icon_extractor_for_tests() {
+    if let Ok(mut guard) = TEST_APP_ICON_EXTRACTOR
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+    {
+        *guard = None;
+    }
+}
+
 #[cfg(test)]
 type FileIconExtractor = dyn Fn(&Path, bool) -> Option<Vec<u8>> + Send + Sync;
 

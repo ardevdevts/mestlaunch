@@ -81,9 +81,9 @@ impl<'a> SearchRun<'a> {
             .min(self.records.len());
         let mut changed = false;
         for record in &self.records[self.cursor..end] {
-            let name = normalize(&record.name);
-            let stem = normalize(&record.stem);
-            let parent = normalize(&glob_path(&record.parent));
+            let name = normalize(record.name().as_ref());
+            let stem = normalize(record.stem().as_ref());
+            let parent = normalize(&glob_path(record.parent()));
             let Some(score) = score_record(
                 &self.query,
                 &self.terms,

@@ -248,6 +248,7 @@ impl PaletteView {
         .poll(PaletteView::poll);
         let handle = tx.open_shared_window(spec);
         self.settings_window = Some(handle);
+        self.refresh_settings_entries();
     }
 
     pub(super) fn set_settings_tab(&mut self, tab: SettingsTab, tx: &mut Tx) {

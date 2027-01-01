@@ -15,8 +15,8 @@ use crate::features::files::search;
 use crate::features::files::FileSearchOutput;
 
 use super::{
-    ActionLevel, ActionPanelState, FileDetail, FileRow, PaletteView, FILE_ICON_CACHE_LIMIT,
-    FILE_ICON_FAILED_LIMIT, FILE_ICON_QUEUE_LIMIT,
+    ActionLevel, ActionPanelState, FileDetail, FileRow, IconJob, PaletteView,
+    FILE_ICON_CACHE_LIMIT, FILE_ICON_FAILED_LIMIT, FILE_ICON_QUEUE_LIMIT,
 };
 
 /// Only visible rows around the selection get OS icon extraction (PER-88).
@@ -39,6 +39,7 @@ impl PaletteView {
         }
         self.files_open = true;
         self.clipboard_open = false;
+        self.release_clipboard_preview();
         self.clipboard_filter_open = false;
         self.emoji_open = false;
         self.emoji_filter_open = false;
@@ -347,8 +348,6 @@ impl PaletteView {
             };
             if let Some(record) = row.record.as_mut() {
                 record.path = to.clone();
-                record.name = name;
-                record.parent = to.parent().map(normalize_path).unwrap_or_default();
             }
             if let Some(png) = self.files_icons.remove(&from) {
                 self.files_icons_order.retain(|path| path != &from);
@@ -366,10 +365,11 @@ impl PaletteView {
             let extension = row
                 .record
                 .as_ref()
-                .and_then(|record| record.extension.as_deref())
-                .or_else(|| row.path.extension().and_then(|ext| ext.to_str()))
+                .and_then(|record| record.extension())
+                .map(|ext| ext.into_owned())
+                .or_else(|| row.path.extension().and_then(|ext| ext.to_str()).map(str::to_owned))
                 .filter(|ext| !ext.is_empty())
-                .map(str::to_ascii_lowercase);
+                .map(|ext| ext.to_ascii_lowercase());
             let kind = file_kind_label(row.is_dir, extension.as_deref());
             let size = if row.is_dir {
                 None
@@ -504,7 +504,13 @@ impl PaletteView {
         let Some(tx) = &self.files_icon_tx else {
             return;
         };
-        if tx.send((path.to_path_buf(), is_dir)).is_err() {
+        if tx
+            .send(IconJob::File {
+                path: path.to_path_buf(),
+                is_dir,
+            })
+            .is_err()
+        {
             return;
         }
         state.queued.insert(path.to_path_buf());
@@ -625,10 +631,10 @@ fn file_kind_label(is_dir: bool, extension: Option<&str>) -> String {
 fn file_row(path: PathBuf, record: Option<FileRecord>) -> FileRow {
     let (name, parent, is_dir, extension) = match &record {
         Some(record) => (
-            record.name.clone(),
-            record.parent.clone(),
+            record.name().into_owned(),
+            record.parent().to_path_buf(),
             record.is_dir,
-            record.extension.clone(),
+            record.extension().map(|ext| ext.into_owned()),
         ),
         None => (
             path.file_name()

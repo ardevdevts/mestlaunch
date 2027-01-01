@@ -178,16 +178,17 @@ impl Feature for FilesFeature {
 
 fn file_entry(record: &FileRecord) -> Entry {
     let path = glob_path(&record.path);
-    let subtitle = record
-        .parent
+    let parent = record.parent();
+    let subtitle = parent
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| glob_path(&record.parent));
-    let icon = Icon::file_glyph_icon(record.is_dir, record.extension.as_deref());
+        .unwrap_or_else(|| glob_path(parent));
+    let extension = record.extension();
+    let icon = Icon::file_glyph_icon(record.is_dir, extension.as_deref());
     Entry::new(
         format!("file:{path}"),
-        record.name.clone(),
+        record.name().into_owned(),
         EntryKind::File,
         icon,
         EntryPayload::File {

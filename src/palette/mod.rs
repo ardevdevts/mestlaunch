@@ -16,7 +16,7 @@ use crate::core::fuzzy::match_query;
 use crate::core::hotkey::HotkeyTarget;
 use crate::core::path::path_key;
 use crate::core::ranking::{RankedEntry, Section};
-use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
+use crate::core::{ActionSpec, Entry, EntryKind, EntryPayload, SettingsTab};
 use crate::features::emoji::{EmojiDef, EmojiFilter, ALL_EMOJIS};
 use crate::features::files::model::FileRecord;
 use crate::ui::{self, HEADER_HEIGHT};
@@ -41,8 +41,8 @@ pub(super) use settings_controls::SelectKind;
 
 const WINDOW_POSITION_SAVE_DELAY_MS: u64 = 250;
 const COMPACT_SPRING_EPSILON: f32 = 0.0005;
-const FILE_ICON_CACHE_LIMIT: usize = 256;
-const ENTRY_ICON_CACHE_LIMIT: usize = 512;
+const FILE_ICON_CACHE_LIMIT: usize = 64;
+const ENTRY_ICON_CACHE_LIMIT: usize = 64;
 const FILE_ICON_FAILED_LIMIT: usize = 256;
 const FILE_ICON_QUEUE_LIMIT: usize = 512;
 
@@ -138,11 +138,19 @@ pub(super) struct FileDetail {
     pub(super) modified: Option<u64>,
 }
 
+#[derive(Clone, Debug)]
+pub(super) enum IconJob {
+    File { path: PathBuf, is_dir: bool },
+    App { id: String, path: PathBuf },
+}
+
 /// Shared handoff between the background icon worker and the UI thread.
 #[derive(Default)]
 pub(super) struct FileIconState {
     pub(super) queued: HashSet<PathBuf>,
     pub(super) completed: Vec<(PathBuf, Option<Arc<Vec<u8>>>)>,
+    pub(super) queued_apps: HashSet<String>,
+    pub(super) completed_apps: Vec<(String, Option<Arc<Vec<u8>>>)>,
 }
 
 #[derive(Clone)]
@@ -219,7 +227,6 @@ pub struct PaletteView {
     pub(super) clipboard_filter_selected: usize,
     pub(super) clipboard_items: Vec<ClipboardItem>,
     pub(super) clipboard_selected: usize,
-    pub(super) clipboard_thumbs: HashMap<String, Pixels>,
     pub(super) clipboard_preview_image: Option<(String, Pixels)>,
     pub(super) clipboard_suppress_until: Option<Instant>,
     pub(super) emoji_open: bool,
@@ -237,10 +244,12 @@ pub struct PaletteView {
     pub(super) files_detail: Option<FileDetail>,
     pub(super) files_icons: HashMap<PathBuf, Arc<Vec<u8>>>,
     pub(super) files_icons_order: VecDeque<PathBuf>,
-    pub(super) files_icon_tx: Option<mpsc::Sender<(PathBuf, bool)>>,
+    pub(super) files_icon_tx: Option<mpsc::Sender<IconJob>>,
     pub(super) files_icon_state: Arc<Mutex<FileIconState>>,
     pub(super) files_icon_failed: HashSet<PathBuf>,
     pub(super) files_icon_failed_order: VecDeque<PathBuf>,
+    pub(super) entry_icon_failed: HashSet<String>,
+    pub(super) entry_icon_failed_order: VecDeque<String>,
     pub(super) files_indexing: bool,
     pub(super) files_index_revision: u64,
     pub(super) files_search_seen_revision: u64,
@@ -289,17 +298,28 @@ impl PaletteView {
             .unwrap_or_else(empty_pixels);
         let kit = kit_for_settings(&core.settings);
         let files_icon_state = Arc::new(Mutex::new(FileIconState::default()));
-        let (files_icon_tx, files_icon_rx) = mpsc::channel::<(PathBuf, bool)>();
+        let (files_icon_tx, files_icon_rx) = mpsc::channel::<IconJob>();
         let icon_worker_handle = app_handle.clone();
         let icon_worker_state = files_icon_state.clone();
         if std::thread::Builder::new()
-            .name("mestlauch-files-icons".into())
+            .name("mestlauch-file-icons".into())
             .spawn(move || {
-                while let Ok((path, is_dir)) = files_icon_rx.recv() {
+                while let Ok(job) = files_icon_rx.recv() {
                     // Never reads file contents; only OS icon themes / shell metadata.
-                    let png = crate::platform::extract_file_icon_png(&path, is_dir).map(Arc::new);
-                    if let Ok(mut state) = icon_worker_state.lock() {
-                        state.completed.push((path, png));
+                    match job {
+                        IconJob::File { path, is_dir } => {
+                            let png = crate::platform::extract_file_icon_png(&path, is_dir)
+                                .map(Arc::new);
+                            if let Ok(mut state) = icon_worker_state.lock() {
+                                state.completed.push((path, png));
+                            }
+                        }
+                        IconJob::App { id, path } => {
+                            let png = crate::platform::extract_app_icon_png(&path).map(Arc::new);
+                            if let Ok(mut state) = icon_worker_state.lock() {
+                                state.completed_apps.push((id, png));
+                            }
+                        }
                     }
                     icon_worker_handle.wake();
                 }
@@ -350,7 +370,6 @@ impl PaletteView {
             clipboard_filter_selected: 0,
             clipboard_items: Vec::new(),
             clipboard_selected: 0,
-            clipboard_thumbs: HashMap::new(),
             clipboard_preview_image: None,
             clipboard_suppress_until: None,
             emoji_open: false,
@@ -372,6 +391,8 @@ impl PaletteView {
             files_icon_state,
             files_icon_failed: HashSet::new(),
             files_icon_failed_order: VecDeque::new(),
+            entry_icon_failed: HashSet::new(),
+            entry_icon_failed_order: VecDeque::new(),
             files_indexing: false,
             files_index_revision: 0,
             files_search_seen_revision: 0,
@@ -697,8 +718,16 @@ impl PaletteView {
         } else if self.settings_selected >= self.settings_entries.len() {
             self.settings_selected = self.settings_entries.len() - 1;
         }
-        let entries = self.settings_entries.clone();
-        self.cache_entry_icons(&entries);
+        // Icons are only prepared once the Settings window is actually shown;
+        // constructing the palette must not extract icons for every app/command.
+        if self
+            .settings_window
+            .as_ref()
+            .is_some_and(|handle| !handle.is_closed())
+        {
+            let entries = self.settings_entries.clone();
+            self.cache_entry_icons(&entries);
+        }
     }
 
     pub(super) fn cache_entry_icons(&mut self, entries: &[Entry]) {
@@ -706,21 +735,94 @@ impl PaletteView {
             if self.entry_icons.contains_key(&entry.id) {
                 continue;
             }
-            let Some(png) = &entry.icon_png else {
+            if let Some(png) = &entry.icon_png {
+                if let Some(pixels) = decode_png_to_pixels(png) {
+                    self.insert_entry_icon(entry.id.clone(), pixels);
+                }
                 continue;
+            }
+            if let EntryPayload::Application { path } = &entry.payload {
+                self.request_app_icon(&entry.id, path);
+            }
+        }
+    }
+
+    fn insert_entry_icon(&mut self, id: String, pixels: Pixels) {
+        if self.entry_icons.insert(id.clone(), pixels).is_none() {
+            self.entry_icons_order.push_back(id);
+            while self.entry_icons.len() > ENTRY_ICON_CACHE_LIMIT {
+                let Some(oldest) = self.entry_icons_order.pop_front() else {
+                    break;
+                };
+                self.entry_icons.remove(&oldest);
+            }
+        }
+    }
+
+    fn request_app_icon(&mut self, id: &str, path: &std::path::Path) {
+        if self.entry_icon_failed.contains(id) || self.files_icon_tx.is_none() {
+            return;
+        }
+        let Ok(mut state) = self.files_icon_state.lock() else {
+            return;
+        };
+        if state.queued_apps.contains(id)
+            || state.queued_apps.len() >= ENTRY_ICON_CACHE_LIMIT
+        {
+            return;
+        }
+        let Some(tx) = &self.files_icon_tx else {
+            return;
+        };
+        if tx
+            .send(IconJob::App {
+                id: id.to_string(),
+                path: path.to_path_buf(),
+            })
+            .is_err()
+        {
+            return;
+        }
+        state.queued_apps.insert(id.to_string());
+    }
+
+    /// Applies completed application-icon results on the UI thread.
+    pub(super) fn drain_app_icon_results(&mut self) -> bool {
+        let completed = {
+            let Ok(mut state) = self.files_icon_state.lock() else {
+                return false;
             };
-            if let Some(pixels) = decode_png_to_pixels(png) {
-                if self.entry_icons.insert(entry.id.clone(), pixels).is_none() {
-                    self.entry_icons_order.push_back(entry.id.clone());
-                    while self.entry_icons.len() > ENTRY_ICON_CACHE_LIMIT {
-                        let Some(oldest) = self.entry_icons_order.pop_front() else {
-                            break;
-                        };
-                        self.entry_icons.remove(&oldest);
+            let completed = std::mem::take(&mut state.completed_apps);
+            for (id, _) in &completed {
+                state.queued_apps.remove(id);
+            }
+            completed
+        };
+        if completed.is_empty() {
+            return false;
+        }
+        for (id, icon) in completed {
+            match icon.and_then(|png| decode_png_to_pixels(&png)) {
+                Some(pixels) => {
+                    if self.entry_icon_failed.remove(&id) {
+                        self.entry_icon_failed_order.retain(|failed| failed != &id);
+                    }
+                    self.insert_entry_icon(id, pixels);
+                }
+                None => {
+                    if self.entry_icon_failed.insert(id.clone()) {
+                        self.entry_icon_failed_order.push_back(id);
+                        while self.entry_icon_failed.len() > FILE_ICON_FAILED_LIMIT {
+                            let Some(oldest) = self.entry_icon_failed_order.pop_front() else {
+                                break;
+                            };
+                            self.entry_icon_failed.remove(&oldest);
+                        }
                     }
                 }
             }
         }
+        true
     }
 
     pub(super) fn on_ready_services(&mut self, tx: &mut Tx) {
@@ -744,6 +846,9 @@ impl PaletteView {
             changed = true;
         }
         if self.drain_file_icon_results() {
+            changed = true;
+        }
+        if self.drain_app_icon_results() {
             changed = true;
         }
         if self.step_compact_motion(now, tx) {
@@ -996,6 +1101,15 @@ fn suggestion_priority(kind: EntryKind) -> u8 {
 pub(super) fn decode_png_to_pixels(bytes: &[u8]) -> Option<Pixels> {
     let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
     let rgba = image.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    Some(Pixels::from_rgba(w, h, rgba.into_raw()))
+}
+
+/// Decode a clipboard preview at display resolution instead of retaining full-size pixels.
+/// The preview panel is about 420×260 logical pixels; 2× leaves room for HiDPI displays.
+pub(super) fn decode_png_to_preview_pixels(bytes: &[u8]) -> Option<Pixels> {
+    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+    let rgba = image.thumbnail(840, 520).to_rgba8();
     let (w, h) = rgba.dimensions();
     Some(Pixels::from_rgba(w, h, rgba.into_raw()))
 }

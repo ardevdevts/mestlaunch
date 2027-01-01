@@ -49,6 +49,7 @@ impl PaletteView {
         }
         self.emoji_open = true;
         self.clipboard_open = false;
+        self.release_clipboard_preview();
         self.clipboard_filter_open = false;
         self.files_open = false;
         self.emoji_filter_open = false;

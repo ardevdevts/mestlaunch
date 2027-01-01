@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use crate::core::clipboard::ClipboardStore;
@@ -6,7 +7,7 @@ use crate::core::settings::Settings;
 use crate::core::CurrencyRates;
 use crate::features::calculator::history::CalculatorHistory;
 use crate::features::emoji::EmojiHistory;
-use crate::features::files::model::FileIndex;
+use crate::features::files::model::{FileIndex, MAX_CACHE_BYTES};
 use crate::features::files::recent::RecentFiles;
 
 fn app_data_dir() -> PathBuf {
@@ -129,8 +130,19 @@ pub fn save_emoji_history(history: &EmojiHistory) -> Result<(), String> {
 
 pub fn load_files_index() -> Option<FileIndex> {
     let path = files_index_path();
-    let contents = fs::read_to_string(&path).ok()?;
-    match serde_json::from_str(&contents) {
+    let file = fs::File::open(&path).ok()?;
+    if file
+        .metadata()
+        .map(|metadata| metadata.len() > MAX_CACHE_BYTES)
+        .unwrap_or(true)
+    {
+        eprintln!(
+            "mestlauch: ignoring oversized file index cache at {}",
+            path.display()
+        );
+        return None;
+    }
+    match serde_json::from_reader(BufReader::new(file)) {
         Ok(index) => Some(index),
         Err(error) => {
             eprintln!("mestlauch: ignoring invalid file index cache at {}: {error}", path.display());
@@ -157,9 +169,18 @@ pub fn write_json_atomic_at<T: serde::Serialize>(path: &Path, value: &T) -> Resu
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let json = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
     let temp = path.with_extension("json.tmp");
-    fs::write(&temp, json).map_err(|error| error.to_string())?;
+    let file = fs::File::create(&temp).map_err(|error| error.to_string())?;
+    let mut writer = BufWriter::new(file);
+    if let Err(error) = serde_json::to_writer(&mut writer, value) {
+        let _ = fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    if let Err(error) = writer.flush() {
+        let _ = fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    drop(writer);
     fs::rename(&temp, path).map_err(|error| error.to_string())?;
     Ok(())
 }

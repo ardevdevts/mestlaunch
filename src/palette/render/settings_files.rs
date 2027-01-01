@@ -91,9 +91,14 @@ pub(in crate::palette) fn render_settings_files(
         ),
         Some(status) if status.started => (
             format!(
-                "Indexed {} {}",
+                "Indexed {} {}{}",
                 status.records,
-                if status.records == 1 { "file" } else { "files" }
+                if status.records == 1 { "file" } else { "files" },
+                if status.truncated {
+                    " (memory-safe cap reached)"
+                } else {
+                    ""
+                }
             ),
             match status.scanned_at {
                 Some(timestamp) => format!(

@@ -8,7 +8,7 @@ use crate::core::settings::ClipboardPrimaryAction;
 use crate::core::ActionCommand;
 use crate::platform;
 
-use super::{ActionLevel, ActionPanelState, ClipboardRow, PaletteView, decode_png_to_pixels};
+use super::{ActionLevel, ActionPanelState, ClipboardRow, PaletteView, decode_png_to_preview_pixels};
 
 impl PaletteView {
     pub(super) fn open_clipboard_view(&mut self, tx: &mut Tx) {
@@ -38,6 +38,7 @@ impl PaletteView {
 
     pub(super) fn close_clipboard_view(&mut self, tx: &mut Tx) {
         self.clipboard_open = false;
+        self.release_clipboard_preview();
         self.clipboard_filter_open = false;
         self.query.clear();
         self.search_input.replace_text("");
@@ -146,26 +147,11 @@ impl PaletteView {
                 self.clipboard_rows.push(ClipboardRow::Item { index });
             }
         }
-        self.load_clipboard_thumbs();
         self.load_clipboard_preview_image();
     }
 
-    pub(super) fn load_clipboard_thumbs(&mut self) {
-        let files: Vec<String> = self
-            .clipboard_items
-            .iter()
-            .filter_map(|item| item.thumb_file.clone())
-            .collect();
-        for file in files {
-            if self.clipboard_thumbs.contains_key(&file) {
-                continue;
-            }
-            if let Some(bytes) = crate::storage::load_clipboard_image(&file) {
-                if let Some(pixels) = decode_png_to_pixels(&bytes) {
-                    self.clipboard_thumbs.insert(file, pixels);
-                }
-            }
-        }
+    pub(super) fn release_clipboard_preview(&mut self) {
+        self.clipboard_preview_image = None;
     }
 
     pub(super) fn load_clipboard_preview_image(&mut self) {
@@ -189,7 +175,7 @@ impl PaletteView {
             .image_file
             .as_deref()
             .and_then(crate::storage::load_clipboard_image)
-            .and_then(|bytes| decode_png_to_pixels(&bytes));
+            .and_then(|bytes| decode_png_to_preview_pixels(&bytes));
         self.clipboard_preview_image = pixels.map(|pixels| (item.id.clone(), pixels));
     }
 

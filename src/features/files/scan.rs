@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::core::path::{glob_path, normalize_path};
-use crate::features::files::model::{FileRecord, IndexConfig};
+use crate::features::files::model::{
+    FileRecord, IndexConfig, MAX_INDEX_BYTES, MAX_INDEX_RECORDS,
+};
 use crate::platform::{self, FileMeta, VolumeKind};
 
 /// Directories excluded everywhere, regardless of the Include Hidden toggle.
@@ -81,10 +82,15 @@ pub struct ScanResult {
     pub records: Vec<FileRecord>,
     pub offline_scopes: Vec<PathBuf>,
     pub cancelled: bool,
+    pub truncated: bool,
 }
 
-pub fn read_dir_items(dir: &Path) -> io::Result<Vec<DirItem>> {
-    let mut items = Vec::new();
+/// Streams directory entries to `emit`; returning `false` stops reading
+/// immediately so a huge flat folder never has to be collected in memory.
+pub fn read_dir_items(
+    dir: &Path,
+    emit: &mut dyn FnMut(DirItem) -> bool,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = match entry {
             Ok(entry) => entry,
@@ -99,7 +105,7 @@ pub fn read_dir_items(dir: &Path) -> io::Result<Vec<DirItem>> {
         let is_symlink = platform::is_symlink(&path);
         let hidden = platform::is_hidden_or_system(&path);
         let placeholder = platform::is_cloud_placeholder(&path);
-        items.push(DirItem {
+        if !emit(DirItem {
             path,
             name,
             is_dir,
@@ -107,22 +113,25 @@ pub fn read_dir_items(dir: &Path) -> io::Result<Vec<DirItem>> {
             hidden,
             placeholder,
             meta,
-        });
+        }) {
+            break;
+        }
     }
-    Ok(items)
+    Ok(())
 }
 
 /// Crawls configured scopes with per-directory fault isolation and cooperative
 /// cancellation. `read_dir` is injectable so tests can simulate denied folders.
-pub fn scan_scopes_with<F>(config: &IndexConfig, cancel: &AtomicBool, read_dir: F) -> ScanResult
+pub fn scan_scopes_with<F>(config: &IndexConfig, cancel: &AtomicBool, mut read_dir: F) -> ScanResult
 where
-    F: Fn(&Path) -> io::Result<Vec<DirItem>>,
+    F: FnMut(&Path, &mut dyn FnMut(DirItem) -> bool) -> io::Result<()>,
 {
     let rules = IgnoreRules::new(&config.ignore_patterns);
     let mut records = Vec::new();
     let mut offline_scopes = Vec::new();
-    let mut seen = HashSet::new();
-    let mut stack: Vec<(PathBuf, PathBuf, bool)> = Vec::new();
+    let mut retained_bytes = 0usize;
+    let mut truncated = false;
+    let mut roots: Vec<(PathBuf, bool)> = Vec::new();
 
     for scope in &config.scopes {
         if cancel.load(Ordering::Relaxed) {
@@ -140,67 +149,117 @@ where
             offline_scopes.push(scope);
             continue;
         }
-        stack.push((scope.clone(), scope, removable));
+        if !roots.iter().any(|(existing, _)| paths_equal(existing, &scope)) {
+            roots.push((scope, removable));
+        }
     }
+    let mut stack: Vec<(PathBuf, usize)> = roots
+        .iter()
+        .enumerate()
+        .map(|(index, (scope, _))| (scope.clone(), index))
+        .collect();
 
-    while let Some((dir, scope, removable)) = stack.pop() {
+    'crawl: while let Some((dir, root_index)) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
             return ScanResult {
                 cancelled: true,
                 ..ScanResult::default()
             };
         }
-        let items = match read_dir(&dir) {
-            Ok(items) => items,
-            Err(error) => {
-                eprintln!(
-                    "mestlauch: skipping unreadable folder {}: {error}",
-                    dir.display()
-                );
-                continue;
-            }
-        };
-        for item in items {
+        let (scope, removable) = &roots[root_index];
+        let mut stop = false;
+        let mut cancelled = false;
+        let outcome = read_dir(&dir, &mut |item| {
             if cancel.load(Ordering::Relaxed) {
-                return ScanResult {
-                    cancelled: true,
-                    ..ScanResult::default()
-                };
+                cancelled = true;
+                stop = true;
+                return false;
             }
             if item.is_symlink || item.placeholder {
-                continue;
+                return true;
             }
             if !config.include_hidden && item.hidden {
-                continue;
+                return true;
             }
             let full = glob_path(&item.path);
             let relative = item
                 .path
-                .strip_prefix(&scope)
+                .strip_prefix(scope)
                 .map(glob_path)
                 .unwrap_or_else(|_| item.name.clone());
             if rules.is_ignored(&full, &relative, &item.name, item.is_dir) {
-                continue;
+                return true;
             }
             let meta = item.meta.unwrap_or(FileMeta {
                 is_dir: item.is_dir,
                 ..FileMeta::default()
             });
-            let record = FileRecord::from_path(item.path.clone(), meta, removable);
-            if seen.insert(record.key()) {
-                records.push(record);
+            let record = FileRecord::from_path(item.path.clone(), meta, *removable);
+            let record_bytes = record.retained_bytes();
+            if records.len() >= MAX_INDEX_RECORDS
+                || retained_bytes.saturating_add(record_bytes) > MAX_INDEX_BYTES
+            {
+                truncated = true;
+                stop = true;
+                return false;
             }
+            retained_bytes = retained_bytes.saturating_add(record_bytes);
+            records.push(record);
             if item.is_dir {
-                stack.push((item.path, scope.clone(), removable));
+                stack.push((item.path, root_index));
             }
+            true
+        });
+        if cancelled {
+            return ScanResult {
+                cancelled: true,
+                ..ScanResult::default()
+            };
+        }
+        if let Err(error) = outcome {
+            eprintln!(
+                "mestlauch: skipping unreadable folder {}: {error}",
+                dir.display()
+            );
+        }
+        if stop {
+            break 'crawl;
         }
     }
 
-    records.sort_by(|a, b| a.key().cmp(&b.key()).then_with(|| a.path.cmp(&b.path)));
+    // Deduplicate overlapping/nested scopes after the crawl instead of keeping
+    // a second full-path key for every record while scanning.
+    records.sort_by(|a, b| compare_index_paths(&a.path, &b.path));
+    records.dedup_by(|a, b| paths_equal(&a.path, &b.path));
     ScanResult {
         records,
         offline_scopes,
         cancelled: false,
+        truncated,
+    }
+}
+
+fn compare_index_paths(a: &Path, b: &Path) -> std::cmp::Ordering {
+    #[cfg(windows)]
+    {
+        crate::core::path::path_key(a)
+            .cmp(&crate::core::path::path_key(b))
+            .then_with(|| a.cmp(b))
+    }
+    #[cfg(not(windows))]
+    {
+        a.cmp(b)
+    }
+}
+
+fn paths_equal(a: &Path, b: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        crate::core::path::path_key(a) == crate::core::path::path_key(b)
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
     }
 }
 

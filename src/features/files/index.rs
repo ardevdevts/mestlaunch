@@ -1,4 +1,5 @@
-use std::io;
+use std::fs;
+use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -7,7 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::core::path::path_key;
 use crate::core::settings::Settings;
-use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord, IndexConfig};
+use crate::features::files::model::{
+    CACHE_VERSION, FileIndex, FileRecord, IndexConfig, MAX_CACHE_BYTES,
+};
 use crate::features::files::recent::RecentFiles;
 use crate::features::files::scan::{self, DirItem, ScanResult};
 use crate::features::files::search_worker::{FileSearchOutput, SearchEngine};
@@ -15,7 +18,9 @@ use crate::features::files::watch::{self, DEFAULT_DEBOUNCE, RECONNECT_POLL, Refr
 use crate::storage;
 
 /// Injectable directory reader for deterministic cancellation tests.
-type ReadDirFn = Arc<dyn Fn(&Path) -> io::Result<Vec<DirItem>> + Send + Sync>;
+type ReadDirFn = Arc<
+    dyn Fn(&Path, &mut dyn FnMut(DirItem) -> bool) -> io::Result<()> + Send + Sync,
+>;
 
 #[derive(Clone)]
 struct IndexState {
@@ -35,6 +40,7 @@ pub struct IndexStatus {
     pub indexing: bool,
     pub watcher_active: bool,
     pub records: usize,
+    pub truncated: bool,
     pub offline_scopes: Vec<PathBuf>,
     pub scanned_at: Option<u64>,
 }
@@ -171,6 +177,7 @@ impl FileIndexService {
                 .unwrap_or_else(|error| error.into_inner())
                 .is_some(),
             records: snapshot.records.len(),
+            truncated: snapshot.truncated,
             offline_scopes: offline,
             scanned_at: snapshot.scanned_at,
         }
@@ -429,10 +436,21 @@ impl FileIndexService {
 
     #[allow(dead_code)]
     pub fn load_cache_from(&self, path: &Path) -> bool {
-        let Ok(contents) = std::fs::read_to_string(path) else {
+        let Ok(file) = fs::File::open(path) else {
             return false;
         };
-        let index: FileIndex = match serde_json::from_str(&contents) {
+        if file
+            .metadata()
+            .map(|metadata| metadata.len() > MAX_CACHE_BYTES)
+            .unwrap_or(true)
+        {
+            eprintln!(
+                "mestlauch: ignoring oversized file index cache at {}",
+                path.display()
+            );
+            return false;
+        }
+        let index: FileIndex = match serde_json::from_reader(BufReader::new(file)) {
             Ok(index) => index,
             Err(error) => {
                 eprintln!(
@@ -541,6 +559,7 @@ fn build_index(config: &IndexConfig, result: &ScanResult) -> FileIndex {
         scanned_at: Some(now_secs()),
         include_hidden: config.include_hidden,
         ignore_patterns: config.ignore_patterns.clone(),
+        truncated: result.truncated,
     }
 }
 
@@ -557,7 +576,7 @@ fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
     let result = match &state.read_dir {
         Some(read_dir) => {
             let read_dir = Arc::clone(read_dir);
-            scan::scan_scopes_with(&config, &cancel, move |path| read_dir(path))
+            scan::scan_scopes_with(&config, &cancel, move |path, emit| read_dir(path, emit))
         }
         None => scan::scan_scopes(&config, &cancel),
     };
@@ -572,6 +591,7 @@ fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
         scanned_at: Some(now_secs()),
         include_hidden: config.include_hidden,
         ignore_patterns: config.ignore_patterns.clone(),
+        truncated: result.truncated,
     });
     *state
         .snapshot

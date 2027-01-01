@@ -24,6 +24,7 @@ pub use fs::{
     classify_mount, file_metadata, is_cloud_placeholder, is_hidden_or_system, is_symlink,
 };
 pub use http::http_get;
+#[allow(unused_imports)]
 pub use icon::extract_icon_png;
 #[cfg(not(test))]
 pub use icon::extract_file_icon_png as extract_file_icon_png_platform;

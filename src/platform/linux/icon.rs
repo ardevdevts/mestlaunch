@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use super::{data_dirs, data_home, home_dir};
 
 const ICON_SIZE: u32 = 64;
+const ICON_CACHE_LIMIT: usize = 128;
 
 pub fn extract_icon_png(path: &Path) -> Option<Vec<u8>> {
     if path
@@ -40,20 +41,38 @@ fn resolve_icon(spec: &str) -> Option<Vec<u8>> {
     if let Some(cached) = icon_cache()
         .lock()
         .ok()
-        .and_then(|cache| cache.get(spec).cloned())
+        .and_then(|cache| cache.entries.get(spec).cloned())
     {
         return cached;
     }
     let resolved = resolve_icon_uncached(spec);
     if let Ok(mut cache) = icon_cache().lock() {
-        cache.insert(spec.to_string(), resolved.clone());
+        if cache
+            .entries
+            .insert(spec.to_string(), resolved.clone())
+            .is_none()
+        {
+            cache.order.push_back(spec.to_string());
+            while cache.entries.len() > ICON_CACHE_LIMIT {
+                let Some(oldest) = cache.order.pop_front() else {
+                    break;
+                };
+                cache.entries.remove(&oldest);
+            }
+        }
     }
     resolved
 }
 
-fn icon_cache() -> &'static Mutex<HashMap<String, Option<Vec<u8>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Vec<u8>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct IconCache {
+    entries: HashMap<String, Option<Vec<u8>>>,
+    order: VecDeque<String>,
+}
+
+fn icon_cache() -> &'static Mutex<IconCache> {
+    static CACHE: OnceLock<Mutex<IconCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(IconCache::default()))
 }
 
 fn resolve_icon_uncached(spec: &str) -> Option<Vec<u8>> {
@@ -193,11 +212,11 @@ fn load_icon_file(path: &Path) -> Option<Vec<u8>> {
     if is_svg {
         return rasterize_svg(&bytes);
     }
-    let image = image::load_from_memory(&bytes).ok()?;
-    // Already a PNG can be handed to Rune without re-encoding.
+    // A PNG can be handed to Rune without decoding or re-encoding it.
     if extension.as_deref() == Some("png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some(bytes);
     }
+    let image = image::load_from_memory(&bytes).ok()?;
     encode_png(&image.to_rgba8())
 }
 
@@ -247,9 +266,15 @@ fn rasterize_svg(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn encode_png(image: &image::RgbaImage) -> Option<Vec<u8>> {
+    use image::ImageEncoder;
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(image.clone())
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    image::codecs::png::PngEncoder::new(std::io::Cursor::new(&mut png))
+        .write_image(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgba8,
+        )
         .ok()?;
     Some(png)
 }

@@ -720,6 +720,7 @@ fn seed_files_snapshot(
         scanned_at: Some(now_secs() as u64),
         include_hidden: settings.files_include_hidden,
         ignore_patterns: settings.files_ignore_patterns.clone(),
+        truncated: false,
     };
     let recent = RecentFiles {
         version: RecentFiles::VERSION,
@@ -752,6 +753,7 @@ fn refresh_files_cache(rt: &mut Runtime<PaletteView>, scope: &Path, records: Vec
         scanned_at: Some(now_secs() as u64),
         include_hidden: settings.files_include_hidden,
         ignore_patterns: settings.files_ignore_patterns.clone(),
+        truncated: false,
     };
     let cache_path = files_test_cache_path();
     crate::storage::write_json_atomic_at(&cache_path, &cache).expect("write test cache");
@@ -983,6 +985,7 @@ fn files_view_poll_refreshes_in_place_on_index_revision_and_keeps_selection() {
         scanned_at: Some(now_secs() as u64),
         include_hidden: false,
         ignore_patterns: Vec::new(),
+        truncated: false,
     };
     let cache_path = files_test_cache_path();
     crate::storage::write_json_atomic_at(&cache_path, &cache).expect("write refreshed cache");
@@ -1106,6 +1109,14 @@ struct FileIconSeamGuard;
 impl Drop for FileIconSeamGuard {
     fn drop(&mut self) {
         crate::platform::clear_file_icon_extractor_for_tests();
+    }
+}
+
+struct AppIconSeamGuard;
+
+impl Drop for AppIconSeamGuard {
+    fn drop(&mut self) {
+        crate::platform::clear_app_icon_extractor_for_tests();
     }
 }
 
@@ -2230,6 +2241,65 @@ fn file_and_entry_icon_caches_stay_bounded() {
         .collect();
     rt.update(|s, _| s.cache_entry_icons(&entries));
     assert_eq!(rt.state.entry_icons.len(), super::ENTRY_ICON_CACHE_LIMIT);
+}
+
+#[test]
+fn application_icons_load_lazily_in_background_and_stay_bounded() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let mut rt = test_runtime_sized_locked((860.0, 600.0));
+    let calls = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+    let calls_for_seam = calls.clone();
+    let png = test_icon_png();
+    crate::platform::set_app_icon_extractor_for_tests(Arc::new(move |path: &Path| {
+        if !path
+            .to_string_lossy()
+            .starts_with("/tmp/mestlauch-lazy-app-")
+        {
+            return None;
+        }
+        calls_for_seam
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(path.to_path_buf());
+        Some(png.clone())
+    }));
+    let _seam = AppIconSeamGuard;
+
+    let entries: Vec<Entry> = (0..(super::ENTRY_ICON_CACHE_LIMIT + 16))
+        .map(|index| {
+            Entry::new(
+                format!("test-lazy-app-{index}"),
+                format!("Test Lazy App {index}"),
+                EntryKind::Application,
+                crate::core::Icon::App,
+                EntryPayload::Application {
+                    path: PathBuf::from(format!("/tmp/mestlauch-lazy-app-{index}.desktop")),
+                },
+            )
+        })
+        .collect();
+    assert!(entries.iter().all(|entry| entry.icon_png.is_none()));
+    rt.update(|s, _| s.cache_entry_icons(&entries));
+    // Extraction happens on the worker thread; no pixel is attached synchronously.
+    assert!(!rt.state.entry_icons.contains_key("test-lazy-app-0"));
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while calls.lock().unwrap_or_else(|error| error.into_inner()).len()
+        < super::ENTRY_ICON_CACHE_LIMIT
+        && Instant::now() < deadline
+    {
+        rt.frame(1.0 / 30.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(1.0 / 30.0);
+    let calls = calls.lock().unwrap_or_else(|error| error.into_inner()).clone();
+    assert_eq!(
+        calls.len(),
+        super::ENTRY_ICON_CACHE_LIMIT,
+        "only a bounded icon set is requested for a large app list"
+    );
+    assert!(rt.state.entry_icons.contains_key("test-lazy-app-0"));
+    assert!(rt.state.entry_icons.len() <= super::ENTRY_ICON_CACHE_LIMIT);
 }
 
 #[test]

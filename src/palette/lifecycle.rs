@@ -174,6 +174,7 @@ impl PaletteView {
         self.action_panel = None;
         self.modal = None;
         self.clipboard_open = false;
+        self.release_clipboard_preview();
         self.emoji_open = false;
         self.emoji_filter_open = false;
         self.emoji_skin_open = false;
@@ -194,6 +195,7 @@ impl PaletteView {
 
     pub(super) fn hide(&mut self, tx: &mut Tx) {
         self.flush_window_position_save();
+        self.release_clipboard_preview();
         self.visible = false;
         self.palette_focused = false;
         self.compact_motion = None;
