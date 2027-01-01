@@ -55,6 +55,62 @@ impl ClipboardPrimaryAction {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmojiSkinTone {
+    #[default]
+    Default,
+    Light,
+    MediumLight,
+    Medium,
+    MediumDark,
+    Dark,
+}
+
+impl EmojiSkinTone {
+    pub const ALL: [EmojiSkinTone; 6] = [
+        EmojiSkinTone::Default,
+        EmojiSkinTone::Light,
+        EmojiSkinTone::MediumLight,
+        EmojiSkinTone::Medium,
+        EmojiSkinTone::MediumDark,
+        EmojiSkinTone::Dark,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EmojiSkinTone::Default => "Default",
+            EmojiSkinTone::Light => "Light",
+            EmojiSkinTone::MediumLight => "Medium-Light",
+            EmojiSkinTone::Medium => "Medium",
+            EmojiSkinTone::MediumDark => "Medium-Dark",
+            EmojiSkinTone::Dark => "Dark",
+        }
+    }
+
+    pub fn display_label(self) -> &'static str {
+        match self {
+            EmojiSkinTone::Default => "Default",
+            EmojiSkinTone::Light => "🏻 Light",
+            EmojiSkinTone::MediumLight => "🏼 Medium-Light",
+            EmojiSkinTone::Medium => "🏽 Medium",
+            EmojiSkinTone::MediumDark => "🏾 Medium-Dark",
+            EmojiSkinTone::Dark => "🏿 Dark",
+        }
+    }
+
+    pub fn index(self) -> Option<usize> {
+        match self {
+            EmojiSkinTone::Default => None,
+            EmojiSkinTone::Light => Some(0),
+            EmojiSkinTone::MediumLight => Some(1),
+            EmojiSkinTone::Medium => Some(2),
+            EmojiSkinTone::MediumDark => Some(3),
+            EmojiSkinTone::Dark => Some(4),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "default_launcher_hotkey")]
@@ -113,6 +169,8 @@ pub struct Settings {
     pub cleared_hotkeys: HashSet<String>,
     #[serde(default)]
     pub calculator_decimal_separator: DecimalSeparator,
+    #[serde(default)]
+    pub emoji_skin_tone: EmojiSkinTone,
     #[serde(default = "default_files_scopes")]
     pub files_scopes: Vec<PathBuf>,
     #[serde(default)]
@@ -240,6 +298,7 @@ impl Default for Settings {
             clipboard_primary_action: ClipboardPrimaryAction::default(),
             cleared_hotkeys: HashSet::new(),
             calculator_decimal_separator: DecimalSeparator::default(),
+            emoji_skin_tone: EmojiSkinTone::default(),
             files_scopes: default_files_scopes(),
             files_ignore_patterns: Vec::new(),
             files_include_hidden: false,

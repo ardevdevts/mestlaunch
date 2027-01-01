@@ -89,6 +89,7 @@ impl AppCore {
             }
             ActionCommand::ClearHotkey { preference_key } => {
                 self.settings.entry_hotkeys.remove(preference_key);
+                self.settings.cleared_hotkeys.insert(preference_key.clone());
                 self.save();
                 vec![
                     Effect::RefreshHotkeys,
@@ -322,6 +323,42 @@ impl AppCore {
                 }
             }
             ActionCommand::CalculatorSwapUnits { query } => vec![Effect::SetQuery(query.clone())],
+            ActionCommand::EmojiPaste { glyph, shortcode } => {
+                match platform::copy_to_clipboard(glyph) {
+                    Ok(()) => {
+                        self.record_emoji_use(shortcode, glyph);
+                        vec![Effect::RefreshEmoji, Effect::PasteIntoPrevious]
+                    }
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::EmojiCopy { glyph, shortcode } => {
+                match platform::copy_to_clipboard(glyph) {
+                    Ok(()) => {
+                        self.record_emoji_use(shortcode, glyph);
+                        vec![
+                            Effect::RefreshEmoji,
+                            Effect::Toast("Copied emoji to clipboard".to_string()),
+                        ]
+                    }
+                    Err(error) => vec![Effect::Toast(error)],
+                }
+            }
+            ActionCommand::EmojiSetSkinTone(tone) => {
+                self.settings.emoji_skin_tone = *tone;
+                self.save();
+                vec![
+                    Effect::RefreshEmoji,
+                    Effect::Toast(format!("Skin tone: {}", tone.label())),
+                ]
+            }
+            ActionCommand::EmojiClearRecent => {
+                self.clear_emoji_history();
+                vec![
+                    Effect::RefreshEmoji,
+                    Effect::Toast("Cleared recently used emoji".to_string()),
+                ]
+            }
             ActionCommand::CalculatorShowHistory => vec![Effect::OpenCalculatorHistory],
             ActionCommand::CalculatorRefreshCurrencies => {
                 if crate::runtime::is_agent() {

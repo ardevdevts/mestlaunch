@@ -29,11 +29,11 @@ The unit of functionality contributed by a **Feature**, with an id, title, subti
 _Avoid_: feature, builtin (the Feature contributes the command)
 
 **Feature**:
-An inline, compile-time-registered built-in capability that plugs into the shared core and contributes **Commands**, **Entries**, and **Actions** following the same conventions. The shipped features are Applications, System Actions, Calculator, Web Search, Settings, and Clipboard.
+An inline, compile-time-registered built-in capability that plugs into the shared core and contributes **Commands**, **Entries**, and **Actions** following the same conventions. The shipped features are Applications, System Actions, Calculator, Web Search, Settings, Clipboard, Emoji, and Files.
 _Avoid_: plugin, extension (there is no runtime loading or extension store)
 
 **Command View**:
-A destination a **Command** opens. As built today there are only two: Settings (at a chosen tab) and Clipboard History. There is no generic List, Detail, Form, or Grid view.
+A destination a **Command** opens: Settings (at a chosen tab), Clipboard History, Files, or the Emoji Picker. There is no generic List, Detail, Form, or Grid view beyond these built-in destinations.
 _Avoid_: page, screen, view stack (the palette swaps views; features do not push arbitrary views)
 
 **Action**:
@@ -101,6 +101,12 @@ _Avoid_: clip, clipboard entry
 **Clipboard Kind**:
 The classification of a **Clipboard Item**: Text, Link, Email, Color, Image, or Files.
 _Avoid_: type (reserved for entry and item classification generally)
+
+**Emoji Picker**:
+The command and view for browsing, searching, and using emoji. It searches names, keywords, and shortcodes across categories, applies the chosen **Skin Tone** to tone-capable emoji, surfaces recently used emoji, and pastes or copies the selected glyph. Recent emoji and skin tone are its own persisted state.
+
+**Skin Tone**:
+The user's persisted emoji skin-tone preference (Default, Light, Medium-Light, Medium, Medium-Dark, or Dark) applied to emoji that support Unicode skin-tone modifiers.
 
 **Clipboard History**:
 The command and view for browsing captured **Clipboard Items** with search and kind filters, preview, pin, rename, paste (or copy, per the user's primary-action preference), plain-text restore, delete-by-age, clear, and save-to-file. Capture honors retention, item limit, ignored apps, and confidential-content filtering from **Settings**.

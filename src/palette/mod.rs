@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,11 +17,13 @@ use crate::core::hotkey::HotkeyTarget;
 use crate::core::path::path_key;
 use crate::core::ranking::{RankedEntry, Section};
 use crate::core::{ActionSpec, Entry, EntryKind, SettingsTab};
+use crate::features::emoji::{EmojiDef, EmojiFilter, ALL_EMOJIS};
 use crate::features::files::model::FileRecord;
 use crate::ui::{self, HEADER_HEIGHT};
 
 mod actions;
 mod clipboard;
+mod emoji;
 mod files;
 mod hotkeys;
 mod input;
@@ -84,6 +87,26 @@ pub(super) enum PaletteRow {
 pub(super) enum ClipboardRow {
     Header { title: &'static str },
     Item { index: usize },
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct EmojiItem {
+    pub(super) def_index: usize,
+    pub(super) glyph: Cow<'static, str>,
+    pub(super) recent: bool,
+}
+
+impl EmojiItem {
+    pub(super) fn def(&self) -> &'static EmojiDef {
+        &ALL_EMOJIS[self.def_index]
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct EmojiSection {
+    pub(super) title: &'static str,
+    pub(super) start: usize,
+    pub(super) len: usize,
 }
 
 /// One selectable row in the Files view. `entry` is shared with `AppCore::actions_for`
@@ -199,6 +222,15 @@ pub struct PaletteView {
     pub(super) clipboard_thumbs: HashMap<String, Pixels>,
     pub(super) clipboard_preview_image: Option<(String, Pixels)>,
     pub(super) clipboard_suppress_until: Option<Instant>,
+    pub(super) emoji_open: bool,
+    pub(super) emoji_items: Vec<EmojiItem>,
+    pub(super) emoji_sections: Vec<EmojiSection>,
+    pub(super) emoji_selected: usize,
+    pub(super) emoji_filter: EmojiFilter,
+    pub(super) emoji_filter_open: bool,
+    pub(super) emoji_filter_selected: usize,
+    pub(super) emoji_skin_open: bool,
+    pub(super) emoji_skin_selected: usize,
     pub(super) files_open: bool,
     pub(super) files_rows: Vec<FileRow>,
     pub(super) files_selected: usize,
@@ -321,6 +353,15 @@ impl PaletteView {
             clipboard_thumbs: HashMap::new(),
             clipboard_preview_image: None,
             clipboard_suppress_until: None,
+            emoji_open: false,
+            emoji_items: Vec::new(),
+            emoji_sections: Vec::new(),
+            emoji_selected: 0,
+            emoji_filter: EmojiFilter::All,
+            emoji_filter_open: false,
+            emoji_filter_selected: 0,
+            emoji_skin_open: false,
+            emoji_skin_selected: 0,
             files_open: false,
             files_rows: Vec::new(),
             files_selected: 0,
@@ -383,6 +424,7 @@ impl PaletteView {
         self.core.settings.compact_empty_state
             && self.query.trim().is_empty()
             && !self.clipboard_open
+            && !self.emoji_open
             && !self.files_open
             && self.action_panel.is_none()
             && self.modal.is_none()

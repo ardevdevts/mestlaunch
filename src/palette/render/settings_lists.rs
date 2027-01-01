@@ -35,9 +35,7 @@ pub(super) fn render_settings_shortcuts(s: &PaletteView) -> El {
             .cloned();
         let hotkey = s
             .core
-            .settings
-            .entry_hotkeys
-            .get(&entry.preference_key)
+            .effective_hotkey(&entry.preference_key)
             .map(|hotkey| hotkey.display());
         let preference_key = entry.preference_key.clone();
         let title = entry.name.clone();

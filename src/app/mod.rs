@@ -13,6 +13,7 @@ use crate::core::{
 };
 use crate::features;
 use crate::features::calculator::history::CalculatorHistory;
+use crate::features::emoji::EmojiHistory;
 use crate::features::files::index::FileIndexService;
 use crate::features::files::FilesFeature;
 use crate::storage;
@@ -20,6 +21,7 @@ use crate::storage;
 mod actions;
 mod clipboard;
 mod clipboard_actions;
+mod emoji;
 mod execute;
 
 use clipboard::cleanup_clipboard_files;
@@ -81,6 +83,7 @@ pub enum Effect {
     RefreshHotkeys,
     RefreshEntries,
     RefreshClipboard,
+    RefreshEmoji,
     PasteIntoPrevious,
     SetQuery(String),
     OpenCalculatorHistory,
@@ -95,6 +98,7 @@ pub struct AppCore {
     pub clipboard: ClipboardStore,
     pub currency: Arc<RwLock<CurrencyRates>>,
     pub calculator_history: CalculatorHistory,
+    pub emoji_history: EmojiHistory,
     file_action_tx: Option<mpsc::Sender<FileMutationResult>>,
 }
 
@@ -137,12 +141,14 @@ impl AppCore {
         }
         let mut calculator_history = storage::load_calculator_history();
         calculator_history.prune(now_secs());
+        let emoji_history = storage::load_emoji_history();
         let core = Self {
             settings,
             features: features::builtin_features(),
             clipboard,
             currency,
             calculator_history,
+            emoji_history,
             file_action_tx: None,
         };
         if !removed.is_empty() || !missing.is_empty() {
@@ -223,6 +229,20 @@ impl AppCore {
 
     pub fn command_by_id(&self, id: &str) -> Option<Command> {
         self.all_commands().into_iter().find(|command| command.id == id)
+    }
+
+    /// The hotkey currently bound to a preference key, including a command's
+    /// default hotkey when it has not been cleared or replaced.
+    pub fn effective_hotkey(&self, preference_key: &str) -> Option<Hotkey> {
+        if let Some(hotkey) = self.settings.entry_hotkeys.get(preference_key) {
+            return Some(hotkey.clone());
+        }
+        if self.settings.cleared_hotkeys.contains(preference_key) {
+            return None;
+        }
+        let command_id = preference_key.strip_prefix("cmd:")?;
+        self.command_by_id(command_id)
+            .and_then(|command| command.default_hotkey)
     }
 
     pub(super) fn files_index(&self) -> Option<&Arc<FileIndexService>> {

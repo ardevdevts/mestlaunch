@@ -1,6 +1,7 @@
 pub mod applications;
 pub mod calculator;
 pub mod clipboard;
+pub mod emoji;
 pub mod files;
 pub mod settings_feature;
 pub mod system_actions;
@@ -10,6 +11,7 @@ use crate::core::Feature;
 use crate::features::applications::ApplicationsFeature;
 use crate::features::calculator::CalculatorFeature;
 use crate::features::clipboard::ClipboardFeature;
+use crate::features::emoji::EmojiFeature;
 use crate::features::files::FilesFeature;
 use crate::features::settings_feature::SettingsFeature;
 use crate::features::system_actions::SystemActionsFeature;
@@ -23,6 +25,7 @@ pub fn builtin_features() -> Vec<Box<dyn Feature>> {
         Box::new(WebSearchFeature),
         Box::new(SettingsFeature),
         Box::new(ClipboardFeature),
+        Box::new(EmojiFeature),
         Box::new(FilesFeature::new()),
     ]
 }

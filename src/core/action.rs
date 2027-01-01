@@ -78,6 +78,16 @@ pub enum ActionCommand {
     CalculatorSwapUnits {
         query: String,
     },
+    EmojiPaste {
+        glyph: String,
+        shortcode: String,
+    },
+    EmojiCopy {
+        glyph: String,
+        shortcode: String,
+    },
+    EmojiSetSkinTone(crate::core::settings::EmojiSkinTone),
+    EmojiClearRecent,
     CalculatorShowHistory,
     CalculatorRefreshCurrencies,
     OpenFile(PathBuf),

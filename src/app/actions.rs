@@ -97,7 +97,7 @@ impl AppCore {
                 )
                 .icon(Icon::Tag),
             ];
-            if self.settings.entry_hotkeys.contains_key(&key) {
+            if self.effective_hotkey(&key).is_some() {
                 configure_children.push(
                     ActionSpec::new(
                         "Delete Hotkey",

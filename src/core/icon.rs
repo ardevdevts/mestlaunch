@@ -52,6 +52,7 @@ pub enum Icon {
     ChevronRight,
     Menu,
     List,
+    Smiley,
 }
 
 impl Icon {
