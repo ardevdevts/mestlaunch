@@ -12,6 +12,7 @@ use super::PaletteView;
 pub(super) enum TrayAction {
     Toggle { token: Option<String> },
     Clipboard { token: Option<String> },
+    Emoji { token: Option<String> },
     Settings,
     Quit,
 }
@@ -42,6 +43,11 @@ impl PaletteView {
                     enabled: true,
                 },
                 TrayItem::Action {
+                    id: "emoji".into(),
+                    label: "Emoji Picker".into(),
+                    enabled: true,
+                },
+                TrayItem::Action {
                     id: "settings".into(),
                     label: "Settings".into(),
                     enabled: true,
@@ -65,6 +71,10 @@ impl PaletteView {
                     "clipboard" => {
                         let token = Tray::take_activation_token();
                         Some(TrayAction::Clipboard { token })
+                    }
+                    "emoji" => {
+                        let token = Tray::take_activation_token();
+                        Some(TrayAction::Emoji { token })
                     }
                     "settings" => Some(TrayAction::Settings),
                     "quit" => Some(TrayAction::Quit),
@@ -115,6 +125,19 @@ impl PaletteView {
                 }
                 self.open_clipboard_view(tx);
             }
+            TrayAction::Emoji { token } => {
+                self.prepare_window_show();
+                let foreground = platform::foreground_window();
+                if platform::foreground_app_name().is_some() {
+                    self.previous_foreground = foreground;
+                }
+                if let Some(token) = token {
+                    self.app_handle.activate(token);
+                } else {
+                    self.app_handle.open();
+                }
+                self.open_emoji_view(tx);
+            }
             TrayAction::Settings => {
                 self.open_settings_window(SettingsTab::General, tx);
             }
@@ -151,6 +174,9 @@ impl PaletteView {
         self.action_panel = None;
         self.modal = None;
         self.clipboard_open = false;
+        self.emoji_open = false;
+        self.emoji_filter_open = false;
+        self.emoji_skin_open = false;
         self.files_open = false;
         self.clipboard_filter_open = false;
         self.open_select = None;
@@ -182,6 +208,9 @@ impl PaletteView {
         self.app_handle.hide();
         self.action_panel = None;
         self.modal = None;
+        self.emoji_open = false;
+        self.emoji_filter_open = false;
+        self.emoji_skin_open = false;
         self.clipboard_filter_open = false;
         self.open_select = None;
         if let Some(index) = self.core.files_index() {
@@ -197,6 +226,7 @@ impl PaletteView {
                     CommandView::Settings(tab) => self.open_settings_window(tab, tx),
                     CommandView::Clipboard => self.open_clipboard_view(tx),
                     CommandView::Files => self.open_files_view(tx),
+                    CommandView::Emoji => self.open_emoji_view(tx),
                 },
                 Effect::ClosePalette => {
                     if tx.window_key() == Some("settings") {
@@ -223,6 +253,11 @@ impl PaletteView {
                 }
                 Effect::RefreshClipboard => {
                     self.refresh_clipboard_items();
+                }
+                Effect::RefreshEmoji => {
+                    if self.emoji_open {
+                        self.refresh_emoji_items_preserving_selection();
+                    }
                 }
                 Effect::PasteIntoPrevious => {
                     let previous = self.previous_foreground;

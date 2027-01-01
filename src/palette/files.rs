@@ -38,6 +38,11 @@ impl PaletteView {
             self.visible = true;
         }
         self.files_open = true;
+        self.clipboard_open = false;
+        self.clipboard_filter_open = false;
+        self.emoji_open = false;
+        self.emoji_filter_open = false;
+        self.emoji_skin_open = false;
         self.action_panel = None;
         self.modal = None;
         self.open_select = None;

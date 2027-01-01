@@ -18,6 +18,10 @@ impl PaletteView {
             self.visible = true;
         }
         self.clipboard_open = true;
+        self.emoji_open = false;
+        self.emoji_filter_open = false;
+        self.emoji_skin_open = false;
+        self.files_open = false;
         self.clipboard_filter_open = false;
         self.action_panel = None;
         self.modal = None;

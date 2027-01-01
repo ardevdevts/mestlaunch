@@ -139,6 +139,7 @@ pub enum CommandView {
     Settings(SettingsTab),
     Clipboard,
     Files,
+    Emoji,
 }
 
 #[derive(Clone, Debug)]
@@ -174,6 +175,11 @@ impl Command {
 
     pub fn keywords(mut self, keywords: &[&str]) -> Self {
         self.keywords = keywords.iter().map(|k| k.to_string()).collect();
+        self
+    }
+
+    pub fn default_hotkey(mut self, hotkey: Hotkey) -> Self {
+        self.default_hotkey = Some(hotkey);
         self
     }
 

@@ -10,6 +10,7 @@ use crate::ui::{self, mono_icon, BORDER_WIDTH, FOOTER_HEIGHT, HEADER_HEIGHT};
 use super::{ModalState, PaletteView};
 
 mod clipboard;
+mod emoji;
 mod files;
 mod results;
 mod settings;
@@ -51,6 +52,9 @@ fn on_search_change(s: &mut PaletteView, tx: &mut Tx) {
         s.clipboard_selected = 0;
         s.refresh_clipboard_items();
         tx.scroll_into_view(format!("clipboard-row-{}", s.clipboard_selected));
+    } else if s.emoji_open {
+        s.update_emoji_query();
+        s.scroll_emoji_to_top(tx);
     } else if s.files_open {
         s.set_files_query(s.query.clone());
     } else {
@@ -190,6 +194,9 @@ fn render_header(s: &PaletteView, layer: &mut Vec<El>) -> El {
     if s.clipboard_open {
         return clipboard::render_clipboard_header(s, layer);
     }
+    if s.emoji_open {
+        return emoji::render_emoji_header(s, layer);
+    }
     if s.files_open {
         return files::render_files_header(s);
     }
@@ -240,6 +247,19 @@ fn render_body(s: &PaletteView, window_width: f32) -> El {
             )
             .transition_motion(k.motion.control, k.motion.control);
     }
+    if s.emoji_open {
+        return col()
+            .key("emoji-body")
+            .grow(1.0)
+            .min_h(0.0)
+            .w_full()
+            .clip_rounded(0.0)
+            .transition(
+                Transition::offset(ui::sp(10.0), 0.0).combined(Transition::opacity()),
+            )
+            .transition_motion(k.motion.control, k.motion.control)
+            .child(emoji::render_emoji_body(s));
+    }
     if s.files_open {
         return files::render_files_body(s, window_width >= ui::sp(ui::FILES_DETAIL_MIN_WIDTH))
             .key("files-body")
@@ -265,6 +285,8 @@ fn render_footer(s: &PaletteView) -> El {
     let k = &s.kit;
     let (primary_label, primary_key) = if s.action_panel.is_some() {
         ("Run".to_string(), "Enter")
+    } else if s.emoji_open {
+        ("Paste Emoji".to_string(), "Enter")
     } else if s.files_open {
         (
             if s.files_rows
@@ -301,6 +323,8 @@ fn render_footer(s: &PaletteView) -> El {
         .on_press(|s: &mut PaletteView, tx: &mut Tx| {
             if s.action_panel.is_some() {
                 s.confirm_action_panel(tx);
+            } else if s.emoji_open {
+                s.confirm_emoji_selection(tx);
             } else if s.files_open {
                 s.confirm_files_selection(tx);
             } else {
@@ -325,6 +349,8 @@ fn render_footer(s: &PaletteView) -> El {
             .on_press(|s: &mut PaletteView, tx: &mut Tx| {
                 if s.action_panel.is_some() {
                     s.action_panel_back(tx);
+                } else if s.emoji_open {
+                    s.open_emoji_action_panel(tx);
                 } else if s.files_open {
                     s.open_files_action_panel(tx);
                 } else {

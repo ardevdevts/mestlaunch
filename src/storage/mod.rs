@@ -5,6 +5,7 @@ use crate::core::clipboard::ClipboardStore;
 use crate::core::settings::Settings;
 use crate::core::CurrencyRates;
 use crate::features::calculator::history::CalculatorHistory;
+use crate::features::emoji::EmojiHistory;
 use crate::features::files::model::FileIndex;
 use crate::features::files::recent::RecentFiles;
 
@@ -33,6 +34,10 @@ pub fn currency_rates_path() -> PathBuf {
 
 pub fn calculator_history_path() -> PathBuf {
     app_data_dir().join("calculator_history.json")
+}
+
+pub fn emoji_history_path() -> PathBuf {
+    app_data_dir().join("emoji_recent.json")
 }
 
 pub fn files_index_path() -> PathBuf {
@@ -102,6 +107,24 @@ pub fn load_calculator_history() -> CalculatorHistory {
 
 pub fn save_calculator_history(history: &CalculatorHistory) -> Result<(), String> {
     write_json_atomic(&calculator_history_path(), history)
+}
+
+pub fn load_emoji_history() -> EmojiHistory {
+    let path = emoji_history_path();
+    match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).unwrap_or_else(|error| {
+            eprintln!(
+                "mestlaunch: ignoring invalid emoji history at {}: {error}",
+                path.display()
+            );
+            EmojiHistory::default()
+        }),
+        Err(_) => EmojiHistory::default(),
+    }
+}
+
+pub fn save_emoji_history(history: &EmojiHistory) -> Result<(), String> {
+    write_json_atomic(&emoji_history_path(), history)
 }
 
 pub fn load_files_index() -> Option<FileIndex> {

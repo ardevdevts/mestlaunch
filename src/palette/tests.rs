@@ -2707,3 +2707,246 @@ fn agent_mode_folder_picker_is_dry_run() {
     assert!(crate::runtime::is_agent());
     assert_eq!(folder_picker::system_folder_picker().pick_folder(), Ok(None));
 }
+// ---------------------------------------------------------------------------
+// Emoji Picker
+
+fn open_emoji_via_command(rt: &mut Runtime<PaletteView>) {
+    rt.update(|s, tx| {
+        let effects = s.core.execute(
+            &ActionCommand::RunCommand("emoji-picker".into()),
+            "",
+            now_secs(),
+        );
+        s.apply_effects(effects, tx);
+    });
+    rt.frame(1.0 / 30.0);
+}
+
+#[test]
+fn emoji_picker_opens_from_root_search_and_renders_grid() {
+    let (_guard, mut rt) = test_runtime();
+    let command = rt
+        .state
+        .core
+        .command_by_id("emoji-picker")
+        .expect("emoji command");
+    assert_eq!(command.title, "Emoji Picker");
+    assert_eq!(command.view, Some(CommandView::Emoji));
+    assert_eq!(
+        command.default_hotkey,
+        Some(Hotkey::parse("ctrl+alt+e").unwrap())
+    );
+
+    rt.key(key(Key::Text("emoji".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    let index = rt
+        .state
+        .flat_entries
+        .iter()
+        .position(|ranked| ranked.entry.id == "cmd:emoji-picker")
+        .expect("emoji command in root results");
+    rt.update(|s, _| s.selected = index);
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+
+    assert!(rt.state.emoji_open);
+    assert!(rt.state.query.is_empty());
+    assert!(rt.find("emoji-header").is_some());
+    assert!(rt.find("emoji-grid").is_some());
+    assert!(rt.find("emoji-cell-0").is_some());
+    assert!(rt.find("emoji-filter-trigger").is_some());
+    assert!(rt.find("emoji-skin-trigger").is_some());
+    assert!(rt.find("emoji-back").is_some());
+    assert_eq!(rt.state.emoji_items[0].def().emoji, "😀");
+    assert_eq!(rt.state.emoji_sections[0].title, "Smileys & Emotion");
+}
+
+#[test]
+fn emoji_view_searches_skin_tones_and_escapes_back() {
+    let (_guard, mut rt) = test_runtime();
+    open_emoji_via_command(&mut rt);
+    rt.key(key(Key::Text("wave".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.emoji_items[0].def().shortcode, "wave");
+    assert_eq!(rt.state.emoji_items[0].glyph.as_ref(), "👋");
+    assert_eq!(rt.state.emoji_sections[0].title, "Results");
+
+    rt.update(|s, tx| {
+        s.execute_action(
+            ActionCommand::EmojiSetSkinTone(crate::core::settings::EmojiSkinTone::Medium),
+            tx,
+        );
+    });
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.settings.emoji_skin_tone,
+        crate::core::settings::EmojiSkinTone::Medium
+    );
+    assert_eq!(rt.state.emoji_items[0].glyph.as_ref(), "👋🏽");
+    let reloaded = crate::storage::load_settings();
+    assert_eq!(
+        reloaded.emoji_skin_tone,
+        crate::core::settings::EmojiSkinTone::Medium
+    );
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.emoji_open);
+    assert!(rt.state.query.is_empty());
+    assert_eq!(rt.state.emoji_items[0].glyph.as_ref(), "😀");
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.emoji_open);
+    assert!(rt.find("palette-header").is_some());
+    assert!(rt.find("emoji-header").is_none());
+}
+
+#[test]
+fn emoji_paste_closes_palette_and_records_recent_emoji() {
+    let (_guard, mut rt) = test_runtime();
+    open_emoji_via_command(&mut rt);
+    rt.key(key(Key::Text("wave".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+
+    assert!(!rt.state.visible);
+    assert!(!rt.state.emoji_open);
+    assert_eq!(rt.state.core.emoji_history.entries.len(), 1);
+    assert_eq!(rt.state.core.emoji_history.entries[0].shortcode, "wave");
+    assert_eq!(rt.state.core.emoji_history.entries[0].glyph, "👋");
+    assert!(crate::storage::emoji_history_path().exists());
+    assert_eq!(
+        crate::storage::load_emoji_history().entries[0].shortcode,
+        "wave"
+    );
+
+    open_emoji_via_command(&mut rt);
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.emoji_sections[0].title, "Recently Used");
+    assert_eq!(rt.state.emoji_items[0].glyph.as_ref(), "👋");
+    assert!(rt.state.emoji_items[0].recent);
+}
+
+#[test]
+fn emoji_ctrl_enter_copies_and_stays_open() {
+    let (_guard, mut rt) = test_runtime();
+    open_emoji_via_command(&mut rt);
+    rt.key(key(Key::Text("tears of joy".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    let joy_index = rt
+        .state
+        .emoji_items
+        .iter()
+        .position(|item| item.def().shortcode == "joy")
+        .expect("joy emoji in results");
+    rt.update(|s, _| s.emoji_selected = joy_index);
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.visible);
+    assert!(rt.state.emoji_open);
+    assert_eq!(rt.state.core.emoji_history.entries[0].shortcode, "joy");
+    assert_eq!(rt.state.core.emoji_history.entries[0].glyph, "😂");
+    assert!(rt.state.toast.is_some());
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.emoji_sections[0].title, "Recently Used",
+        "clearing the query should reveal the refreshed recent section"
+    );
+    assert_eq!(rt.state.emoji_items[0].def().shortcode, "joy");
+}
+
+#[test]
+fn emoji_view_category_and_skin_dropdowns_work_from_keyboard() {
+    let (_guard, mut rt) = test_runtime();
+    open_emoji_via_command(&mut rt);
+    rt.key(key(Key::Tab, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.emoji_filter_open);
+    assert!(rt.find("emoji-filter-content").is_some());
+    rt.key(key(Key::Down, Mods::default()));
+    rt.key(key(Key::Down, Mods::default()));
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.emoji_filter_open);
+    assert_eq!(
+        rt.state.emoji_filter,
+        crate::features::emoji::EmojiFilter::Category(
+            crate::features::emoji::EmojiCategory::Smileys
+        )
+    );
+    assert!(
+        rt.state
+            .emoji_items
+            .iter()
+            .all(|item| item.def().category == crate::features::emoji::EmojiCategory::Smileys)
+    );
+
+    rt.key(KeyEvent {
+        key: Key::Command('t'),
+        mods: Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.emoji_skin_open);
+    assert!(rt.find("emoji-skin-content").is_some());
+    rt.key(key(Key::Down, Mods::default()));
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.emoji_skin_open);
+    assert_eq!(
+        rt.state.core.settings.emoji_skin_tone,
+        crate::core::settings::EmojiSkinTone::Light
+    );
+}
+
+#[test]
+fn emoji_view_ctrl_k_action_panel_lists_emoji_actions_and_skin_tones() {
+    let (_guard, mut rt) = test_runtime();
+    open_emoji_via_command(&mut rt);
+    rt.key(key(Key::Text("wave".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    rt.key(ctrl('k'));
+    rt.frame(1.0 / 30.0);
+    let panel = rt.state.action_panel.as_ref().expect("emoji action panel");
+    let actions = &panel.current_level().actions;
+    assert_eq!(actions[0].title, "Paste Emoji");
+    assert!(actions[0].primary);
+    assert_eq!(actions[1].title, "Copy Emoji");
+    assert!(
+        actions
+            .iter()
+            .any(|action| action.title == "Copy Emoji Name")
+    );
+    assert!(
+        actions
+            .iter()
+            .any(|action| action.title == "Copy Shortcode")
+    );
+    let skin = actions
+        .iter()
+        .find(|action| action.title == "Skin Tone")
+        .expect("skin tone submenu");
+    assert_eq!(
+        skin.children.len(),
+        crate::core::settings::EmojiSkinTone::ALL.len()
+    );
+    assert!(rt.find("action-row-0").is_some());
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(rt.state.action_panel.is_none());
+    assert!(rt.state.emoji_open);
+}

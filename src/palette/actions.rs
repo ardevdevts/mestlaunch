@@ -347,7 +347,7 @@ impl PaletteView {
             action
         };
         self.execute_action(action.command, tx);
-        if (self.clipboard_open || self.files_open) && self.modal.is_none() {
+        if (self.clipboard_open || self.emoji_open || self.files_open) && self.modal.is_none() {
             self.action_panel = None;
             tx.focus("search-input", false);
         }
@@ -435,6 +435,8 @@ impl PaletteView {
                     ActionCommand::ClipboardPaste(_)
                         | ActionCommand::ClipboardCopy(_)
                         | ActionCommand::ClipboardPastePlain(_)
+                        | ActionCommand::EmojiPaste { .. }
+                        | ActionCommand::EmojiCopy { .. }
                 ) {
                     self.clipboard_suppress_until =
                         Some(Instant::now() + Duration::from_millis(600));

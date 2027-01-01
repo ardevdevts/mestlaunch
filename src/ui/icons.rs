@@ -147,6 +147,10 @@ static LIST: RuneIcon = stroke_icon!(
     "mestlauch-list",
     r#"<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>"#
 );
+static SMILEY: RuneIcon = stroke_icon!(
+    "mestlauch-smiley",
+    r#"<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>"#
+);
 
 pub(super) fn custom(icon: Icon) -> &'static RuneIcon {
     match icon {
@@ -183,6 +187,7 @@ pub(super) fn custom(icon: Icon) -> &'static RuneIcon {
         Icon::Mail => &MAIL,
         Icon::Menu => &MENU,
         Icon::List => &LIST,
+        Icon::Smiley => &SMILEY,
         // The remaining variants are served by Rune's built-in glyphs.
         Icon::Lock
         | Icon::Folder

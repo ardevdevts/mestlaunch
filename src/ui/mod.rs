@@ -113,7 +113,8 @@ pub fn color_icon_for(icon: Icon) -> Option<ColorIcon> {
         | Icon::ChevronLeft
         | Icon::ChevronRight
         | Icon::Menu
-        | Icon::List => return None,
+        | Icon::List
+        | Icon::Smiley => return None,
     })
 }
 

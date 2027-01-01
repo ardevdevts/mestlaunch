@@ -135,6 +135,100 @@ pub(super) fn palette_key_capture(s: &mut PaletteView, event: &KeyEvent, tx: &mu
         return false;
     }
 
+    if s.emoji_open {
+        if s.emoji_filter_open {
+            match &event.key {
+                Key::Escape | Key::Tab => {
+                    s.emoji_filter_open = false;
+                    return true;
+                }
+                Key::Up => {
+                    s.move_emoji_filter_selection(-1);
+                    return true;
+                }
+                Key::Down => {
+                    s.move_emoji_filter_selection(1);
+                    return true;
+                }
+                Key::Enter if is_unmodified(mods) => {
+                    s.apply_emoji_filter_selection();
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+        if s.emoji_skin_open {
+            match &event.key {
+                Key::Escape | Key::Tab => {
+                    s.emoji_skin_open = false;
+                    return true;
+                }
+                Key::Up => {
+                    s.move_emoji_skin_selection(-1);
+                    return true;
+                }
+                Key::Down => {
+                    s.move_emoji_skin_selection(1);
+                    return true;
+                }
+                Key::Enter if is_unmodified(mods) => {
+                    s.apply_emoji_skin_selection(tx);
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+        match &event.key {
+            Key::Escape => {
+                s.emoji_escape(tx);
+                return true;
+            }
+            Key::Left => {
+                s.move_emoji_selection(-1, tx);
+                return true;
+            }
+            Key::Right => {
+                s.move_emoji_selection(1, tx);
+                return true;
+            }
+            Key::Up => {
+                s.move_emoji_selection_vertical(-1, tx);
+                return true;
+            }
+            Key::Down => {
+                s.move_emoji_selection_vertical(1, tx);
+                return true;
+            }
+            Key::Enter if is_unmodified(mods) => {
+                s.confirm_emoji_selection(tx);
+                return true;
+            }
+            Key::Enter if ctrl && !shift => {
+                s.copy_emoji_selection(tx);
+                return true;
+            }
+            Key::Tab if is_unmodified(mods) => {
+                s.toggle_emoji_filter_dropdown();
+                return true;
+            }
+            _ => {}
+        }
+        if ctrl && !shift {
+            match ch {
+                Some('k') => {
+                    s.open_emoji_action_panel(tx);
+                    return true;
+                }
+                Some('t') => {
+                    s.toggle_emoji_skin_dropdown();
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        return false;
+    }
+
     if s.clipboard_open {
         if s.clipboard_filter_open {
             match &event.key {
