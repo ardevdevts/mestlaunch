@@ -13,6 +13,8 @@ pub mod model;
 pub mod recent;
 pub mod scan;
 pub mod search;
+mod search_worker;
+pub use search_worker::FileSearchOutput;
 pub mod watch;
 
 #[cfg(test)]
@@ -69,6 +71,9 @@ impl Feature for FilesFeature {
     fn entries(&self, query: &str, ctx: &FeatureContext) -> Vec<Entry> {
         let query = query.trim();
         if query.is_empty() || !ctx.settings.files_inline_in_root {
+            if self.index.is_searching() {
+                self.index.cancel_search();
+            }
             return Vec::new();
         }
         // Headless tests prime the index with isolated temp-dir scopes via
@@ -77,10 +82,29 @@ impl Feature for FilesFeature {
         if !cfg!(test) {
             self.ensure_index_started(ctx.settings);
         }
-        let records = self.index.snapshot().records;
-        search::search_records(&records, query, INLINE_ROOT_LIMIT)
-            .into_iter()
-            .map(|record| file_entry(&record))
+        let revision = self.index.revision();
+        self.index.request_search(query, INLINE_ROOT_LIMIT);
+        let output = self.index.search_output();
+        if output.index_revision != revision {
+            return Vec::new();
+        }
+        if output.query == query {
+            return output
+                .records
+                .iter()
+                .take(INLINE_ROOT_LIMIT)
+                .map(file_entry)
+                .collect();
+        }
+        if output.records.is_empty() {
+            return Vec::new();
+        }
+        // Bridge the frame(s) while the new query searches in the background:
+        // filter the small previous result set synchronously so narrowing the
+        // query does not make the Files section blink out and back in.
+        search::search_records(&output.records, query, INLINE_ROOT_LIMIT)
+            .iter()
+            .map(file_entry)
             .collect()
     }
 

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -38,6 +38,10 @@ pub(super) use settings_controls::SelectKind;
 
 const WINDOW_POSITION_SAVE_DELAY_MS: u64 = 250;
 const COMPACT_SPRING_EPSILON: f32 = 0.0005;
+const FILE_ICON_CACHE_LIMIT: usize = 256;
+const ENTRY_ICON_CACHE_LIMIT: usize = 512;
+const FILE_ICON_FAILED_LIMIT: usize = 256;
+const FILE_ICON_QUEUE_LIMIT: usize = 512;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CompactMotion {
@@ -200,11 +204,14 @@ pub struct PaletteView {
     pub(super) files_selected: usize,
     pub(super) files_detail: Option<FileDetail>,
     pub(super) files_icons: HashMap<PathBuf, Arc<Vec<u8>>>,
+    pub(super) files_icons_order: VecDeque<PathBuf>,
     pub(super) files_icon_tx: Option<mpsc::Sender<(PathBuf, bool)>>,
     pub(super) files_icon_state: Arc<Mutex<FileIconState>>,
     pub(super) files_icon_failed: HashSet<PathBuf>,
+    pub(super) files_icon_failed_order: VecDeque<PathBuf>,
     pub(super) files_indexing: bool,
     pub(super) files_index_revision: u64,
+    pub(super) files_search_seen_revision: u64,
     pub(super) pending_files_selection: Option<PathBuf>,
     pub(super) file_action_rx: mpsc::Receiver<FileMutationResult>,
     pub(super) previous_foreground: Option<isize>,
@@ -233,6 +240,7 @@ pub struct PaletteView {
     pub(super) window_position_pending_since: Option<Instant>,
     pub(super) pending_paste: Option<isize>,
     pub(super) entry_icons: HashMap<String, Pixels>,
+    pub(super) entry_icons_order: VecDeque<String>,
     pub(super) app_icon: Pixels,
     pub(super) _tray: Option<rune::Tray>,
 }
@@ -270,6 +278,10 @@ impl PaletteView {
         }
         let (file_action_tx, file_action_rx) = mpsc::channel::<FileMutationResult>();
         core.set_file_action_sender(file_action_tx);
+        if let Some(index) = core.files_index() {
+            let handle = app_handle.clone();
+            index.set_search_wake(Arc::new(move || handle.wake()));
+        }
         let files_ignore_input = TextEdit::new(core.settings.files_ignore_patterns.join(", "));
         let files_max_results_input =
             TextEdit::new(core.settings.files_max_results.to_string());
@@ -314,11 +326,14 @@ impl PaletteView {
             files_selected: 0,
             files_detail: None,
             files_icons: HashMap::new(),
+            files_icons_order: VecDeque::new(),
             files_icon_tx: Some(files_icon_tx),
             files_icon_state,
             files_icon_failed: HashSet::new(),
+            files_icon_failed_order: VecDeque::new(),
             files_indexing: false,
             files_index_revision: 0,
+            files_search_seen_revision: 0,
             pending_files_selection: None,
             file_action_rx,
             previous_foreground: None,
@@ -347,6 +362,7 @@ impl PaletteView {
             window_position_pending_since: None,
             pending_paste: None,
             entry_icons: HashMap::new(),
+            entry_icons_order: VecDeque::new(),
             app_icon,
             _tray: None,
         };
@@ -652,7 +668,15 @@ impl PaletteView {
                 continue;
             };
             if let Some(pixels) = decode_png_to_pixels(png) {
-                self.entry_icons.insert(entry.id.clone(), pixels);
+                if self.entry_icons.insert(entry.id.clone(), pixels).is_none() {
+                    self.entry_icons_order.push_back(entry.id.clone());
+                    while self.entry_icons.len() > ENTRY_ICON_CACHE_LIMIT {
+                        let Some(oldest) = self.entry_icons_order.pop_front() else {
+                            break;
+                        };
+                        self.entry_icons.remove(&oldest);
+                    }
+                }
             }
         }
     }
@@ -707,19 +731,53 @@ impl PaletteView {
                 changed = true;
             }
         }
-        if self.files_open {
-            let status = self.core.files_index().map(|index| {
-                (index.is_indexing(), index.revision())
-            });
-            if let Some((indexing, revision)) = status {
-                if indexing != self.files_indexing || revision != self.files_index_revision {
-                    self.files_indexing = indexing;
-                    self.files_index_revision = revision;
+        if let Some(index) = self.core.files_index().cloned() {
+            let indexing = index.is_indexing();
+            let index_revision = index.revision();
+            let index_changed =
+                indexing != self.files_indexing || index_revision != self.files_index_revision;
+            if index_changed {
+                self.files_indexing = indexing;
+                self.files_index_revision = index_revision;
+            }
+            let search_revision = index.search_revision();
+            let search_changed = search_revision != self.files_search_seen_revision;
+            if search_changed {
+                self.files_search_seen_revision = search_revision;
+            }
+            if self.files_open {
+                if index_changed {
                     self.refresh_files_rows();
                     changed = true;
+                } else if search_changed {
+                    let query = self.query.trim().to_string();
+                    let limit = self.core.settings.files_max_results;
+                    if !query.is_empty()
+                        && let Some(output) =
+                            self.matching_search_output(&index, &query, limit)
+                    {
+                        self.apply_files_rows_from_output(output);
+                        changed = true;
+                    }
                 }
                 if indexing {
                     tx.wake_after(Duration::from_millis(200));
+                }
+                if index.is_searching() {
+                    tx.wake_after(Duration::from_millis(16));
+                }
+            } else {
+                let query = self.query.trim().to_string();
+                let inline = self.core.settings.files_inline_in_root;
+                if !query.is_empty()
+                    && inline
+                    && (index_changed || search_changed)
+                {
+                    self.refresh_results();
+                    changed = true;
+                }
+                if inline && !query.is_empty() && index.is_searching() {
+                    tx.wake_after(Duration::from_millis(16));
                 }
             }
         }

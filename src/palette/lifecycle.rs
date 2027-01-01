@@ -156,6 +156,9 @@ impl PaletteView {
         self.open_select = None;
         self.query.clear();
         self.search_input.replace_text("");
+        if let Some(index) = self.core.files_index() {
+            index.cancel_search();
+        }
         self.selected = 0;
         self.refresh_results();
         self.snap_compact_layout(tx);
@@ -181,6 +184,9 @@ impl PaletteView {
         self.modal = None;
         self.clipboard_filter_open = false;
         self.open_select = None;
+        if let Some(index) = self.core.files_index() {
+            index.cancel_search();
+        }
         let _ = tx;
     }
 

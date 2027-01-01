@@ -1981,6 +1981,183 @@ fn file_actions_delegate_to_platform_seams() {
 }
 
 #[test]
+fn files_view_large_index_search_updates_rows_without_blocking_the_key_handler() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("async-view");
+    let records: Vec<FileRecord> = (0..2_000)
+        .map(|index| test_file_record(scope.join(format!("needle-{index:04}.txt")), false))
+        .collect();
+    seed_files_snapshot(&mut rt, &scope, records, Vec::new());
+    open_files_via_command(&mut rt);
+
+    let started = Instant::now();
+    rt.key(key(Key::Text("needle".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "typing into the file search blocked for {elapsed:?}"
+    );
+    wait_until(&mut rt, |s| s.files_rows.len() == 50);
+    assert!(rt
+        .state
+        .files_rows
+        .iter()
+        .all(|row| row.entry.name.starts_with("needle-")));
+    assert_eq!(rt.state.files_detail.as_ref().map(|d| d.name.as_str()), Some("needle-0000.txt"));
+}
+
+#[test]
+fn files_view_keeps_rows_and_detail_painted_while_new_query_searches() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("no-flicker");
+    let records: Vec<FileRecord> = (0..2_000)
+        .map(|index| test_file_record(scope.join(format!("needle-{index:04}.txt")), false))
+        .collect();
+    seed_files_snapshot(&mut rt, &scope, records, Vec::new());
+    open_files_via_command(&mut rt);
+    rt.key(key(Key::Text("needle".into()), Mods::default()));
+    rt.frame(1.0 / 30.0);
+    wait_until(&mut rt, |s| s.files_rows.len() == 50);
+    let before: Vec<String> = rt
+        .state
+        .files_rows
+        .iter()
+        .map(|row| row.entry.name.clone())
+        .collect();
+    let detail_before = rt
+        .state
+        .files_detail
+        .as_ref()
+        .map(|detail| detail.name.clone());
+
+    rt.update(|s, _| s.set_files_query("needle-0001".into()));
+    assert_eq!(
+        rt.state
+            .files_rows
+            .iter()
+            .map(|row| row.entry.name.clone())
+            .collect::<Vec<_>>(),
+        before,
+        "old rows must remain painted until the replacement results arrive"
+    );
+    assert_eq!(
+        rt.state
+            .files_detail
+            .as_ref()
+            .map(|detail| detail.name.clone()),
+        detail_before,
+        "detail pane must not flash empty while searching"
+    );
+
+    wait_until(&mut rt, |s| {
+        s.files_rows
+            .first()
+            .is_some_and(|row| row.entry.name != before[0])
+    });
+}
+
+#[test]
+fn root_search_large_inline_index_updates_files_asynchronously() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("async-root");
+    let records: Vec<FileRecord> = (0..2_000)
+        .map(|index| test_file_record(scope.join(format!("needle-{index:04}.txt")), false))
+        .collect();
+    seed_files_snapshot(&mut rt, &scope, records, Vec::new());
+
+    let started = Instant::now();
+    rt.update(|s, tx| s.set_search_query("needle".into(), tx));
+    rt.frame(1.0 / 30.0);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "typing into root search blocked for {elapsed:?}"
+    );
+    wait_until(&mut rt, |s| {
+        s.sections.iter().any(|section| {
+            section.kind == EntryKind::File && !section.entries.is_empty()
+        })
+    });
+    let entries = rt
+        .state
+        .sections
+        .iter()
+        .filter(|section| section.kind == EntryKind::File)
+        .flat_map(|section| section.entries.iter().map(|ranked| ranked.entry.name.clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 5);
+    assert_eq!(entries[0], "needle-0000.txt");
+
+    // Narrowing the root query keeps the Files section populated from the
+    // small previous result set while the background search catches up.
+    rt.update(|s, tx| s.set_search_query("needle-0000".into(), tx));
+    let narrowed = rt
+        .state
+        .sections
+        .iter()
+        .filter(|section| section.kind == EntryKind::File)
+        .flat_map(|section| section.entries.iter().map(|ranked| ranked.entry.name.clone()))
+        .collect::<Vec<_>>();
+    assert!(
+        !narrowed.is_empty(),
+        "Files section must not blink out while narrowing a root query"
+    );
+}
+
+#[test]
+fn file_and_entry_icon_caches_stay_bounded() {
+    let (_guard, mut rt) = test_runtime();
+    let png = Arc::new(test_icon_png());
+    {
+        let mut state = rt
+            .state
+            .files_icon_state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for index in 0..(super::FILE_ICON_CACHE_LIMIT + 80) {
+            state.completed.push((
+                PathBuf::from(format!("/tmp/mestlauch-cache-icon-{index}.png")),
+                Some(Arc::clone(&png)),
+            ));
+        }
+        for index in 0..(super::FILE_ICON_FAILED_LIMIT + 80) {
+            state.completed.push((
+                PathBuf::from(format!("/tmp/mestlauch-missing-icon-{index}.png")),
+                None,
+            ));
+        }
+    }
+    rt.update(|s, _| {
+        assert!(s.drain_file_icon_results());
+    });
+    assert_eq!(rt.state.files_icons.len(), super::FILE_ICON_CACHE_LIMIT);
+    assert_eq!(
+        rt.state.files_icon_failed.len(),
+        super::FILE_ICON_FAILED_LIMIT
+    );
+
+    let png_bytes = test_icon_png();
+    let entries: Vec<Entry> = (0..(super::ENTRY_ICON_CACHE_LIMIT + 80))
+        .map(|index| {
+            let mut entry = Entry::new(
+                format!("cache-test-entry-{index}"),
+                format!("Cache Test {index}"),
+                EntryKind::File,
+                crate::core::Icon::FileText,
+                EntryPayload::Command {
+                    command_id: "cache-test".into(),
+                },
+            );
+            entry.icon_png = Some(Arc::new(png_bytes.clone()));
+            entry
+        })
+        .collect();
+    rt.update(|s, _| s.cache_entry_icons(&entries));
+    assert_eq!(rt.state.entry_icons.len(), super::ENTRY_ICON_CACHE_LIMIT);
+}
+
+#[test]
 fn agent_mode_dry_run_leaves_real_files_untouched() {
     let (_guard, _rt) = test_runtime();
     // Do not install a test backend: use the real SystemFileActions with the

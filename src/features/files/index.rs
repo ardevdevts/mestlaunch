@@ -7,9 +7,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::core::path::path_key;
 use crate::core::settings::Settings;
-use crate::features::files::model::{CACHE_VERSION, FileIndex, IndexConfig};
+use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord, IndexConfig};
 use crate::features::files::recent::RecentFiles;
 use crate::features::files::scan::{self, DirItem, ScanResult};
+use crate::features::files::search_worker::{FileSearchOutput, SearchEngine};
 use crate::features::files::watch::{self, DEFAULT_DEBOUNCE, RECONNECT_POLL, RefreshKind};
 use crate::storage;
 
@@ -18,7 +19,7 @@ type ReadDirFn = Arc<dyn Fn(&Path) -> io::Result<Vec<DirItem>> + Send + Sync>;
 
 #[derive(Clone)]
 struct IndexState {
-    snapshot: Arc<RwLock<FileIndex>>,
+    snapshot: Arc<RwLock<Arc<FileIndex>>>,
     config: Arc<RwLock<IndexConfig>>,
     recent: Arc<RwLock<RecentFiles>>,
     gate: Arc<Mutex<()>>,
@@ -51,6 +52,7 @@ pub struct FileIndexService {
     worker: Mutex<Option<JoinHandle<()>>>,
     watcher: Mutex<Option<watch::Watcher>>,
     backend: Mutex<Option<Box<dyn watch::WatchBackend>>>,
+    search: Arc<SearchEngine>,
     debounce: Duration,
     reconnect_poll: Duration,
 }
@@ -73,7 +75,7 @@ impl FileIndexService {
     pub fn new() -> Self {
         Self {
             state: IndexState {
-                snapshot: Arc::new(RwLock::new(FileIndex::default())),
+                snapshot: Arc::new(RwLock::new(Arc::new(FileIndex::default()))),
                 config: Arc::new(RwLock::new(IndexConfig {
                     scopes: Vec::new(),
                     ignore_patterns: Vec::new(),
@@ -89,6 +91,7 @@ impl FileIndexService {
             worker: Mutex::new(None),
             watcher: Mutex::new(None),
             backend: Mutex::new(None),
+            search: Arc::new(SearchEngine::new()),
             debounce: DEFAULT_DEBOUNCE,
             reconnect_poll: RECONNECT_POLL,
         }
@@ -98,6 +101,13 @@ impl FileIndexService {
     #[allow(dead_code)]
     pub fn with_debounce(mut self, debounce: Duration) -> Self {
         self.debounce = debounce;
+        self
+    }
+
+    /// Slow each background search chunk (used by async streaming tests).
+    #[allow(dead_code)]
+    pub fn with_search_pace(mut self, pace: Duration) -> Self {
+        self.search = Arc::new(SearchEngine::with_pace(pace));
         self
     }
 
@@ -128,12 +138,21 @@ impl FileIndexService {
         self.state.revision.load(Ordering::SeqCst)
     }
 
+    /// Cheap shared snapshot for readers that must not copy the whole index.
+    pub fn snapshot_arc(&self) -> Arc<FileIndex> {
+        self.state
+            .snapshot
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
     /// Status for Settings → Files (PER-91) and the watcher.
     #[allow(dead_code)]
     pub fn status(&self) -> IndexStatus {
-        let snapshot = self.snapshot();
+        let snapshot = self.snapshot_arc();
         let config = self.config();
-        let mut offline = snapshot.offline_scopes;
+        let mut offline = snapshot.offline_scopes.clone();
         for scope in &config.scopes {
             if !crate::platform::is_indexable_location(scope)
                 && !offline
@@ -205,12 +224,73 @@ impl FileIndexService {
         }
     }
 
+    #[allow(dead_code)]
     pub fn snapshot(&self) -> FileIndex {
-        self.state
-            .snapshot
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
+        (*self.snapshot_arc()).clone()
+    }
+
+    /// Returns the latest incremental search output without touching the index
+    /// or running a search on the caller's thread.
+    pub fn search_output(&self) -> FileSearchOutput {
+        self.search.output()
+    }
+
+    pub fn search_revision(&self) -> u64 {
+        self.search.revision()
+    }
+
+    pub fn request_search(&self, query: &str, limit: usize) -> u64 {
+        let (snapshot, revision) = loop {
+            let before = self.revision();
+            let snapshot = self.snapshot_arc();
+            let after = self.revision();
+            if before == after {
+                break (snapshot, before);
+            }
+        };
+        self.search
+            .request(snapshot, revision, query, limit)
+    }
+
+    pub fn cancel_search(&self) {
+        self.search.cancel();
+    }
+
+    pub fn is_searching(&self) -> bool {
+        self.search.is_searching()
+    }
+
+    pub fn set_search_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.search.set_wake(wake);
+    }
+
+    /// Finds records for a small list of paths using the sorted snapshot, with
+    /// a linear fallback for unsorted/test snapshots.
+    pub fn records_for_paths(&self, paths: &[std::path::PathBuf]) -> Vec<Option<FileRecord>> {
+        let snapshot = self.snapshot_arc();
+        paths
+            .iter()
+            .map(|path| {
+                let key = path_key(path);
+                let found = snapshot
+                    .records
+                    .binary_search_by(|record| compare_record_path(record, &key))
+                    .ok()
+                    .map(|index| snapshot.records[index].clone())
+                    .or_else(|| {
+                        (snapshot.records.len() <= 4096)
+                            .then(|| {
+                                snapshot
+                                    .records
+                                    .iter()
+                                    .find(|record| record.key() == key)
+                                    .cloned()
+                            })
+                            .flatten()
+                    });
+                found
+            })
+            .collect()
     }
 
     /// Empty-query rows in the Files view (PER-86) and tests.
@@ -251,7 +331,7 @@ impl FileIndexService {
                     .state
                     .snapshot
                     .write()
-                    .unwrap_or_else(|error| error.into_inner()) = cache;
+                    .unwrap_or_else(|error| error.into_inner()) = Arc::new(cache);
             } else {
                 eprintln!("mestlauch: ignoring stale file index cache");
             }
@@ -374,7 +454,7 @@ impl FileIndexService {
             .state
             .snapshot
             .write()
-            .unwrap_or_else(|error| error.into_inner()) = index;
+            .unwrap_or_else(|error| error.into_inner()) = Arc::new(index);
         self.state.revision.fetch_add(1, Ordering::SeqCst);
         true
     }
@@ -417,15 +497,15 @@ impl FileIndexService {
         if result.cancelled {
             return result;
         }
-        let index = build_index(&config, &result);
+        let index = Arc::new(build_index(&config, &result));
         *self
             .state
             .snapshot
             .write()
-            .unwrap_or_else(|error| error.into_inner()) = index.clone();
+            .unwrap_or_else(|error| error.into_inner()) = Arc::clone(&index);
         self.state.revision.fetch_add(1, Ordering::SeqCst);
         if let Some(path) = cache_path {
-            if let Err(error) = storage::write_json_atomic_at(path, &index) {
+            if let Err(error) = storage::write_json_atomic_at(path, &*index) {
                 eprintln!("mestlauch: failed to save file index cache: {error}");
             }
         }
@@ -484,14 +564,33 @@ fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
     if result.cancelled || cancel.load(Ordering::SeqCst) {
         return;
     }
-    let index = build_index(&config, &result);
+    let index = Arc::new(FileIndex {
+        version: CACHE_VERSION,
+        records: result.records,
+        scopes: config.scopes.clone(),
+        offline_scopes: result.offline_scopes,
+        scanned_at: Some(now_secs()),
+        include_hidden: config.include_hidden,
+        ignore_patterns: config.ignore_patterns.clone(),
+    });
     *state
         .snapshot
         .write()
-        .unwrap_or_else(|error| error.into_inner()) = index.clone();
+        .unwrap_or_else(|error| error.into_inner()) = Arc::clone(&index);
     state.revision.fetch_add(1, Ordering::SeqCst);
-    if let Err(error) = storage::write_json_atomic_at(&cache_path, &index) {
+    if let Err(error) = storage::write_json_atomic_at(&cache_path, &*index) {
         eprintln!("mestlauch: failed to save file index cache: {error}");
+    }
+}
+
+fn compare_record_path(record: &FileRecord, key: &str) -> std::cmp::Ordering {
+    #[cfg(windows)]
+    {
+        record.key().cmp(key)
+    }
+    #[cfg(not(windows))]
+    {
+        record.path.to_string_lossy().as_ref().cmp(key)
     }
 }
 

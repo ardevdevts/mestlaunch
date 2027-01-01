@@ -6,13 +6,18 @@ use rune::Tx;
 
 use crate::app::{Effect, now_secs};
 use crate::core::file_actions::validate_file_name;
-use crate::core::path::{glob_path, normalize_path, path_key};
+use crate::core::path::{glob_path, normalize_path};
 use crate::core::settings::Settings;
 use crate::core::{Entry, EntryKind, EntryPayload, Icon};
+use crate::features::files::index::FileIndexService;
 use crate::features::files::model::FileRecord;
 use crate::features::files::search;
+use crate::features::files::FileSearchOutput;
 
-use super::{ActionLevel, ActionPanelState, FileDetail, FileRow, PaletteView};
+use super::{
+    ActionLevel, ActionPanelState, FileDetail, FileRow, PaletteView, FILE_ICON_CACHE_LIMIT,
+    FILE_ICON_FAILED_LIMIT, FILE_ICON_QUEUE_LIMIT,
+};
 
 /// Only visible rows around the selection get OS icon extraction (PER-88).
 const VISIBLE_ICON_BEFORE: usize = 6;
@@ -40,6 +45,7 @@ impl PaletteView {
         self.search_input.replace_text("");
         self.files_rows.clear();
         self.files_selected = 0;
+        self.files_detail = None;
         tx.set_title("Files");
         // Lazy start on first open. Headless view tests never scan the real $HOME.
         if !cfg!(test) {
@@ -58,6 +64,13 @@ impl PaletteView {
         self.action_panel = None;
         self.query.clear();
         self.search_input.replace_text("");
+        self.files_rows.clear();
+        self.files_selected = 0;
+        self.files_detail = None;
+        if let Some(index) = self.core.files_index() {
+            index.cancel_search();
+            self.files_search_seen_revision = index.search_revision();
+        }
         tx.set_title("Mestlauch");
         self.selected = 0;
         self.refresh_results();
@@ -89,8 +102,9 @@ impl PaletteView {
     pub(super) fn set_files_query(&mut self, value: String) {
         self.query = value;
         self.search_input.replace_text(self.query.clone());
-        self.files_rows.clear();
-        self.files_selected = 0;
+        // Keep the current rows/detail painted until the background search has
+        // fresh results, so each keystroke updates in place instead of flashing
+        // an empty list for a frame.
         self.refresh_files_rows();
     }
 
@@ -133,7 +147,7 @@ impl PaletteView {
             .map(FileRow::key);
         let previous_index = self.files_selected;
         let pending = self.pending_files_selection.clone();
-        let Some(index) = self.core.files_index() else {
+        let Some(index) = self.core.files_index().cloned() else {
             self.files_rows.clear();
             self.files_selected = 0;
             self.files_detail = None;
@@ -142,44 +156,105 @@ impl PaletteView {
         };
         self.files_indexing = index.is_indexing();
         self.files_index_revision = index.revision();
-        let snapshot = index.snapshot();
-        let query = self.query.trim();
-        let records: Vec<FileRecord> = if extra_records.is_empty() {
-            snapshot.records
+        let query = self.query.trim().to_string();
+        if query.is_empty() {
+            index.cancel_search();
+            self.files_search_seen_revision = index.search_revision();
+            let rows = self.recent_file_rows(&index);
+            self.replace_files_rows(rows, selected_key, previous_index, pending);
+            return;
+        }
+        let limit = self.core.settings.files_max_results;
+        index.request_search(&query, limit);
+        self.files_search_seen_revision = index.search_revision();
+        let rows = if extra_records.is_empty() {
+            let Some(output) = self.matching_search_output(&index, &query, limit) else {
+                // Keep the current list in place until the background search
+                // has new results to stream in.
+                return;
+            };
+            self.file_rows_from_output(output, limit)
         } else {
-            snapshot
-                .records
-                .iter()
-                .chain(extra_records)
-                .cloned()
-                .collect()
-        };
-        let rows: Vec<FileRow> = if query.is_empty() {
-            index
-                .recent()
-                .into_iter()
-                .map(|path| {
-                    let normalized = normalize_path(&path);
-                    let key = path_key(&normalized);
-                    let record = records
-                        .iter()
-                        .find(|record| record.key() == key)
-                        .cloned();
-                    file_row(normalized, record)
-                })
-                .collect()
-        } else {
-            search::search_records(&records, query, self.core.settings.files_max_results)
+            let mut records: Vec<FileRecord> = self
+                .matching_search_output(&index, &query, limit)
+                .map(|output| output.records.iter().take(limit).cloned().collect())
+                .unwrap_or_default();
+            records.extend(extra_records.iter().cloned());
+            search::search_records(&records, &query, limit)
                 .into_iter()
                 .map(|record| file_row(record.path.clone(), Some(record)))
                 .collect()
         };
+        self.replace_files_rows(rows, selected_key, previous_index, pending);
+    }
+
+    fn recent_file_rows(&self, index: &FileIndexService) -> Vec<FileRow> {
+        let recent = index.recent();
+        let records = index.records_for_paths(&recent);
+        recent
+            .into_iter()
+            .zip(records)
+            .map(|(path, record)| file_row(normalize_path(&path), record))
+            .collect()
+    }
+
+    pub(super) fn matching_search_output(
+        &self,
+        index: &FileIndexService,
+        query: &str,
+        limit: usize,
+    ) -> Option<FileSearchOutput> {
+        let output = index.search_output();
+        if output.query == query
+            && output.index_revision == self.files_index_revision
+            && output.limit >= limit
+        {
+            Some(output)
+        } else {
+            None
+        }
+    }
+
+    fn file_rows_from_output(&self, output: FileSearchOutput, limit: usize) -> Vec<FileRow> {
+        output
+            .records
+            .iter()
+            .take(limit)
+            .map(|record| file_row(record.path.clone(), Some(record.clone())))
+            .collect()
+    }
+
+    pub(super) fn apply_files_rows_from_output(&mut self, output: FileSearchOutput) {
+        let selected_key = self
+            .files_rows
+            .get(self.files_selected)
+            .map(FileRow::key);
+        let previous_index = self.files_selected;
+        let pending = self.pending_files_selection.clone();
+        let limit = self.core.settings.files_max_results;
+        let rows = self.file_rows_from_output(output, limit);
+        self.replace_files_rows(rows, selected_key, previous_index, pending);
+    }
+
+    fn replace_files_rows(
+        &mut self,
+        mut rows: Vec<FileRow>,
+        selected_key: Option<String>,
+        previous_index: usize,
+        pending: Option<PathBuf>,
+    ) {
+        for row in &mut rows {
+            if row.entry.icon_png.is_none()
+                && let Some(png) = self.files_icons.get(&row.path)
+            {
+                row.entry.icon_png = Some(png.clone());
+            }
+        }
         self.files_rows = rows;
-        if let Some(target) = pending.as_ref().and_then(|pending| {
-            self.files_rows
-                .iter()
-                .position(|row| &row.path == pending)
-        }) {
+        if let Some(target) = pending
+            .as_ref()
+            .and_then(|pending| self.files_rows.iter().position(|row| &row.path == pending))
+        {
             self.files_selected = target;
             self.pending_files_selection = None;
         } else if self.files_rows.is_empty() {
@@ -194,6 +269,12 @@ impl PaletteView {
         } else {
             self.files_selected = previous_index.min(self.files_rows.len() - 1);
         }
+        let entries: Vec<Entry> = self
+            .files_rows
+            .iter()
+            .map(|row| row.entry.clone())
+            .collect();
+        self.cache_entry_icons(&entries);
         self.refresh_files_detail();
         self.request_visible_file_icons();
     }
@@ -265,7 +346,8 @@ impl PaletteView {
                 record.parent = to.parent().map(normalize_path).unwrap_or_default();
             }
             if let Some(png) = self.files_icons.remove(&from) {
-                self.files_icons.insert(to.clone(), png);
+                self.files_icons_order.retain(|path| path != &from);
+                self.cache_file_icon(to.clone(), png);
             }
         }
         self.pending_files_selection = Some(to.clone());
@@ -411,7 +493,7 @@ impl PaletteView {
         let Ok(mut state) = self.files_icon_state.lock() else {
             return;
         };
-        if state.queued.contains(path) {
+        if state.queued.contains(path) || state.queued.len() >= FILE_ICON_QUEUE_LIMIT {
             return;
         }
         let Some(tx) = &self.files_icon_tx else {
@@ -441,40 +523,60 @@ impl PaletteView {
         for (path, icon) in completed {
             match icon {
                 Some(png) => {
-                    self.files_icon_failed.remove(&path);
+                    if self.files_icon_failed.remove(&path) {
+                        self.files_icon_failed_order.retain(|failed| failed != &path);
+                    }
                     self.attach_file_icon(&path, &png);
-                    self.files_icons.insert(path, png);
+                    self.cache_file_icon(path, png);
                 }
                 None => {
-                    self.files_icon_failed.insert(path);
+                    self.mark_file_icon_failed(path);
                 }
             }
         }
         true
     }
 
+    fn cache_file_icon(&mut self, path: PathBuf, png: Arc<Vec<u8>>) {
+        if self.files_icons.insert(path.clone(), png).is_none() {
+            self.files_icons_order.push_back(path);
+            while self.files_icons.len() > FILE_ICON_CACHE_LIMIT {
+                let Some(oldest) = self.files_icons_order.pop_front() else {
+                    break;
+                };
+                self.files_icons.remove(&oldest);
+            }
+        }
+    }
+
+    fn mark_file_icon_failed(&mut self, path: PathBuf) {
+        if self.files_icon_failed.insert(path.clone()) {
+            self.files_icon_failed_order.push_back(path);
+            while self.files_icon_failed.len() > FILE_ICON_FAILED_LIMIT {
+                let Some(oldest) = self.files_icon_failed_order.pop_front() else {
+                    break;
+                };
+                self.files_icon_failed.remove(&oldest);
+            }
+        }
+    }
+
     fn attach_file_icon(&mut self, path: &Path, png: &Arc<Vec<u8>>) {
-        let mut matched = false;
+        let mut matched: Vec<Entry> = Vec::new();
         for row in &mut self.files_rows {
             if row.path == path {
                 row.entry.icon_png = Some(png.clone());
-                matched = true;
+                matched.push(row.entry.clone());
             }
         }
         for ranked in &mut self.flat_entries {
             if matches!(&ranked.entry.payload, EntryPayload::File { path: p, .. } if p == path) {
                 ranked.entry.icon_png = Some(png.clone());
-                matched = true;
+                matched.push(ranked.entry.clone());
             }
         }
-        if matched {
-            let entries: Vec<Entry> = self
-                .flat_entries
-                .iter()
-                .map(|ranked| ranked.entry.clone())
-                .chain(self.files_rows.iter().map(|row| row.entry.clone()))
-                .collect();
-            self.cache_entry_icons(&entries);
+        if !matched.is_empty() {
+            self.cache_entry_icons(&matched);
         }
     }
 }

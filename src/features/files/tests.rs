@@ -741,6 +741,117 @@ fn live_settings_changes_reindex_and_update_watched_roots_without_restart() {
     assert!(!service.apply_settings(&settings), "no redundant reindex");
 }
 
+fn synthetic_search_service(
+    count: usize,
+    pace: Duration,
+) -> (TempDir, FileIndexService, Settings) {
+    let dir = TempDir::new("synthetic-search");
+    let scopes = vec![PathBuf::from("/virtual/mestlauch")];
+    let settings = settings_with_scopes(&scopes);
+    let mut records = Vec::with_capacity(count);
+    for index in 0..count {
+        records.push(FileRecord::from_path(
+            PathBuf::from(format!("/virtual/mestlauch/report-{index:06}.txt")),
+            crate::platform::FileMeta {
+                is_dir: false,
+                size_bytes: Some(1),
+                created: None,
+                modified: None,
+            },
+            false,
+        ));
+    }
+    records.sort_by(|a, b| a.key().cmp(&b.key()));
+    let cache = FileIndex {
+        version: CACHE_VERSION,
+        records,
+        scopes,
+        offline_scopes: Vec::new(),
+        scanned_at: Some(1),
+        include_hidden: false,
+        ignore_patterns: Vec::new(),
+    };
+    let cache_path = dir.path.join("cache.json");
+    fs::write(&cache_path, serde_json::to_string(&cache).unwrap()).expect("write synthetic cache");
+    let service = FileIndexService::new().with_search_pace(pace);
+    service.sync_config(&settings);
+    assert!(service.load_cache_from(&cache_path));
+    (dir, service, settings)
+}
+
+#[test]
+fn snapshot_reads_share_one_arc_without_cloning_the_index() {
+    let (_dir, service, _settings) = synthetic_search_service(1_000, Duration::ZERO);
+    let first = service.snapshot_arc();
+    let second = service.snapshot_arc();
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(first.records.len(), 1_000);
+}
+
+#[test]
+fn large_search_returns_immediately_streams_partials_and_stays_bounded() {
+    let (_dir, service, _settings) =
+        synthetic_search_service(6_000, Duration::from_millis(5));
+    let started = Instant::now();
+    let generation = service.request_search("report", 20);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(100),
+        "search request blocked the caller for {elapsed:?}"
+    );
+
+    let mut saw_partial = false;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let output = service.search_output();
+        if output.generation == generation {
+            assert!(output.records.len() <= 20, "results must stay bounded to the limit");
+            if !output.complete {
+                saw_partial = true;
+                assert!(!output.records.is_empty());
+            }
+            if output.complete {
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "background search did not finish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(saw_partial, "expected incremental partial results before completion");
+    let output = service.search_output();
+    assert_eq!(output.records.len(), 20);
+    let names: Vec<&str> = output.records.iter().map(|record| record.name.as_str()).collect();
+    assert_eq!(names[0], "report-000000.txt");
+    assert_eq!(names[19], "report-000019.txt");
+    assert!(!service.is_searching());
+}
+
+#[test]
+fn newer_search_cancels_stale_stream_and_stale_results_never_publish() {
+    let (_dir, service, _settings) =
+        synthetic_search_service(5_000, Duration::from_millis(8));
+    let stale_generation = service.request_search("report", 10);
+    let current_generation = service.request_search("alpha", 10);
+    assert_ne!(stale_generation, current_generation);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let output = service.search_output();
+        if output.generation == current_generation && output.complete {
+            assert_eq!(output.query, "alpha");
+            assert!(output.records.is_empty());
+            break;
+        }
+        assert!(Instant::now() < deadline, "current search did not finish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(40));
+    let output = service.search_output();
+    assert_eq!(output.generation, current_generation);
+    assert_eq!(output.query, "alpha");
+    assert!(output.complete);
+}
+
 #[test]
 fn stop_indexing_cancels_in_flight_scan_and_keeps_last_good_snapshot() {
     let dir = TempDir::new("stop-scan");
