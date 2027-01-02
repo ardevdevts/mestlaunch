@@ -1,6 +1,7 @@
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -169,38 +170,76 @@ fn wayland_payload_signature(payload: &ClipboardPayload) -> String {
 // ---------------------------------------------------------------------------
 // Wayland (wl-clipboard)
 
+fn wl_copy_stderr_file() -> Result<std::fs::File, String> {
+    static NEXT_LOG: AtomicU64 = AtomicU64::new(0);
+    let id = NEXT_LOG.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "mestlauch-wl-copy-{}-{id}.stderr",
+        std::process::id()
+    ));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .map_err(|error| format!("could not prepare wl-copy log: {error}"))?;
+    let _ = std::fs::remove_file(&path);
+    Ok(file)
+}
+
 fn run_wl_copy(mime: Option<&str>, bytes: &[u8]) -> Result<(), String> {
     let (wl_copy, _) = wayland_tools().ok_or_else(|| "wl-copy is not installed".to_string())?;
-    let mut command = Command::new(&wl_copy);
+    run_wl_copy_program(&wl_copy, mime, bytes)
+}
+
+fn run_wl_copy_program(
+    wl_copy: &Path,
+    mime: Option<&str>,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let mut command = Command::new(wl_copy);
     if let Some(mime) = mime {
         command.arg("--type").arg(mime);
     }
+    // wl-copy forks a background daemon that serves the clipboard. It inherits
+    // stderr, so capturing stderr through a pipe and waiting for EOF would
+    // block until the clipboard is taken over. A regular file avoids that while
+    // still preserving any error output from the parent process.
+    let mut stderr_file = wl_copy_stderr_file()?;
+    let child_stderr = stderr_file
+        .try_clone()
+        .map_err(|error| format!("could not prepare wl-copy log: {error}"))?;
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::from(child_stderr));
     let mut child = command
         .spawn()
         .map_err(|error| format!("could not start wl-copy: {error}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(bytes)
-            .map_err(|error| format!("could not write clipboard data: {error}"))?;
-    }
-    let output = child
-        .wait_with_output()
+    let write_result = match child.stdin.take() {
+        Some(mut stdin) => stdin.write_all(bytes),
+        None => Ok(()),
+    };
+    let status = child
+        .wait()
         .map_err(|error| format!("wl-copy failed: {error}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let detail = stderr.trim();
-        Err(if detail.is_empty() {
-            "wl-copy failed".to_string()
-        } else {
-            format!("wl-copy failed: {detail}")
-        })
+    if status.success() {
+        return match write_result {
+            Ok(()) => Ok(()),
+            Err(error) => Err(format!("could not write clipboard data: {error}")),
+        };
     }
+    let mut stderr = Vec::new();
+    let _ = stderr_file.seek(SeekFrom::Start(0));
+    let _ = stderr_file.read_to_end(&mut stderr);
+    let stderr = String::from_utf8_lossy(&stderr);
+    let detail = stderr.trim();
+    Err(if detail.is_empty() {
+        format!("wl-copy failed ({status})")
+    } else {
+        format!("wl-copy failed: {detail}")
+    })
 }
 
 fn run_wl_paste(mime: Option<&str>) -> Result<Option<Vec<u8>>, String> {
@@ -1120,5 +1159,34 @@ mod tests {
             panic!("expected image payload");
         };
         assert_eq!((width, height), (2, 3));
+    }
+
+    #[test]
+    fn wl_copy_does_not_wait_for_daemon_stderr() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+
+        static NEXT_SCRIPT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_SCRIPT.fetch_add(1, Ordering::Relaxed);
+        let script = std::env::temp_dir().join(format!(
+            "mestlauch-fake-wl-copy-{}-{id}.sh",
+            std::process::id()
+        ));
+        std::fs::write(
+            &script,
+            "#!/bin/sh\ncat >/dev/null\necho 'simulated wl-copy failure' >&2\nsleep 5 &\nexit 1\n",
+        )
+        .expect("write fake wl-copy");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod fake wl-copy");
+
+        let started = Instant::now();
+        let result = run_wl_copy_program(&script, None, b"hello");
+        let elapsed = started.elapsed();
+        let _ = std::fs::remove_file(&script);
+
+        assert!(elapsed < Duration::from_secs(2), "wl-copy waited {elapsed:?}");
+        let error = result.expect_err("fake wl-copy should fail");
+        assert!(error.contains("simulated wl-copy failure"), "{error}");
     }
 }
