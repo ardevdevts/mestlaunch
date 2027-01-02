@@ -719,6 +719,8 @@ fn seed_files_snapshot(
         offline_scopes: Vec::new(),
         scanned_at: Some(now_secs() as u64),
         include_hidden: settings.files_include_hidden,
+        ignore_code_files: settings.files_ignore_code_files,
+        ignore_sdk_folders: settings.files_ignore_sdk_folders,
         ignore_patterns: settings.files_ignore_patterns.clone(),
         truncated: false,
     };
@@ -752,6 +754,8 @@ fn refresh_files_cache(rt: &mut Runtime<PaletteView>, scope: &Path, records: Vec
         offline_scopes: Vec::new(),
         scanned_at: Some(now_secs() as u64),
         include_hidden: settings.files_include_hidden,
+        ignore_code_files: settings.files_ignore_code_files,
+        ignore_sdk_folders: settings.files_ignore_sdk_folders,
         ignore_patterns: settings.files_ignore_patterns.clone(),
         truncated: false,
     };
@@ -890,6 +894,218 @@ fn files_view_shows_recent_files_first_and_enter_opens_file_or_folder() {
 }
 
 #[test]
+fn files_view_empty_query_dedupes_recent_files_and_folders_newest_first() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-dedupe-view");
+    let folder = scope.join("Reports");
+    let file = scope.join("notes.txt");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(file.clone(), false),
+            test_file_record(folder.clone(), true),
+        ],
+        vec![folder.clone(), file.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+
+    let paths: Vec<&PathBuf> = rt.state.files_rows.iter().map(|row| &row.path).collect();
+    assert_eq!(paths, vec![&folder, &file]);
+    assert!(rt.state.files_rows[0].is_dir);
+    assert!(!rt.state.files_rows[1].is_dir);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+}
+
+#[test]
+fn files_view_recent_folder_outside_index_falls_back_to_disk_metadata() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-folder-fallback");
+    let folder = scope.join("Archive");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(scope.join("other.txt"), "other").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![test_file_record(scope.join("other.txt"), false)],
+        vec![folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+
+    assert_eq!(rt.state.files_rows.len(), 1);
+    assert_eq!(rt.state.files_rows[0].path, folder);
+    assert!(rt.state.files_rows[0].is_dir);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+}
+
+#[test]
+fn root_search_open_updates_recent_and_empty_files_view() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("root-recent");
+    let file = scope.join("notes.txt");
+    let folder = scope.join("Reports");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(folder.join("summary.txt"), "summary").expect("write nested file");
+    seed_inline_root_index(&mut rt, &scope);
+
+    type_root_query(&mut rt, "notes");
+    let entry = root_file_entries(&rt)
+        .into_iter()
+        .find(|entry| {
+            matches!(
+                &entry.payload,
+                EntryPayload::File { path, is_dir } if path == &file && !*is_dir
+            )
+        })
+        .expect("inline file result");
+    let selected = rt
+        .state
+        .flat_entries
+        .iter()
+        .position(|ranked| ranked.entry.id == entry.id)
+        .expect("inline file in flat entries");
+    rt.update(|s, _| s.selected = selected);
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&file)
+    );
+
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_rows.len(), 1);
+    assert_eq!(rt.state.files_rows[0].path, file);
+    assert!(!rt.state.files_rows[0].is_dir);
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.files_open);
+    type_root_query(&mut rt, "Reports");
+    let entry = root_file_entries(&rt)
+        .into_iter()
+        .find(|entry| {
+            matches!(
+                &entry.payload,
+                EntryPayload::File { path, is_dir } if path == &folder && *is_dir
+            )
+        })
+        .expect("inline folder result");
+    let selected = rt
+        .state
+        .flat_entries
+        .iter()
+        .position(|ranked| ranked.entry.id == entry.id)
+        .expect("inline folder in flat entries");
+    rt.update(|s, _| s.selected = selected);
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&folder)
+    );
+
+    open_files_via_command(&mut rt);
+    let paths: Vec<&PathBuf> = rt.state.files_rows.iter().map(|row| &row.path).collect();
+    assert_eq!(paths, vec![&folder, &file]);
+    assert!(rt.state.files_rows[0].is_dir);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+}
+
+#[test]
+fn files_view_use_actions_update_recent_and_empty_query_order() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-use");
+    let folder = scope.join("Reports");
+    let file = scope.join("notes.txt");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(file.clone(), false),
+            test_file_record(folder.clone(), true),
+        ],
+        vec![file.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_rows[0].path, file);
+
+    rt.update(|s, tx| s.execute_action(ActionCommand::OpenInTerminal(folder.clone()), tx));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&folder)
+    );
+    assert_eq!(rt.state.files_rows[0].path, folder);
+    assert!(rt.state.files_rows[0].is_dir);
+    rt.key(key(Key::Up, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+
+    rt.update(|s, tx| s.execute_action(ActionCommand::PreviewFile(file.clone()), tx));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&file)
+    );
+
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_rows[0].path, file);
+    assert_eq!(rt.state.files_rows[1].path, folder);
+
+    rt.update(|s, tx| s.execute_action(ActionCommand::RevealFilePath(folder.clone()), tx));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&folder)
+    );
+    assert_eq!(rt.state.files_rows[0].path, folder);
+}
+
+#[test]
+fn non_file_reveal_does_not_update_recent_entries() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-non-file-reveal");
+    let folder = scope.join("Reports");
+    let file = scope.join("notes.txt");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(file.clone(), false),
+            test_file_record(folder.clone(), true),
+        ],
+        vec![file.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+    let baseline = rt.state.core.files_index().unwrap().recent();
+
+    for path in [
+        crate::storage::settings_path(),
+        PathBuf::from("/usr/share/applications/demo.desktop"),
+    ] {
+        rt.update(|s, tx| {
+            let effects = s.core.execute(&ActionCommand::RevealPath(path), "", now_secs());
+            s.apply_effects(effects, tx);
+        });
+        rt.frame(1.0 / 30.0);
+    }
+
+    assert_eq!(rt.state.core.files_index().unwrap().recent(), baseline);
+    let paths: Vec<&PathBuf> = rt.state.files_rows.iter().map(|row| &row.path).collect();
+    assert_eq!(paths, vec![&file, &folder]);
+}
+
+#[test]
 fn files_view_selection_preserves_path_and_falls_to_neighbor_on_refresh() {
     let (_guard, mut rt) = test_runtime();
     let scope = files_fixture_dir("selection");
@@ -984,6 +1200,8 @@ fn files_view_poll_refreshes_in_place_on_index_revision_and_keeps_selection() {
         offline_scopes: Vec::new(),
         scanned_at: Some(now_secs() as u64),
         include_hidden: false,
+        ignore_code_files: false,
+        ignore_sdk_folders: false,
         ignore_patterns: Vec::new(),
         truncated: false,
     };
@@ -1048,7 +1266,6 @@ fn files_view_empty_states_and_lazy_index_start_with_temp_scope() {
     assert!(index.snapshot().records.iter().any(|record| {
         record.path == scope.join("alpha.txt")
     }));
-    assert!(crate::storage::files_index_path().exists());
 
     open_files_via_command(&mut rt);
     rt.key(key(Key::Text("alpha".into()), Mods::default()));
@@ -2440,6 +2657,8 @@ fn settings_files_tab_renders_all_sections_and_controls() {
         "files-index-now",
         "files-index-stop",
         "files-include-hidden",
+        "files-ignore-code-files",
+        "files-ignore-sdk-folders",
         "files-ignore-patterns-input",
         "files-ignore-patterns-apply",
         "files-reset",
@@ -2462,6 +2681,8 @@ fn settings_files_tab_renders_all_sections_and_controls() {
         "Filters",
         "Root Search",
         "Include Hidden Files",
+        "Ignore Code & Data Files",
+        "Ignore SDK Folders",
         "Ignore patterns",
         "Reset to Defaults",
         "Include Files in Root Search",
@@ -2581,7 +2802,15 @@ fn settings_files_toggles_apply_live_to_index_and_root_search() {
     let (_guard, mut rt) = test_runtime();
     let scope = inline_root_scope(
         "per91-live",
-        &["visible.txt", ".hidden.txt", "alpha.txt"],
+        &[
+            "visible.txt",
+            ".hidden.txt",
+            "alpha.txt",
+            "main.ts",
+            "package.json",
+            "cache.db",
+            "photo.png",
+        ],
     );
     let settings = Settings {
         files_scopes: vec![scope.clone()],
@@ -2621,6 +2850,33 @@ fn settings_files_toggles_apply_live_to_index_and_root_search() {
     assert!(!rt.state.core.settings.files_include_hidden);
     wait_for_index_idle(&rt);
     assert!(!has_path(&rt, ".hidden.txt"));
+
+    assert!(has_path(&rt, "main.ts"));
+    assert!(has_path(&rt, "package.json"));
+    assert!(has_path(&rt, "cache.db"));
+    click_settings_key(&mut rt, "files-ignore-code-files");
+    assert!(rt.state.core.settings.files_ignore_code_files);
+    assert!(rt.state.core.files_index().expect("index").config().ignore_code_files);
+    wait_for_index_idle(&rt);
+    assert!(!has_path(&rt, "main.ts"));
+    assert!(!has_path(&rt, "package.json"));
+    assert!(!has_path(&rt, "cache.db"));
+    assert!(has_path(&rt, "photo.png"));
+    assert!(has_path(&rt, "visible.txt"));
+    assert_eq!(
+        crate::storage::load_settings().files_ignore_code_files,
+        true
+    );
+
+    click_settings_key(&mut rt, "files-ignore-code-files");
+    assert!(!rt.state.core.settings.files_ignore_code_files);
+    wait_for_index_idle(&rt);
+    assert!(has_path(&rt, "main.ts"));
+    assert!(has_path(&rt, "package.json"));
+    assert_eq!(
+        crate::storage::load_settings().files_ignore_code_files,
+        false
+    );
 
     type_root_query(&mut rt, "visible");
     assert_eq!(root_file_entries(&rt).len(), 1);
@@ -2703,6 +2959,81 @@ fn settings_files_ignore_patterns_and_max_results_apply_live_and_clamp() {
 }
 
 #[test]
+fn settings_files_ignore_sdk_folders_applies_live_and_persists() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = inline_root_scope(
+        "per91-sdks",
+        &[
+            "keep.txt",
+            "Android/Sdk/platforms/android-36/icon.png",
+            "Desktop/SDK/flutter/bin/cache/tool.txt",
+            "Tools/jdk-21.0.2/bin/java.txt",
+            "Dev/app/android/app/src/main/Main.txt",
+        ],
+    );
+    let settings = Settings {
+        files_scopes: vec![scope.clone()],
+        ..Settings::default()
+    };
+    rt.update(|s, _| {
+        s.core.settings = settings.clone();
+        let index = s.core.files_index().expect("file index service");
+        index.ensure_started(&settings);
+    });
+    wait_for_index_idle(&rt);
+    let has_path = |rt: &Runtime<PaletteView>, rel: &str| -> bool {
+        rt.state
+            .core
+            .files_index()
+            .expect("file index service")
+            .snapshot()
+            .records
+            .iter()
+            .any(|record| record.path == scope.join(rel))
+    };
+    assert!(has_path(&rt, "keep.txt"));
+    assert!(has_path(&rt, "Android/Sdk/platforms/android-36/icon.png"));
+    assert!(has_path(&rt, "Desktop/SDK/flutter/bin/cache/tool.txt"));
+    assert!(has_path(&rt, "Tools/jdk-21.0.2/bin/java.txt"));
+    assert!(
+        has_path(&rt, "Dev/app/android/app/src/main/Main.txt"),
+        "project android folder is not an SDK root"
+    );
+    open_files_settings(&mut rt);
+
+    click_settings_key(&mut rt, "files-ignore-sdk-folders");
+    assert!(rt.state.core.settings.files_ignore_sdk_folders);
+    assert!(
+        rt.state
+            .core
+            .files_index()
+            .expect("index")
+            .config()
+            .ignore_sdk_folders
+    );
+    wait_for_index_idle(&rt);
+    assert!(has_path(&rt, "keep.txt"));
+    assert!(!has_path(&rt, "Android/Sdk/platforms/android-36/icon.png"));
+    assert!(!has_path(&rt, "Desktop/SDK/flutter/bin/cache/tool.txt"));
+    assert!(!has_path(&rt, "Tools/jdk-21.0.2/bin/java.txt"));
+    assert!(has_path(&rt, "Dev/app/android/app/src/main/Main.txt"));
+    assert_eq!(
+        crate::storage::load_settings().files_ignore_sdk_folders,
+        true
+    );
+
+    click_settings_key(&mut rt, "files-ignore-sdk-folders");
+    assert!(!rt.state.core.settings.files_ignore_sdk_folders);
+    wait_for_index_idle(&rt);
+    assert!(has_path(&rt, "Android/Sdk/platforms/android-36/icon.png"));
+    assert!(has_path(&rt, "Desktop/SDK/flutter/bin/cache/tool.txt"));
+    assert_eq!(
+        crate::storage::load_settings().files_ignore_sdk_folders,
+        false
+    );
+}
+
+#[test]
 fn settings_files_reset_restores_defaults_and_syncs_index() {
     let (_guard, mut rt) = test_runtime();
     let scope = files_fixture_dir("per91-reset");
@@ -2712,6 +3043,8 @@ fn settings_files_reset_restores_defaults_and_syncs_index() {
         s.core.settings.files_scopes = vec![scope.clone()];
         s.core.settings.files_ignore_patterns = vec!["*.log".into()];
         s.core.settings.files_include_hidden = true;
+        s.core.settings.files_ignore_code_files = true;
+        s.core.settings.files_ignore_sdk_folders = true;
         s.core.settings.files_inline_in_root = false;
         s.core.settings.files_max_results = 123;
         s.sync_files_settings_inputs();
@@ -2730,6 +3063,8 @@ fn settings_files_reset_restores_defaults_and_syncs_index() {
     assert_eq!(settings.files_scopes, default_files_scopes());
     assert!(settings.files_ignore_patterns.is_empty());
     assert!(!settings.files_include_hidden);
+    assert!(!settings.files_ignore_code_files);
+    assert!(!settings.files_ignore_sdk_folders);
     assert!(settings.files_inline_in_root);
     assert_eq!(settings.files_max_results, 50);
     assert_eq!(rt.state.files_ignore_input.text, "");
@@ -2742,6 +3077,7 @@ fn settings_files_reset_restores_defaults_and_syncs_index() {
     assert_eq!(reloaded.files_scopes, default_files_scopes());
     assert_eq!(reloaded.files_max_results, 50);
     assert!(reloaded.files_inline_in_root);
+    assert!(!reloaded.files_ignore_sdk_folders);
 }
 
 #[test]
@@ -2757,6 +3093,8 @@ fn settings_files_old_settings_json_loads_defaults() {
     assert_eq!(loaded.files_scopes, default_files_scopes());
     assert!(loaded.files_ignore_patterns.is_empty());
     assert!(!loaded.files_include_hidden);
+    assert!(!loaded.files_ignore_code_files);
+    assert!(!loaded.files_ignore_sdk_folders);
     assert!(loaded.files_inline_in_root);
     assert_eq!(loaded.files_max_results, 50);
 

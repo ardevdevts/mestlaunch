@@ -195,12 +195,25 @@ impl PaletteView {
     }
 
     fn recent_file_rows(&self, index: &FileIndexService) -> Vec<FileRow> {
-        let recent = index.recent();
+        let recent: Vec<PathBuf> = index
+            .recent()
+            .into_iter()
+            .map(|path| normalize_path(&path))
+            .collect();
         let records = index.records_for_paths(&recent);
         recent
             .into_iter()
             .zip(records)
-            .map(|(path, record)| file_row(normalize_path(&path), record))
+            .map(|(path, record)| {
+                // Recent entries can outlive the index (scope removed, external
+                // drive offline, or the scope root itself). Fall back to disk
+                // metadata so folders still render and act as folders.
+                let record = record.or_else(|| {
+                    crate::platform::file_metadata(&path)
+                        .map(|meta| FileRecord::from_path(path.clone(), meta, false))
+                });
+                file_row(path, record)
+            })
             .collect()
     }
 

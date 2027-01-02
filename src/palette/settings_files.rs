@@ -70,6 +70,16 @@ impl PaletteView {
         self.apply_files_settings(tx);
     }
 
+    pub(super) fn set_files_ignore_code_files(&mut self, enabled: bool, tx: &mut Tx) {
+        self.core.settings.files_ignore_code_files = enabled;
+        self.apply_files_settings(tx);
+    }
+
+    pub(super) fn set_files_ignore_sdk_folders(&mut self, enabled: bool, tx: &mut Tx) {
+        self.core.settings.files_ignore_sdk_folders = enabled;
+        self.apply_files_settings(tx);
+    }
+
     pub(super) fn set_files_inline_in_root(&mut self, enabled: bool, tx: &mut Tx) {
         self.core.settings.files_inline_in_root = enabled;
         self.apply_files_settings(tx);

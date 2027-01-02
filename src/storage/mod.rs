@@ -42,6 +42,10 @@ pub fn emoji_history_path() -> PathBuf {
 }
 
 pub fn files_index_path() -> PathBuf {
+    app_data_dir().join("files_index.db")
+}
+
+fn legacy_files_index_path() -> PathBuf {
     app_data_dir().join("files_index.json")
 }
 
@@ -128,8 +132,9 @@ pub fn save_emoji_history(history: &EmojiHistory) -> Result<(), String> {
     write_json_atomic(&emoji_history_path(), history)
 }
 
+#[allow(dead_code)]
 pub fn load_files_index() -> Option<FileIndex> {
-    let path = files_index_path();
+    let path = legacy_files_index_path();
     let file = fs::File::open(&path).ok()?;
     if file
         .metadata()
@@ -151,10 +156,10 @@ pub fn load_files_index() -> Option<FileIndex> {
     }
 }
 
-/// Explicit cache flush helper for Settings / watcher slices.
+/// Explicit legacy JSON cache flush helper retained for tests and old callers.
 #[allow(dead_code)]
 pub fn save_files_index(index: &FileIndex) -> Result<(), String> {
-    write_json_atomic(&files_index_path(), index)
+    write_json_atomic(&legacy_files_index_path(), index)
 }
 
 pub fn load_files_recent() -> RecentFiles {
@@ -162,7 +167,7 @@ pub fn load_files_recent() -> RecentFiles {
 }
 
 pub fn save_files_recent(recent: &RecentFiles) -> Result<(), String> {
-    write_json_atomic(&files_recent_path(), recent)
+    recent.save(&files_recent_path())
 }
 
 pub fn write_json_atomic_at<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {

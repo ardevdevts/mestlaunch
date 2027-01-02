@@ -63,6 +63,16 @@ impl AppCore {
                 ))],
                 Err(error) => vec![Effect::Toast(error)],
             },
+            ActionCommand::RevealFilePath(path) => match platform::reveal_path(path) {
+                Ok(()) => {
+                    self.record_recent_use(path);
+                    vec![
+                        Effect::RefreshEntries,
+                        Effect::Toast(format!("Opened in {}", platform::file_manager_name())),
+                    ]
+                }
+                Err(error) => vec![Effect::Toast(error)],
+            },
             ActionCommand::OpenUrl(url) => match platform::open_url(url) {
                 Ok(()) => vec![Effect::ClosePalette],
                 Err(error) => vec![Effect::Toast(error)],
@@ -372,9 +382,7 @@ impl AppCore {
             }
             ActionCommand::OpenFile(path) => match platform::open_path(path) {
                 Ok(()) => {
-                    if let Some(index) = self.files_index() {
-                        index.record_recent_open(path);
-                    }
+                    self.record_recent_use(path);
                     vec![Effect::ClosePalette]
                 }
                 Err(error) => vec![Effect::Toast(error)],
@@ -431,14 +439,24 @@ impl AppCore {
                 Ok(()) => vec![Effect::Toast("Copied file to clipboard".to_string())],
                 Err(error) => vec![Effect::Toast(error)],
             },
-            ActionCommand::OpenInTerminal(path) => {
-                match platform::open_in_terminal(path) {
-                    Ok(()) => vec![Effect::Toast("Opened in Terminal".to_string())],
-                    Err(error) => vec![Effect::Toast(error)],
+            ActionCommand::OpenInTerminal(path) => match platform::open_in_terminal(path) {
+                Ok(()) => {
+                    self.record_recent_use(path);
+                    vec![
+                        Effect::RefreshEntries,
+                        Effect::Toast("Opened in Terminal".to_string()),
+                    ]
                 }
-            }
+                Err(error) => vec![Effect::Toast(error)],
+            },
             ActionCommand::RunAsAdmin(path) => match platform::run_as_admin(path) {
-                Ok(()) => vec![Effect::Toast("Launched as administrator".to_string())],
+                Ok(()) => {
+                    self.record_recent_use(path);
+                    vec![
+                        Effect::RefreshEntries,
+                        Effect::Toast("Launched as administrator".to_string()),
+                    ]
+                }
                 Err(error) => vec![Effect::Toast(error)],
             },
             ActionCommand::RenameFile { path, new_name } => {
@@ -479,7 +497,10 @@ impl AppCore {
                 })
             }
             ActionCommand::PreviewFile(path) => match platform::preview_file(path) {
-                Ok(()) => vec![Effect::ClosePalette],
+                Ok(()) => {
+                    self.record_recent_use(path);
+                    vec![Effect::ClosePalette]
+                }
                 Err(error) => vec![Effect::Toast(error)],
             },
             ActionCommand::PopToRoot => Vec::new(),
@@ -523,6 +544,12 @@ impl AppCore {
             return self.execute(&action, query, now);
         }
         Vec::new()
+    }
+
+    fn record_recent_use(&self, path: &std::path::Path) {
+        if let Some(index) = self.files_index() {
+            index.record_recent_open(path);
+        }
     }
 
     fn record_open(&mut self, entry: &Entry, query: &str, now: f64) {

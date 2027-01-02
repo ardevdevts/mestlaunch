@@ -8,6 +8,7 @@ globset = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
 jiff = "0.2"
 notify = "9.0.1"
+rusqlite = { version = "0.44", features = ["bundled"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "ac9d103e3622c4b952013478ea397279378899c9" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ac9d103e3622c4b952013478ea397279378899c9", default-features = false, features = ["shell-layout"] }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "ac9d103e3622c4b952013478ea397279378899c9" }
