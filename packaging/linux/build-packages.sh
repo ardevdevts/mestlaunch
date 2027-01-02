@@ -54,7 +54,7 @@ Priority: optional
 Architecture: $DEB_ARCH
 Maintainer: Alejandro Perez Acosta <ardevdts@gmail.com>
 Installed-Size: $INSTALLED_SIZE
-Depends: libc6 (>= 2.35), libgcc-s1
+Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0
 Description: Keyboard-first desktop launcher built with Rune
  Mestlauch is a keyboard-first desktop launcher for applications,
  commands, calculator, clipboard history, web search, and files.
@@ -74,7 +74,7 @@ License: Proprietary
 URL: https://github.com/ardevdevts/mestlaunch
 BuildArch: $RPM_ARCH
 AutoReqProv: no
-Requires: glibc >= 2.35
+Requires: glibc >= 2.35, libxkbcommon
 
 %description
 Mestlauch is a keyboard-first desktop launcher for applications,
