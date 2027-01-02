@@ -682,6 +682,47 @@ fn recent_files_are_bounded_deduped_and_persisted() {
 }
 
 #[test]
+fn recent_files_dedupe_files_and_folders_on_load_and_save() {
+    let dir = TempDir::new("recent-dedupe");
+    let file = dir.path.join("recent.json");
+    let folder = dir.mkdir("Reports");
+    let document = dir.write("notes.txt", "notes");
+
+    let persisted = serde_json::json!({
+        "version": RecentFiles::VERSION,
+        "paths": [
+            folder.join("."),
+            document.clone(),
+            folder.clone(),
+            document.clone(),
+        ],
+    });
+    fs::write(&file, serde_json::to_string(&persisted).expect("encode recent"))
+        .expect("write duplicate recent");
+    assert_eq!(
+        RecentFiles::load(&file).paths(),
+        &[folder.clone(), document.clone()],
+        "loading keeps the newest occurrence of each file or folder"
+    );
+
+    let direct = RecentFiles {
+        version: RecentFiles::VERSION,
+        paths: vec![
+            PathBuf::new(),
+            document.clone(),
+            folder.clone(),
+            document.clone(),
+        ],
+    };
+    direct.save(&file).expect("save recent");
+    assert_eq!(
+        RecentFiles::load(&file).paths(),
+        &[document, folder],
+        "saving also persists a normalized deduplicated list"
+    );
+}
+
+#[test]
 fn settings_load_with_and_without_file_fields_and_clamp_bounds() {
     let legacy = r#"{"clipboard_max_items": 42, "files_max_results": 1}"#;
     let mut settings: Settings = serde_json::from_str(legacy).expect("parse legacy settings");

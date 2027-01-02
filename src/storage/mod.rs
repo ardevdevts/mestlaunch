@@ -167,7 +167,7 @@ pub fn load_files_recent() -> RecentFiles {
 }
 
 pub fn save_files_recent(recent: &RecentFiles) -> Result<(), String> {
-    write_json_atomic(&files_recent_path(), recent)
+    recent.save(&files_recent_path())
 }
 
 pub fn write_json_atomic_at<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::path::{normalize_path, path_key};
 
-/// Bounded list of recently opened files, most recent first.
+/// Bounded list of recently opened or used files and folders, most recent first.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RecentFiles {
     #[serde(default)]
@@ -29,9 +29,29 @@ impl RecentFiles {
         self.paths.truncate(Self::LIMIT);
     }
 
-    #[allow(dead_code)]
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
+    }
+
+    /// Normalizes, removes empties and duplicates (keeping the first, most
+    /// recent occurrence), and bounds the list.
+    fn sanitize(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut sanitized: Vec<PathBuf> = Vec::with_capacity(paths.len().min(Self::LIMIT));
+        for path in paths {
+            let normalized = normalize_path(&path);
+            if normalized.as_os_str().is_empty() {
+                continue;
+            }
+            let key = path_key(&normalized);
+            if sanitized.iter().any(|existing| path_key(existing) == key) {
+                continue;
+            }
+            sanitized.push(normalized);
+            if sanitized.len() >= Self::LIMIT {
+                break;
+            }
+        }
+        sanitized
     }
 
     pub fn load(path: &Path) -> Self {
@@ -40,13 +60,7 @@ impl RecentFiles {
         };
         match serde_json::from_str::<Self>(&contents) {
             Ok(mut recent) if recent.version == Self::VERSION => {
-                recent.paths = recent
-                    .paths
-                    .iter()
-                    .map(|path| normalize_path(path))
-                    .filter(|path| !path.as_os_str().is_empty())
-                    .collect();
-                recent.paths.truncate(Self::LIMIT);
+                recent.paths = Self::sanitize(std::mem::take(&mut recent.paths));
                 recent
             }
             Ok(_) => Self::default(),
@@ -60,11 +74,10 @@ impl RecentFiles {
         }
     }
 
-    #[allow(dead_code)]
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let value = Self {
             version: Self::VERSION,
-            paths: self.paths.clone(),
+            paths: Self::sanitize(self.paths.clone()),
         };
         crate::storage::write_json_atomic_at(path, &value)
     }

@@ -112,7 +112,7 @@ fn render_files_empty_state(state: FilesEmptyState, empty_query: bool, k: &Kit) 
             CoreIcon::Search,
             "No results",
             if empty_query {
-                "No recently opened files yet."
+                "No recently opened files or folders yet."
             } else {
                 "No files match your search."
             },

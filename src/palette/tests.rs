@@ -894,6 +894,182 @@ fn files_view_shows_recent_files_first_and_enter_opens_file_or_folder() {
 }
 
 #[test]
+fn files_view_empty_query_dedupes_recent_files_and_folders_newest_first() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-dedupe-view");
+    let folder = scope.join("Reports");
+    let file = scope.join("notes.txt");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(file.clone(), false),
+            test_file_record(folder.clone(), true),
+        ],
+        vec![folder.clone(), file.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+
+    let paths: Vec<&PathBuf> = rt.state.files_rows.iter().map(|row| &row.path).collect();
+    assert_eq!(paths, vec![&folder, &file]);
+    assert!(rt.state.files_rows[0].is_dir);
+    assert!(!rt.state.files_rows[1].is_dir);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+}
+
+#[test]
+fn files_view_recent_folder_outside_index_falls_back_to_disk_metadata() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-folder-fallback");
+    let folder = scope.join("Archive");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(scope.join("other.txt"), "other").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![test_file_record(scope.join("other.txt"), false)],
+        vec![folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+
+    assert_eq!(rt.state.files_rows.len(), 1);
+    assert_eq!(rt.state.files_rows[0].path, folder);
+    assert!(rt.state.files_rows[0].is_dir);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+}
+
+#[test]
+fn root_search_open_updates_recent_and_empty_files_view() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("root-recent");
+    let file = scope.join("notes.txt");
+    let folder = scope.join("Reports");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(folder.join("summary.txt"), "summary").expect("write nested file");
+    seed_inline_root_index(&mut rt, &scope);
+
+    type_root_query(&mut rt, "notes");
+    let entry = root_file_entries(&rt)
+        .into_iter()
+        .find(|entry| {
+            matches!(
+                &entry.payload,
+                EntryPayload::File { path, is_dir } if path == &file && !*is_dir
+            )
+        })
+        .expect("inline file result");
+    let selected = rt
+        .state
+        .flat_entries
+        .iter()
+        .position(|ranked| ranked.entry.id == entry.id)
+        .expect("inline file in flat entries");
+    rt.update(|s, _| s.selected = selected);
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&file)
+    );
+
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_rows.len(), 1);
+    assert_eq!(rt.state.files_rows[0].path, file);
+    assert!(!rt.state.files_rows[0].is_dir);
+
+    rt.key(key(Key::Escape, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.files_open);
+    type_root_query(&mut rt, "Reports");
+    let entry = root_file_entries(&rt)
+        .into_iter()
+        .find(|entry| {
+            matches!(
+                &entry.payload,
+                EntryPayload::File { path, is_dir } if path == &folder && *is_dir
+            )
+        })
+        .expect("inline folder result");
+    let selected = rt
+        .state
+        .flat_entries
+        .iter()
+        .position(|ranked| ranked.entry.id == entry.id)
+        .expect("inline folder in flat entries");
+    rt.update(|s, _| s.selected = selected);
+    rt.key(key(Key::Enter, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&folder)
+    );
+
+    open_files_via_command(&mut rt);
+    let paths: Vec<&PathBuf> = rt.state.files_rows.iter().map(|row| &row.path).collect();
+    assert_eq!(paths, vec![&folder, &file]);
+    assert!(rt.state.files_rows[0].is_dir);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+}
+
+#[test]
+fn files_view_use_actions_update_recent_and_empty_query_order() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-use");
+    let folder = scope.join("Reports");
+    let file = scope.join("notes.txt");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(file.clone(), false),
+            test_file_record(folder.clone(), true),
+        ],
+        vec![file.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_rows[0].path, file);
+
+    rt.update(|s, tx| s.execute_action(ActionCommand::OpenInTerminal(folder.clone()), tx));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&folder)
+    );
+    assert_eq!(rt.state.files_rows[0].path, folder);
+    assert!(rt.state.files_rows[0].is_dir);
+    rt.key(key(Key::Up, Mods::default()));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(rt.state.files_detail.as_ref().unwrap().kind, "Folder");
+
+    rt.update(|s, tx| s.execute_action(ActionCommand::PreviewFile(file.clone()), tx));
+    rt.frame(1.0 / 30.0);
+    assert!(!rt.state.visible);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&file)
+    );
+
+    open_files_via_command(&mut rt);
+    assert_eq!(rt.state.files_rows[0].path, file);
+    assert_eq!(rt.state.files_rows[1].path, folder);
+
+    rt.update(|s, tx| s.execute_action(ActionCommand::RevealPath(folder.clone()), tx));
+    rt.frame(1.0 / 30.0);
+    assert_eq!(
+        rt.state.core.files_index().unwrap().recent().first(),
+        Some(&folder)
+    );
+    assert_eq!(rt.state.files_rows[0].path, folder);
+}
+
+#[test]
 fn files_view_selection_preserves_path_and_falls_to_neighbor_on_refresh() {
     let (_guard, mut rt) = test_runtime();
     let scope = files_fixture_dir("selection");
