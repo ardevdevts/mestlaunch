@@ -188,6 +188,36 @@ pub(in crate::palette) fn render_settings_files(
             ),
             k,
         ),
+        settings_row_item(
+            "Ignore Code & Data Files",
+            "Skip source, config, and database files (*.ts, *.js, *.json, *.db, ...)",
+            switch(
+                "files-ignore-code-files",
+                "Ignore Code & Data Files",
+                settings.files_ignore_code_files,
+                k,
+                |s, tx| {
+                    let enabled = !s.core.settings.files_ignore_code_files;
+                    s.set_files_ignore_code_files(enabled, tx);
+                },
+            ),
+            k,
+        ),
+        settings_row_item(
+            "Ignore SDK Folders",
+            "Skip installed toolkits like Android, Flutter, JDK, Dart, .NET, and Unity",
+            switch(
+                "files-ignore-sdk-folders",
+                "Ignore SDK Folders",
+                settings.files_ignore_sdk_folders,
+                k,
+                |s, tx| {
+                    let enabled = !s.core.settings.files_ignore_sdk_folders;
+                    s.set_files_ignore_sdk_folders(enabled, tx);
+                },
+            ),
+            k,
+        ),
         settings_row_with_leading(
             "Ignore patterns",
             "Comma or newline separated globs applied over built-in exclusions",

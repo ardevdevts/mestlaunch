@@ -14,9 +14,7 @@ use crate::core::{
     Icon, SettingsTab,
 };
 use crate::features::files::index::FileIndexService;
-use crate::features::files::model::{
-    CACHE_VERSION, FileIndex, FileRecord, MAX_CACHE_BYTES, MAX_INDEX_BYTES, MAX_INDEX_RECORDS,
-};
+use crate::features::files::model::{CACHE_VERSION, FileIndex, FileRecord, MAX_CACHE_BYTES};
 use crate::features::files::recent::RecentFiles;
 use crate::features::files::scan::{self, DirItem, read_dir_items};
 use crate::features::files::search::search_records;
@@ -142,6 +140,8 @@ fn duplicate_scopes_are_deduplicated_after_sorting() {
         scopes: vec![dir.path.clone(), dir.path.clone()],
         ignore_patterns: Vec::new(),
         include_hidden: false,
+        ignore_code_files: false,
+        ignore_sdk_folders: false,
     };
     let result = scan::scan_scopes(&config, &AtomicBool::new(false));
     assert!(!result.cancelled);
@@ -151,11 +151,12 @@ fn duplicate_scopes_are_deduplicated_after_sorting() {
 }
 
 #[test]
-fn scan_caps_retained_bytes_and_marks_index_truncated() {
+fn scan_indexes_everything_past_the_old_memory_cap() {
     let dir = TempDir::new("cap");
     let root = dir.path.clone();
     let read_root = root.clone();
-    let total = MAX_INDEX_RECORDS + 64;
+    // Larger than the old 65,536-record ceiling: the crawl must not truncate.
+    let total = 65_600usize;
     let fake_read = move |path: &Path, emit: &mut dyn FnMut(DirItem) -> bool| {
         if path != read_root.as_path() {
             return Err(io::Error::from(io::ErrorKind::NotFound));
@@ -185,18 +186,13 @@ fn scan_caps_retained_bytes_and_marks_index_truncated() {
         scopes: vec![root],
         ignore_patterns: Vec::new(),
         include_hidden: false,
+        ignore_code_files: false,
+        ignore_sdk_folders: false,
     };
     let result = scan::scan_scopes_with(&config, &AtomicBool::new(false), fake_read);
     assert!(!result.cancelled);
-    assert!(result.truncated);
-    assert!(!result.records.is_empty());
-    assert!(result.records.len() < total);
-    assert!(result.records.len() <= MAX_INDEX_RECORDS);
-    let retained: usize = result.records.iter().map(FileRecord::retained_bytes).sum();
-    assert!(
-        retained <= MAX_INDEX_BYTES,
-        "retained {retained} exceeded budget {MAX_INDEX_BYTES}"
-    );
+    assert!(!result.truncated);
+    assert_eq!(result.records.len(), total);
 }
 
 #[test]
@@ -263,6 +259,133 @@ fn hidden_noise_and_user_globs_are_excluded() {
     assert!(!names.iter().any(|name| name == "index.js"));
     assert!(!names.iter().any(|name| name == "private.txt"));
     assert!(!names.iter().any(|name| name == "scratch.tmp"));
+}
+
+#[test]
+fn ignore_code_files_option_skips_source_config_and_database_extensions() {
+    let dir = TempDir::new("ignore-code");
+    dir.write("keep.txt", "text");
+    dir.write("photo.png", "image");
+    dir.write("notes.md", "markdown");
+    dir.write("main.ts", "ts");
+    dir.write("app.JS", "js");
+    dir.write("component.tsx", "tsx");
+    dir.write("engine.cpp", "cpp");
+    dir.write("header.hpp", "hpp");
+    dir.write("server.py", "py");
+    dir.write("package.json", "{}");
+    dir.write("config.yaml", "key: value");
+    dir.write("Cargo.lock", "lock");
+    dir.write("cache.db", "db");
+    dir.write("index.sqlite3", "sqlite");
+    dir.write(".env", "SECRET=1");
+    dir.mkdir("types.module.ts");
+
+    let mut settings = settings_with_scopes(&[dir.path.clone()]);
+    let service = FileIndexService::new();
+    service.scan_sync(&settings, None);
+    let names: Vec<String> = service
+        .snapshot()
+        .records
+        .iter()
+        .map(|record| record.name().into_owned())
+        .collect();
+    assert!(names.iter().any(|name| name == "main.ts"));
+    assert!(names.iter().any(|name| name == "package.json"));
+    assert!(names.iter().any(|name| name == "cache.db"));
+    assert!(names.iter().any(|name| name == "types.module.ts"), "directories are not extension-filtered");
+
+    settings.files_ignore_code_files = true;
+    settings.files_include_hidden = true;
+    service.scan_sync(&settings, None);
+    let names: Vec<String> = service
+        .snapshot()
+        .records
+        .iter()
+        .map(|record| record.name().into_owned())
+        .collect();
+    for ignored in [
+        "main.ts",
+        "app.JS",
+        "component.tsx",
+        "engine.cpp",
+        "header.hpp",
+        "server.py",
+        "package.json",
+        "config.yaml",
+        "Cargo.lock",
+        "cache.db",
+        "index.sqlite3",
+        ".env",
+    ] {
+        assert!(!names.iter().any(|name| name == ignored), "{ignored} should be ignored");
+    }
+    for kept in ["keep.txt", "photo.png", "notes.md", "types.module.ts"] {
+        assert!(names.iter().any(|name| name == kept), "{kept} should remain indexed");
+    }
+}
+
+#[test]
+fn ignore_sdk_folders_option_skips_toolkits_but_keeps_project_folders() {
+    let dir = TempDir::new("ignore-sdks");
+    // Installed toolkits and package caches.
+    dir.write("Android/Sdk/platforms/android-36/icon.png", "png");
+    dir.write("Desktop/SDK/flutter/bin/cache/tool.txt", "tool");
+    dir.write("flutter/packages/foo/lib/a.dart", "dart");
+    dir.write("Tools/jdk-21.0.2/bin/java.txt", "jdk");
+    dir.write("Tools/java/lib/rt.txt", "runtime");
+    dir.write("dart-sdk/bin/dart.txt", "dart-sdk");
+    dir.write(".pub-cache/hosted/pkg.txt", "pub");
+    dir.write("Dev/app/.gradle/caches/build.txt", "gradle");
+    dir.write("node-v20.11.0-linux-x64/bin/node.txt", "node");
+    dir.write("Projects/keep/readme.txt", "keep");
+    // Real project folders that merely share a toolkit name must stay indexed.
+    dir.write("Dev/app/android/app/src/main/MainActivity.txt", "android-project");
+    dir.write("Dev/app/src/main/java/com/example/App.txt", "java-source");
+    dir.write("Dev/app/lib/dart/util.txt", "dart-source");
+    dir.write("Projects/android/notes.txt", "nested-project");
+
+    let ignored = [
+        "Android/Sdk/platforms/android-36/icon.png",
+        "Desktop/SDK/flutter/bin/cache/tool.txt",
+        "flutter/packages/foo/lib/a.dart",
+        "Tools/jdk-21.0.2/bin/java.txt",
+        "Tools/java/lib/rt.txt",
+        "dart-sdk/bin/dart.txt",
+        ".pub-cache/hosted/pkg.txt",
+        "Dev/app/.gradle/caches/build.txt",
+        "node-v20.11.0-linux-x64/bin/node.txt",
+    ];
+    let kept = [
+        "Projects/keep/readme.txt",
+        "Dev/app/android/app/src/main/MainActivity.txt",
+        "Dev/app/src/main/java/com/example/App.txt",
+        "Dev/app/lib/dart/util.txt",
+        "Projects/android/notes.txt",
+    ];
+    let mut settings = settings_with_scopes(&[dir.path.clone()]);
+    settings.files_include_hidden = true;
+    let service = FileIndexService::new();
+    service.scan_sync(&settings, None);
+    let has = |rel: &str| {
+        service
+            .snapshot()
+            .records
+            .iter()
+            .any(|record| record.path == dir.path.join(rel))
+    };
+    for rel in ignored.iter().chain(kept.iter()) {
+        assert!(has(rel), "{rel} should be indexed while SDK filtering is off");
+    }
+
+    settings.files_ignore_sdk_folders = true;
+    service.scan_sync(&settings, None);
+    for rel in ignored {
+        assert!(!has(rel), "{rel} should be skipped with SDK filtering on");
+    }
+    for rel in kept {
+        assert!(has(rel), "{rel} is a project folder and must remain indexed");
+    }
 }
 
 #[test]
@@ -408,6 +531,137 @@ fn fuzzy_tiers_order_exact_prefix_word_start_substring_subsequence() {
 }
 
 #[test]
+fn sqlite_search_matches_full_paths_abbreviations_and_short_substrings() {
+    let dir = TempDir::new("sqlite-search");
+    dir.write("Documents/quarterly-invoice.pdf", "pdf");
+    dir.write("Downloads/VisualStudioCode.txt", "code");
+    dir.write("notes.txt", "notes");
+    let settings = settings_with_scopes(&[dir.path.clone()]);
+    let service = FileIndexService::new();
+    service.scan_sync(&settings, None);
+
+    let search = |query: &str, limit: usize| -> Vec<String> {
+        let generation = service.request_search(query, limit);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let output = service.search_output();
+            if output.generation == generation && output.complete {
+                return output
+                    .records
+                    .iter()
+                    .map(|record| record.name().into_owned())
+                    .collect();
+            }
+            assert!(Instant::now() < deadline, "search timed out for {query}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    // Terms can match the full path: "docs" finds Documents and "invoice" the file.
+    let path_hit = search("docs invoice", 10);
+    assert_eq!(path_hit, vec!["quarterly-invoice.pdf"]);
+
+    // Trigram FTS across the full path finds a separator-insensitive term.
+    let substring = search("invoice", 10);
+    assert_eq!(substring, vec!["quarterly-invoice.pdf"]);
+
+    // Camel-case acronym skeleton matches Vicinae-style abbreviations through FTS.
+    let acronym = search("vsc", 10);
+    assert_eq!(acronym, vec!["VisualStudioCode.txt"]);
+
+    // Single-character queries use the streaming substring fallback.
+    let single = search("n", 10);
+    assert!(single.iter().any(|name| name == "notes.txt"));
+    assert!(single.iter().any(|name| name == "quarterly-invoice.pdf"));
+
+    // Arbitrary non-contiguous subsequences still work via the streaming fallback.
+    let fuzzy = search("invc", 10);
+    assert_eq!(fuzzy, vec!["quarterly-invoice.pdf"]);
+}
+
+#[test]
+fn sqlite_catalog_persists_across_service_reload_without_rescan() {
+    let data = TempDir::new("sqlite-persist-data");
+    let scope = TempDir::new("sqlite-persist-scope");
+    scope.write("alpha.txt", "alpha");
+    let mut settings = settings_with_scopes(&[scope.path.clone()]);
+    settings.files_ignore_sdk_folders = true;
+    let db_path = data.path.join("files_index.db");
+
+    let service = FileIndexService::new();
+    service.sync_config(&settings);
+    let result = service.scan_sync(&settings, Some(&db_path));
+    assert!(!result.cancelled);
+    assert!(db_path.exists());
+    let header = fs::read(&db_path).expect("read sqlite catalog");
+    assert!(header.starts_with(b"SQLite format 3\0"));
+
+    let loaded = FileIndexService::new();
+    loaded.sync_config(&settings);
+    assert!(loaded.load_cache_from(&db_path), "warm SQLite catalog loads");
+    assert_eq!(loaded.status().records, 1);
+    assert_eq!(loaded.snapshot().records[0].name().as_ref(), "alpha.txt");
+    let generation = loaded.request_search("alpha", 10);
+    let output = loaded.search_output();
+    assert_eq!(output.generation, generation);
+    assert_eq!(output.records.len(), 1);
+}
+
+#[test]
+fn sqlite_service_indexes_past_the_old_cap_without_truncation() {
+    let dir = TempDir::new("sqlite-cap");
+    let root = dir.path.clone();
+    let read_root = root.clone();
+    let total = 65_600usize;
+    let fake_read = Arc::new(move |path: &Path, emit: &mut dyn FnMut(DirItem) -> bool| {
+        if path != read_root.as_path() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        for index in 0..total {
+            let name = format!("bulk-{index:06}.txt");
+            if !emit(DirItem {
+                path: read_root.join(&name),
+                name,
+                is_dir: false,
+                is_symlink: false,
+                hidden: false,
+                placeholder: false,
+                meta: Some(crate::platform::FileMeta {
+                    is_dir: false,
+                    size_bytes: Some(1),
+                    created: None,
+                    modified: None,
+                }),
+            }) {
+                break;
+            }
+        }
+        Ok(())
+    });
+    let service = FileIndexService::new().with_read_dir(fake_read);
+    let settings = settings_with_scopes(&[root]);
+    let result = service.scan_sync(&settings, None);
+    assert!(!result.cancelled);
+    assert!(!result.truncated);
+    let status = service.status();
+    assert_eq!(status.records, total);
+    assert!(!status.truncated);
+
+    let generation = service.request_search("bulk-065599", 5);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let output = service.search_output();
+        if output.generation == generation && output.complete {
+            assert_eq!(output.records.len(), 1);
+            assert_eq!(output.records[0].name().as_ref(), "bulk-065599.txt");
+            break;
+        }
+        assert!(Instant::now() < deadline, "large sqlite search did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn recent_files_are_bounded_deduped_and_persisted() {
     let dir = TempDir::new("recent");
     let file = dir.path.join("recent.json");
@@ -436,6 +690,8 @@ fn settings_load_with_and_without_file_fields_and_clamp_bounds() {
     assert_eq!(settings.files_max_results, 10);
     assert!(settings.files_inline_in_root);
     assert!(!settings.files_include_hidden);
+    assert!(!settings.files_ignore_code_files);
+    assert!(!settings.files_ignore_sdk_folders);
     assert!(settings.files_ignore_patterns.is_empty());
     assert_eq!(settings.files_scopes.len(), 1, "default scope is the home folder");
 
@@ -443,6 +699,8 @@ fn settings_load_with_and_without_file_fields_and_clamp_bounds() {
         "files_scopes": ["/tmp/a/./b/../c", "/tmp/a/c", ""],
         "files_ignore_patterns": [" *.log ", "", "build/**"],
         "files_include_hidden": true,
+        "files_ignore_code_files": true,
+        "files_ignore_sdk_folders": true,
         "files_inline_in_root": false,
         "files_max_results": 999
     }"#;
@@ -451,6 +709,8 @@ fn settings_load_with_and_without_file_fields_and_clamp_bounds() {
     assert_eq!(settings.files_scopes, vec![PathBuf::from("/tmp/a/c")]);
     assert_eq!(settings.files_ignore_patterns, vec!["*.log", "build/**"]);
     assert!(settings.files_include_hidden);
+    assert!(settings.files_ignore_code_files);
+    assert!(settings.files_ignore_sdk_folders);
     assert!(!settings.files_inline_in_root);
     assert_eq!(settings.files_max_results, 200);
 
@@ -461,6 +721,8 @@ fn settings_load_with_and_without_file_fields_and_clamp_bounds() {
     assert_eq!(settings.files_max_results, 50);
     assert!(settings.files_inline_in_root);
     assert!(!settings.files_include_hidden);
+    assert!(!settings.files_ignore_code_files);
+    assert!(!settings.files_ignore_sdk_folders);
     assert_eq!(settings.files_scopes.len(), 1);
 }
 
@@ -862,6 +1124,8 @@ fn synthetic_search_service(
         offline_scopes: Vec::new(),
         scanned_at: Some(1),
         include_hidden: false,
+        ignore_code_files: false,
+        ignore_sdk_folders: false,
         ignore_patterns: Vec::new(),
         truncated: false,
     };
@@ -874,18 +1138,18 @@ fn synthetic_search_service(
 }
 
 #[test]
-fn snapshot_reads_share_one_arc_without_cloning_the_index() {
+fn snapshot_compat_view_reads_the_whole_catalog_from_sqlite() {
     let (_dir, service, _settings) = synthetic_search_service(1_000, Duration::ZERO);
     let first = service.snapshot_arc();
     let second = service.snapshot_arc();
-    assert!(Arc::ptr_eq(&first, &second));
     assert_eq!(first.records.len(), 1_000);
+    assert_eq!(second.records.len(), 1_000);
+    assert!(!Arc::ptr_eq(&first, &second), "catalog is hydrated on demand, not retained");
 }
 
 #[test]
-fn large_search_returns_immediately_streams_partials_and_stays_bounded() {
-    let (_dir, service, _settings) =
-        synthetic_search_service(6_000, Duration::from_millis(5));
+fn large_search_returns_immediately_and_finishes_on_the_background_worker() {
+    let (_dir, service, _settings) = synthetic_search_service(6_000, Duration::ZERO);
     let started = Instant::now();
     let generation = service.request_search("report", 20);
     let elapsed = started.elapsed();
@@ -894,33 +1158,23 @@ fn large_search_returns_immediately_streams_partials_and_stays_bounded() {
         "search request blocked the caller for {elapsed:?}"
     );
 
-    let mut saw_partial = false;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let output = service.search_output();
-        if output.generation == generation {
-            assert!(output.records.len() <= 20, "results must stay bounded to the limit");
-            if !output.complete {
-                saw_partial = true;
-                assert!(!output.records.is_empty());
-            }
-            if output.complete {
-                break;
-            }
+        if output.generation == generation && output.complete {
+            assert_eq!(output.records.len(), 20);
+            let names: Vec<String> = output
+                .records
+                .iter()
+                .map(|record| record.name().into_owned())
+                .collect();
+            assert_eq!(names[0], "report-000000.txt");
+            assert_eq!(names[19], "report-000019.txt");
+            break;
         }
         assert!(Instant::now() < deadline, "background search did not finish");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(saw_partial, "expected incremental partial results before completion");
-    let output = service.search_output();
-    assert_eq!(output.records.len(), 20);
-    let names: Vec<String> = output
-        .records
-        .iter()
-        .map(|record| record.name().into_owned())
-        .collect();
-    assert_eq!(names[0], "report-000000.txt");
-    assert_eq!(names[19], "report-000019.txt");
     assert!(!service.is_searching());
 }
 

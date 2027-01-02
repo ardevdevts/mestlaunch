@@ -8,6 +8,7 @@ use crate::core::{
     FeatureContext, Icon,
 };
 
+mod db;
 pub mod index;
 pub mod model;
 pub mod recent;

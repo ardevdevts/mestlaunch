@@ -177,6 +177,10 @@ pub struct Settings {
     pub files_ignore_patterns: Vec<String>,
     #[serde(default)]
     pub files_include_hidden: bool,
+    #[serde(default)]
+    pub files_ignore_code_files: bool,
+    #[serde(default)]
+    pub files_ignore_sdk_folders: bool,
     #[serde(default = "default_true")]
     pub files_inline_in_root: bool,
     #[serde(default = "default_files_max_results")]
@@ -302,6 +306,8 @@ impl Default for Settings {
             files_scopes: default_files_scopes(),
             files_ignore_patterns: Vec::new(),
             files_include_hidden: false,
+            files_ignore_code_files: false,
+            files_ignore_sdk_folders: false,
             files_inline_in_root: default_true(),
             files_max_results: default_files_max_results(),
         }
@@ -361,6 +367,8 @@ impl Settings {
         self.files_scopes = default_files_scopes();
         self.files_ignore_patterns.clear();
         self.files_include_hidden = false;
+        self.files_ignore_code_files = false;
+        self.files_ignore_sdk_folders = false;
         self.files_inline_in_root = default_true();
         self.files_max_results = default_files_max_results();
     }

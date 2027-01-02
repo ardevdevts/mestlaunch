@@ -1,17 +1,15 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::features::files::model::{FileIndex, FileRecord};
-use crate::features::files::search::SearchRun;
+use crate::features::files::db::FileDb;
+use crate::features::files::model::FileRecord;
 
-/// Small snapshots finish within a few microseconds; keeping this path inline
-/// avoids thread round-trips for tests and tiny indexes. Larger indexes always
+/// Tiny catalogs finish within a millisecond; keeping this path inline avoids
+/// a thread round-trip for tests and small fixtures. Larger indexes always
 /// search on the background worker.
 const SYNC_SEARCH_THRESHOLD: usize = 512;
-const SEARCH_CHUNK: usize = 1024;
-const PUBLISH_INTERVAL: Duration = Duration::from_millis(16);
 
 #[derive(Clone, Debug)]
 pub struct FileSearchOutput {
@@ -46,7 +44,7 @@ struct SearchMeta {
 
 struct SearchRequest {
     meta: SearchMeta,
-    snapshot: Arc<FileIndex>,
+    db: Arc<FileDb>,
 }
 
 struct JobState {
@@ -116,7 +114,8 @@ impl SearchEngine {
 
     pub fn request(
         &self,
-        snapshot: Arc<FileIndex>,
+        db: Arc<FileDb>,
+        record_count: usize,
         index_revision: u64,
         query: &str,
         limit: usize,
@@ -142,7 +141,7 @@ impl SearchEngine {
         }
 
         let generation = self.shared.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let small_snapshot = snapshot.records.len() <= SYNC_SEARCH_THRESHOLD;
+        let small_catalog = record_count <= SYNC_SEARCH_THRESHOLD;
         let meta = SearchMeta {
             generation,
             query,
@@ -151,14 +150,14 @@ impl SearchEngine {
         };
         let request = SearchRequest {
             meta: meta.clone(),
-            snapshot,
+            db,
         };
 
-        if small_snapshot {
+        if small_catalog {
             job.current = Some(meta);
             job.pending = None;
             drop(job);
-            let records = run_search(&request.snapshot.records, &request.meta.query, request.meta.limit);
+            let records = run_search(&request.db, &request.meta);
             publish(&self.shared, &request.meta, records, true);
             return generation;
         }
@@ -320,60 +319,19 @@ fn execute_request(shared: &Arc<Shared>, request: SearchRequest) {
     if !current() {
         return;
     }
-    let Some(mut run) = SearchRun::new(
-        &request.snapshot.records,
-        &request.meta.query,
-        request.meta.limit,
-    ) else {
-        publish(shared, &request.meta, Arc::new(Vec::new()), true);
-        return;
-    };
-
-    let mut published_any = false;
-    let mut last_publish = Instant::now();
-    while !run.is_finished() {
-        if !current() {
-            return;
-        }
-        let changed = run.advance(SEARCH_CHUNK);
-        if !current() {
-            return;
-        }
-        if run.is_finished() {
-            break;
-        }
-        if changed && (!published_any || last_publish.elapsed() >= PUBLISH_INTERVAL) {
-            let records = run.results_arc();
-            if !current() {
-                return;
-            }
-            publish(shared, &request.meta, records, false);
-            published_any = true;
-            last_publish = Instant::now();
-        }
-        if !shared.pace.is_zero() && !run.is_finished() {
-            thread::sleep(shared.pace);
-        }
-    }
+    let records = Arc::new(
+        request
+            .db
+            .search(&request.meta.query, request.meta.limit, &current, shared.pace),
+    );
     if !current() {
         return;
     }
-    let records = run.results_arc();
     publish(shared, &request.meta, records, true);
 }
 
-fn run_search(
-    records: &[FileRecord],
-    query: &str,
-    limit: usize,
-) -> Arc<Vec<FileRecord>> {
-    let Some(mut run) = SearchRun::new(records, query, limit) else {
-        return Arc::new(Vec::new());
-    };
-    while !run.is_finished() {
-        run.advance(usize::MAX);
-    }
-    run.results_arc()
+fn run_search(db: &FileDb, meta: &SearchMeta) -> Arc<Vec<FileRecord>> {
+    Arc::new(db.search(&meta.query, meta.limit, &|| true, Duration::ZERO))
 }
 
 fn publish(

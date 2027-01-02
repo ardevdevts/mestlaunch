@@ -1,13 +1,16 @@
 use std::fs;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rusqlite::TransactionBehavior;
+
 use crate::core::path::path_key;
 use crate::core::settings::Settings;
+use crate::features::files::db::{self, DbMeta, FileDb, INSERT_RECORD_SQL};
 use crate::features::files::model::{
     CACHE_VERSION, FileIndex, FileRecord, IndexConfig, MAX_CACHE_BYTES,
 };
@@ -24,7 +27,9 @@ type ReadDirFn = Arc<
 
 #[derive(Clone)]
 struct IndexState {
-    snapshot: Arc<RwLock<Arc<FileIndex>>>,
+    db: Arc<RwLock<Arc<FileDb>>>,
+    meta: Arc<RwLock<Option<DbMeta>>>,
+    records_len: Arc<AtomicUsize>,
     config: Arc<RwLock<IndexConfig>>,
     recent: Arc<RwLock<RecentFiles>>,
     gate: Arc<Mutex<()>>,
@@ -45,12 +50,17 @@ pub struct IndexStatus {
     pub scanned_at: Option<u64>,
 }
 
-/// Owns the atomic snapshot, config, recent list, serialized scan worker, and
+struct ScanOutcome {
+    offline_scopes: Vec<PathBuf>,
+    records: usize,
+    scanned_at: u64,
+}
+
+/// Owns the SQLite catalog, config, recent list, serialized scan worker, and
 /// bounded scope watchers.
 ///
-/// Readers clone the snapshot under a short read lock and never wait on a scan.
-/// Scans are cooperative and swap the snapshot only on completion; cancelling
-/// one keeps the last good snapshot intact.
+/// Searches read committed SQLite snapshots through their own connection, so a
+/// long full crawl never blocks the UI or exposes a half-written index.
 pub struct FileIndexService {
     state: IndexState,
     started: AtomicBool,
@@ -79,13 +89,18 @@ impl watch::RefreshSink for Weak<FileIndexService> {
 
 impl FileIndexService {
     pub fn new() -> Self {
+        let db = Arc::new(FileDb::ephemeral().expect("create temporary file index database"));
         Self {
             state: IndexState {
-                snapshot: Arc::new(RwLock::new(Arc::new(FileIndex::default()))),
+                db: Arc::new(RwLock::new(db)),
+                meta: Arc::new(RwLock::new(None)),
+                records_len: Arc::new(AtomicUsize::new(0)),
                 config: Arc::new(RwLock::new(IndexConfig {
                     scopes: Vec::new(),
                     ignore_patterns: Vec::new(),
                     include_hidden: false,
+                    ignore_code_files: false,
+                    ignore_sdk_folders: false,
                 })),
                 recent: Arc::new(RwLock::new(RecentFiles::default())),
                 gate: Arc::new(Mutex::new(())),
@@ -110,7 +125,7 @@ impl FileIndexService {
         self
     }
 
-    /// Slow each background search chunk (used by async streaming tests).
+    /// Slow streaming fallback scans (used by async search tests).
     #[allow(dead_code)]
     pub fn with_search_pace(mut self, pace: Duration) -> Self {
         self.search = Arc::new(SearchEngine::with_pace(pace));
@@ -127,38 +142,92 @@ impl FileIndexService {
         self
     }
 
-    /// Override directory enumeration (used by cancellation tests).
+    /// Override directory enumeration (used by cancellation and synthetic tests).
     #[allow(dead_code)]
     pub fn with_read_dir(mut self, read_dir: ReadDirFn) -> Self {
         self.state.read_dir = Some(read_dir);
         self
     }
 
-    pub fn started(&self) -> bool {
-        self.started.load(Ordering::SeqCst)
-    }
-
-    /// Increments whenever a new snapshot is published, so the open Files view
-    /// can re-filter in place even if a scan finishes between poll ticks.
-    pub fn revision(&self) -> u64 {
-        self.state.revision.load(Ordering::SeqCst)
-    }
-
-    /// Cheap shared snapshot for readers that must not copy the whole index.
-    pub fn snapshot_arc(&self) -> Arc<FileIndex> {
+    fn current_db(&self) -> Arc<FileDb> {
         self.state
-            .snapshot
+            .state_db()
             .read()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
     }
 
+    fn install_db(&self, db: Arc<FileDb>, meta: Option<DbMeta>, records: usize, bump_revision: bool) {
+        let db_changed = {
+            let mut slot = self
+                .state
+                .db
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
+            let changed = !Arc::ptr_eq(&slot, &db);
+            *slot = db;
+            changed
+        };
+        *self
+            .state
+            .meta
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = meta;
+        self.state.records_len.store(records, Ordering::SeqCst);
+        if bump_revision || db_changed {
+            self.state.revision.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn publish_scan_outcome(&self, outcome: ScanOutcome, config: &IndexConfig) {
+        *self
+            .state
+            .meta
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = Some(DbMeta {
+            scopes: config.scopes.clone(),
+            offline_scopes: outcome.offline_scopes,
+            scanned_at: Some(outcome.scanned_at),
+            include_hidden: config.include_hidden,
+            ignore_code_files: config.ignore_code_files,
+            ignore_sdk_folders: config.ignore_sdk_folders,
+            ignore_patterns: config.ignore_patterns.clone(),
+        });
+        self.state.records_len.store(outcome.records, Ordering::SeqCst);
+        self.state.revision.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn started(&self) -> bool {
+        self.started.load(Ordering::SeqCst)
+    }
+
+    /// Increments whenever a new index revision is committed, so the open Files
+    /// view can re-filter in place even if a scan finishes between poll ticks.
+    pub fn revision(&self) -> u64 {
+        self.state.revision.load(Ordering::SeqCst)
+    }
+
+    /// Compatibility view of the whole catalog. Production paths never call
+    /// this; readers use SQLite queries and bounded top-K searches instead.
+    #[allow(dead_code)]
+    pub fn snapshot_arc(&self) -> Arc<FileIndex> {
+        Arc::new(self.snapshot())
+    }
+
     /// Status for Settings → Files (PER-91) and the watcher.
     #[allow(dead_code)]
     pub fn status(&self) -> IndexStatus {
-        let snapshot = self.snapshot_arc();
+        let meta = self
+            .state
+            .meta
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
         let config = self.config();
-        let mut offline = snapshot.offline_scopes.clone();
+        let mut offline = meta
+            .as_ref()
+            .map(|meta| meta.offline_scopes.clone())
+            .unwrap_or_default();
         for scope in &config.scopes {
             if !crate::platform::is_indexable_location(scope)
                 && !offline
@@ -176,10 +245,10 @@ impl FileIndexService {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .is_some(),
-            records: snapshot.records.len(),
-            truncated: snapshot.truncated,
+            records: self.state.records_len.load(Ordering::SeqCst),
+            truncated: false,
             offline_scopes: offline,
-            scanned_at: snapshot.scanned_at,
+            scanned_at: meta.and_then(|meta| meta.scanned_at),
         }
     }
 
@@ -233,11 +302,31 @@ impl FileIndexService {
 
     #[allow(dead_code)]
     pub fn snapshot(&self) -> FileIndex {
-        (*self.snapshot_arc()).clone()
+        let db = self.current_db();
+        let config = self.config();
+        let meta = self
+            .state
+            .meta
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        FileIndex {
+            version: CACHE_VERSION,
+            records: db.records_all(),
+            scopes: config.scopes,
+            offline_scopes: meta
+                .as_ref()
+                .map(|meta| meta.offline_scopes.clone())
+                .unwrap_or_default(),
+            scanned_at: meta.and_then(|meta| meta.scanned_at),
+            include_hidden: config.include_hidden,
+            ignore_code_files: config.ignore_code_files,
+            ignore_sdk_folders: config.ignore_sdk_folders,
+            ignore_patterns: config.ignore_patterns,
+            truncated: false,
+        }
     }
 
-    /// Returns the latest incremental search output without touching the index
-    /// or running a search on the caller's thread.
     pub fn search_output(&self) -> FileSearchOutput {
         self.search.output()
     }
@@ -247,16 +336,10 @@ impl FileIndexService {
     }
 
     pub fn request_search(&self, query: &str, limit: usize) -> u64 {
-        let (snapshot, revision) = loop {
-            let before = self.revision();
-            let snapshot = self.snapshot_arc();
-            let after = self.revision();
-            if before == after {
-                break (snapshot, before);
-            }
-        };
+        let db = self.current_db();
+        let records = self.state.records_len.load(Ordering::SeqCst);
         self.search
-            .request(snapshot, revision, query, limit)
+            .request(db, records, self.revision(), query, limit)
     }
 
     pub fn cancel_search(&self) {
@@ -271,33 +354,9 @@ impl FileIndexService {
         self.search.set_wake(wake);
     }
 
-    /// Finds records for a small list of paths using the sorted snapshot, with
-    /// a linear fallback for unsorted/test snapshots.
+    /// Finds records for a small list of paths (recent files) via SQLite.
     pub fn records_for_paths(&self, paths: &[std::path::PathBuf]) -> Vec<Option<FileRecord>> {
-        let snapshot = self.snapshot_arc();
-        paths
-            .iter()
-            .map(|path| {
-                let key = path_key(path);
-                let found = snapshot
-                    .records
-                    .binary_search_by(|record| compare_record_path(record, &key))
-                    .ok()
-                    .map(|index| snapshot.records[index].clone())
-                    .or_else(|| {
-                        (snapshot.records.len() <= 4096)
-                            .then(|| {
-                                snapshot
-                                    .records
-                                    .iter()
-                                    .find(|record| record.key() == key)
-                                    .cloned()
-                            })
-                            .flatten()
-                    });
-                found
-            })
-            .collect()
+        self.current_db().records_for_paths(paths)
     }
 
     /// Empty-query rows in the Files view (PER-86) and tests.
@@ -325,23 +384,49 @@ impl FileIndexService {
         }
     }
 
-    /// Lazy start: loads the warm cache and recent list, starts the bounded
-    /// scope watchers, then scans in the background. A second call is a no-op.
+    /// Lazy start: opens the on-disk SQLite catalog, starts the bounded scope
+    /// watchers, then scans in the background. A second call is a no-op.
     pub fn ensure_started(self: &Arc<Self>, settings: &Settings) {
         if self.started.swap(true, Ordering::SeqCst) {
             return;
         }
         self.sync_config(settings);
-        if let Some(cache) = storage::load_files_index() {
-            if cache.is_compatible(&self.config()) {
-                *self
-                    .state
-                    .snapshot
-                    .write()
-                    .unwrap_or_else(|error| error.into_inner()) = Arc::new(cache);
-            } else {
-                eprintln!("mestlauch: ignoring stale file index cache");
+        let config = self.config();
+        // Unit tests construct many services in one shared profile; keep each
+        // service on its own temporary SQLite catalog so parallel watcher tests
+        // cannot race on the production database path. Production always opens
+        // the persistent data-dir database below.
+        if !cfg!(test) {
+            let path = storage::files_index_path();
+            let db = match FileDb::open(&path) {
+                Ok(db) => db,
+                Err(error) => {
+                    eprintln!(
+                        "mestlauch: failed to open file index database at {}: {error}; rebuilding",
+                        path.display()
+                    );
+                    let _ = fs::remove_file(&path);
+                    let _ = fs::remove_file(sidecar_path(&path, "-wal"));
+                    let _ = fs::remove_file(sidecar_path(&path, "-shm"));
+                    match FileDb::open(&path) {
+                        Ok(db) => db,
+                        Err(error) => {
+                            eprintln!("mestlauch: could not rebuild file index database: {error}");
+                            self.start_watcher();
+                            self.start_scan_with_cache(path, false);
+                            return;
+                        }
+                    }
+                }
+            };
+            let meta = db.meta().filter(|meta| meta.compatible(&config));
+            if meta.is_none() {
+                if let Err(error) = db.clear() {
+                    eprintln!("mestlauch: failed to clear stale file index: {error}");
+                }
             }
+            let count = if meta.is_some() { db.record_count() } else { 0 };
+            self.install_db(Arc::new(db), meta, count, false);
         }
         *self
             .state
@@ -370,7 +455,7 @@ impl FileIndexService {
     }
 
     /// `Stop Indexing`: cancels any in-flight scan and pending debounced
-    /// refresh while keeping the last good snapshot.
+    /// refresh while keeping the last committed catalog intact.
     pub fn cancel(&self) {
         if let Some(token) = self
             .active_cancel
@@ -434,46 +519,78 @@ impl FileIndexService {
         }
     }
 
+    /// Loads either a native SQLite catalog or a legacy JSON snapshot (tests
+    /// and migration). Oversized legacy JSON is rejected before parsing.
     #[allow(dead_code)]
     pub fn load_cache_from(&self, path: &Path) -> bool {
-        let Ok(file) = fs::File::open(path) else {
+        let Ok(mut file) = fs::File::open(path) else {
             return false;
         };
-        if file
-            .metadata()
+        let mut header = [0u8; 16];
+        let Ok(read) = file.read(&mut header) else {
+            return false;
+        };
+        if read == header.len() && &header == b"SQLite format 3\0" {
+            drop(file);
+            let Ok(db) = FileDb::open(path) else {
+                return false;
+            };
+            let Some(meta) = db.meta() else {
+                return false;
+            };
+            if !meta.compatible(&self.config()) {
+                return false;
+            }
+            let count = db.record_count();
+            self.install_db(Arc::new(db), Some(meta), count, true);
+            return true;
+        }
+        drop(file);
+
+        let oversized = fs::metadata(path)
             .map(|metadata| metadata.len() > MAX_CACHE_BYTES)
-            .unwrap_or(true)
-        {
+            .unwrap_or(true);
+        if oversized {
             eprintln!(
-                "mestlauch: ignoring oversized file index cache at {}",
+                "mestlauch: ignoring oversized legacy file index cache at {}",
                 path.display()
             );
             return false;
         }
+        let Ok(file) = fs::File::open(path) else {
+            return false;
+        };
         let index: FileIndex = match serde_json::from_reader(BufReader::new(file)) {
             Ok(index) => index,
             Err(error) => {
                 eprintln!(
-                    "mestlauch: ignoring invalid file index cache at {}: {error}",
+                    "mestlauch: ignoring invalid legacy file index cache at {}: {error}",
                     path.display()
                 );
                 return false;
             }
         };
-        let config = self.config();
-        if !index.is_compatible(&config) {
-            eprintln!(
-                "mestlauch: ignoring stale file index cache at {}",
-                path.display()
-            );
+        if !index.is_compatible(&self.config()) {
             return false;
         }
-        *self
-            .state
-            .snapshot
-            .write()
-            .unwrap_or_else(|error| error.into_inner()) = Arc::new(index);
-        self.state.revision.fetch_add(1, Ordering::SeqCst);
+        let Ok(db) = FileDb::ephemeral() else {
+            return false;
+        };
+        if let Err(error) = db.import_legacy(&index) {
+            eprintln!("mestlauch: failed to migrate legacy file index: {error}");
+            return false;
+        }
+        let meta = DbMeta {
+            scopes: index.scopes.clone(),
+            offline_scopes: index.offline_scopes.clone(),
+            scanned_at: index.scanned_at,
+            include_hidden: index.include_hidden,
+            ignore_code_files: index.ignore_code_files,
+            ignore_sdk_folders: index.ignore_sdk_folders,
+            ignore_patterns: index.ignore_patterns.clone(),
+        };
+        let count = index.records.len();
+        self.install_db(Arc::new(db), Some(meta), count, true);
         true
     }
 
@@ -487,17 +604,44 @@ impl FileIndexService {
     }
 
     /// Runs a full scan inline (used by tests and synchronous initialization).
-    /// A `cache_path` of `None` skips persistence.
+    /// A `cache_path` of `Some` retargets the database to that file; `None`
+    /// keeps the service's current (temporary by default) catalog.
     #[allow(dead_code)]
     pub fn scan_sync(&self, settings: &Settings, cache_path: Option<&Path>) -> ScanResult {
-        self.scan_sync_with_cancel(settings, cache_path, Arc::new(AtomicBool::new(false)))
+        self.sync_config(settings);
+        if let Some(path) = cache_path {
+            let current = self.current_db();
+            if current.path() != path {
+                // An explicit cache path replaces any previous catalog there,
+                // including a legacy JSON fixture written by `load_cache_from`.
+                let _ = fs::remove_file(path);
+                let _ = fs::remove_file(sidecar_path(path, "-wal"));
+                let _ = fs::remove_file(sidecar_path(path, "-shm"));
+                match FileDb::open(path) {
+                    Ok(db) => {
+                        let config = self.config();
+                        let meta = db.meta().filter(|meta| meta.compatible(&config));
+                        let count = if meta.is_some() { db.record_count() } else { 0 };
+                        self.install_db(Arc::new(db), meta, count, false);
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "mestlauch: failed to open file index at {}: {error}",
+                            path.display()
+                        );
+                        return ScanResult::default();
+                    }
+                }
+            }
+        }
+        self.scan_sync_with_cancel(settings, None, Arc::new(AtomicBool::new(false)))
     }
 
     #[allow(dead_code)]
     pub fn scan_sync_with_cancel(
         &self,
         settings: &Settings,
-        cache_path: Option<&Path>,
+        _cache_path: Option<&Path>,
         cancel: Arc<AtomicBool>,
     ) -> ScanResult {
         self.sync_config(settings);
@@ -511,26 +655,30 @@ impl FileIndexService {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let config = self.config();
-        let result = scan::scan_scopes(&config, &cancel);
-        if result.cancelled {
-            return result;
-        }
-        let index = Arc::new(build_index(&config, &result));
-        *self
-            .state
-            .snapshot
-            .write()
-            .unwrap_or_else(|error| error.into_inner()) = Arc::clone(&index);
-        self.state.revision.fetch_add(1, Ordering::SeqCst);
-        if let Some(path) = cache_path {
-            if let Err(error) = storage::write_json_atomic_at(path, &*index) {
-                eprintln!("mestlauch: failed to save file index cache: {error}");
+        let db = self.current_db();
+        match run_scan_transaction(&db, &config, &cancel, self.state.read_dir.as_ref()) {
+            Ok(Some(outcome)) => {
+                let offline = outcome.offline_scopes.clone();
+                self.publish_scan_outcome(outcome, &config);
+                ScanResult {
+                    records: Vec::new(),
+                    offline_scopes: offline,
+                    cancelled: false,
+                    truncated: false,
+                }
+            }
+            Ok(None) => ScanResult {
+                cancelled: true,
+                ..ScanResult::default()
+            },
+            Err(error) => {
+                eprintln!("mestlauch: file index scan failed: {error}");
+                ScanResult::default()
             }
         }
-        result
     }
 
-    pub fn start_scan_with_cache(&self, cache_path: PathBuf, cancel_current: bool) {
+    pub fn start_scan_with_cache(&self, _cache_path: PathBuf, cancel_current: bool) {
         if cancel_current {
             self.cancel();
         }
@@ -541,7 +689,7 @@ impl FileIndexService {
             .unwrap_or_else(|error| error.into_inner()) = Some(cancel.clone());
         let state = self.state.clone();
         let handle = std::thread::spawn(move || {
-            run_scan(state, cancel, cache_path);
+            run_scan(state, cancel);
         });
         *self
             .worker
@@ -550,20 +698,75 @@ impl FileIndexService {
     }
 }
 
-fn build_index(config: &IndexConfig, result: &ScanResult) -> FileIndex {
-    FileIndex {
-        version: CACHE_VERSION,
-        records: result.records.clone(),
-        scopes: config.scopes.clone(),
-        offline_scopes: result.offline_scopes.clone(),
-        scanned_at: Some(now_secs()),
-        include_hidden: config.include_hidden,
-        ignore_patterns: config.ignore_patterns.clone(),
-        truncated: result.truncated,
+impl IndexState {
+    fn state_db(&self) -> &Arc<RwLock<Arc<FileDb>>> {
+        &self.db
     }
 }
 
-fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
+/// Streams one crawl into a single SQLite transaction. Readers keep the last
+/// committed catalog until commit; cancellation or error rolls the whole crawl
+/// back so a partial scan can never replace good results.
+fn run_scan_transaction(
+    db: &FileDb,
+    config: &IndexConfig,
+    cancel: &AtomicBool,
+    read_dir: Option<&ReadDirFn>,
+) -> Result<Option<ScanOutcome>, String> {
+    db.with_writer(|conn| {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| error.to_string())?;
+        tx.execute("DELETE FROM files", [])
+            .map_err(|error| error.to_string())?;
+        let mut stmt = tx
+            .prepare(INSERT_RECORD_SQL)
+            .map_err(|error| error.to_string())?;
+        let injected = read_dir.cloned();
+        let crawl = scan::crawl_scopes_with(
+            config,
+            cancel,
+            move |path, emit| match injected.as_ref() {
+                Some(read_dir) => read_dir(path, emit),
+                None => scan::read_dir_items(path, emit),
+            },
+            |record| {
+                db::insert_record_stmt(&mut stmt, &record).map_err(|error| error.to_string())
+            },
+        );
+        let crawl = match crawl {
+            Ok(outcome) => outcome,
+            Err(error) => return Err(error),
+        };
+        if crawl.cancelled || cancel.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        drop(stmt);
+        let count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        let scanned_at = now_secs();
+        db::write_meta_values(
+            &tx,
+            &config.scopes,
+            &crawl.offline_scopes,
+            config.include_hidden,
+            config.ignore_code_files,
+            config.ignore_sdk_folders,
+            &config.ignore_patterns,
+            Some(scanned_at),
+        )
+        .map_err(|error| error.to_string())?;
+        tx.commit().map_err(|error| error.to_string())?;
+        Ok(Some(ScanOutcome {
+            offline_scopes: crawl.offline_scopes,
+            records: count.max(0) as usize,
+            scanned_at,
+        }))
+    })
+}
+
+fn run_scan(state: IndexState, cancel: Arc<AtomicBool>) {
     let _gate = state.gate.lock().unwrap_or_else(|error| error.into_inner());
     if cancel.load(Ordering::SeqCst) {
         return;
@@ -573,45 +776,38 @@ fn run_scan(state: IndexState, cancel: Arc<AtomicBool>, cache_path: PathBuf) {
         .read()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    let result = match &state.read_dir {
-        Some(read_dir) => {
-            let read_dir = Arc::clone(read_dir);
-            scan::scan_scopes_with(&config, &cancel, move |path, emit| read_dir(path, emit))
-        }
-        None => scan::scan_scopes(&config, &cancel),
-    };
-    if result.cancelled || cancel.load(Ordering::SeqCst) {
+    let db = state
+        .db
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
+    let result = run_scan_transaction(&db, &config, &cancel, state.read_dir.as_ref());
+    if cancel.load(Ordering::SeqCst) {
         return;
     }
-    let index = Arc::new(FileIndex {
-        version: CACHE_VERSION,
-        records: result.records,
-        scopes: config.scopes.clone(),
-        offline_scopes: result.offline_scopes,
-        scanned_at: Some(now_secs()),
-        include_hidden: config.include_hidden,
-        ignore_patterns: config.ignore_patterns.clone(),
-        truncated: result.truncated,
-    });
-    *state
-        .snapshot
-        .write()
-        .unwrap_or_else(|error| error.into_inner()) = Arc::clone(&index);
-    state.revision.fetch_add(1, Ordering::SeqCst);
-    if let Err(error) = storage::write_json_atomic_at(&cache_path, &*index) {
-        eprintln!("mestlauch: failed to save file index cache: {error}");
+    match result {
+        Ok(Some(outcome)) => {
+            *state.meta.write().unwrap_or_else(|error| error.into_inner()) = Some(DbMeta {
+                scopes: config.scopes.clone(),
+                offline_scopes: outcome.offline_scopes,
+                scanned_at: Some(outcome.scanned_at),
+                include_hidden: config.include_hidden,
+                ignore_code_files: config.ignore_code_files,
+                ignore_sdk_folders: config.ignore_sdk_folders,
+                ignore_patterns: config.ignore_patterns.clone(),
+            });
+            state.records_len.store(outcome.records, Ordering::SeqCst);
+            state.revision.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(None) => {}
+        Err(error) => eprintln!("mestlauch: file index scan failed: {error}"),
     }
 }
 
-fn compare_record_path(record: &FileRecord, key: &str) -> std::cmp::Ordering {
-    #[cfg(windows)]
-    {
-        record.key().cmp(key)
-    }
-    #[cfg(not(windows))]
-    {
-        record.path.to_string_lossy().as_ref().cmp(key)
-    }
+fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 fn now_secs() -> u64 {
