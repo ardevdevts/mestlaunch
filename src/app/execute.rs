@@ -57,6 +57,13 @@ impl AppCore {
                 Err(error) => vec![Effect::Toast(error)],
             },
             ActionCommand::RevealPath(path) => match platform::reveal_path(path) {
+                Ok(()) => vec![Effect::Toast(format!(
+                    "Opened in {}",
+                    platform::file_manager_name()
+                ))],
+                Err(error) => vec![Effect::Toast(error)],
+            },
+            ActionCommand::RevealFilePath(path) => match platform::reveal_path(path) {
                 Ok(()) => {
                     self.record_recent_use(path);
                     vec![

@@ -121,8 +121,11 @@ impl Feature for FilesFeature {
             .shortcut("Enter")
             .icon(entry.icon)
             .primary(),
-            ActionSpec::new("Open File Location", ActionCommand::RevealPath(path.clone()))
-                .icon(Icon::FolderOpen),
+            ActionSpec::new(
+                "Open File Location",
+                ActionCommand::RevealFilePath(path.clone()),
+            )
+            .icon(Icon::FolderOpen),
             ActionSpec::new(
                 "Copy Path",
                 ActionCommand::CopyText(path.display().to_string()),

@@ -809,7 +809,10 @@ fn feature_registers_command_and_provides_primary_open_action() {
     assert!(actions[0].primary);
     assert_eq!(actions[0].command, ActionCommand::OpenFile(file.clone()));
     assert_eq!(actions[1].title, "Open File Location");
-    assert_eq!(actions[1].command, ActionCommand::RevealPath(file.clone()));
+    assert_eq!(
+        actions[1].command,
+        ActionCommand::RevealFilePath(file.clone())
+    );
     let titles: Vec<&str> = actions.iter().map(|action| action.title.as_str()).collect();
     for expected in [
         "Open File",

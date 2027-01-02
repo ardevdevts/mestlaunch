@@ -1060,13 +1060,49 @@ fn files_view_use_actions_update_recent_and_empty_query_order() {
     assert_eq!(rt.state.files_rows[0].path, file);
     assert_eq!(rt.state.files_rows[1].path, folder);
 
-    rt.update(|s, tx| s.execute_action(ActionCommand::RevealPath(folder.clone()), tx));
+    rt.update(|s, tx| s.execute_action(ActionCommand::RevealFilePath(folder.clone()), tx));
     rt.frame(1.0 / 30.0);
     assert_eq!(
         rt.state.core.files_index().unwrap().recent().first(),
         Some(&folder)
     );
     assert_eq!(rt.state.files_rows[0].path, folder);
+}
+
+#[test]
+fn non_file_reveal_does_not_update_recent_entries() {
+    let (_guard, mut rt) = test_runtime();
+    let scope = files_fixture_dir("recent-non-file-reveal");
+    let folder = scope.join("Reports");
+    let file = scope.join("notes.txt");
+    std::fs::create_dir_all(&folder).expect("create folder fixture");
+    std::fs::write(&file, "notes").expect("write file fixture");
+    seed_files_snapshot(
+        &mut rt,
+        &scope,
+        vec![
+            test_file_record(file.clone(), false),
+            test_file_record(folder.clone(), true),
+        ],
+        vec![file.clone(), folder.clone()],
+    );
+    open_files_via_command(&mut rt);
+    let baseline = rt.state.core.files_index().unwrap().recent();
+
+    for path in [
+        crate::storage::settings_path(),
+        PathBuf::from("/usr/share/applications/demo.desktop"),
+    ] {
+        rt.update(|s, tx| {
+            let effects = s.core.execute(&ActionCommand::RevealPath(path), "", now_secs());
+            s.apply_effects(effects, tx);
+        });
+        rt.frame(1.0 / 30.0);
+    }
+
+    assert_eq!(rt.state.core.files_index().unwrap().recent(), baseline);
+    let paths: Vec<&PathBuf> = rt.state.files_rows.iter().map(|row| &row.path).collect();
+    assert_eq!(paths, vec![&file, &folder]);
 }
 
 #[test]

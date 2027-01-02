@@ -11,6 +11,7 @@ pub enum ActionCommand {
     RunCommand(String),
     OpenApplication(PathBuf),
     RevealPath(PathBuf),
+    RevealFilePath(PathBuf),
     OpenUrl(String),
     WebSearch(String),
     CopyText(String),
