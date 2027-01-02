@@ -4,7 +4,7 @@ Mestlauch is a Windows-first keyboard launcher built with [Rune](https://github.
 
 ## Do not run or drive the app
 
-Do not launch the app or drive its UI (`--agent`, Rune `--snap` / `--tree` / `--script`, screenshots, synthetic clicks or keys) unless the user explicitly asks you to. Verify changes with `cargo check` and `cargo test` only. Rune headless tests under `src/palette/tests.rs` render the real views and exercise keyboard, clipboard, modal, and settings-window flows through `cargo test`. The run and tooling recipes below are reference documentation for when the user asks for them.
+You can run it, if the user asks for it. 
 
 ## Safe run recipe
 

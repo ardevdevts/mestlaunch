@@ -57,9 +57,12 @@ harfrust = { opt-level = 3 }
 skrifa = { opt-level = 3 }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+async-io = "2"
+futures-lite = "2"
 libc = "0.2"
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13.1", features = ["xfixes", "xtest"] }
+xkbcommon = "0.8"
 zbus = "5"

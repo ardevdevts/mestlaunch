@@ -47,6 +47,10 @@ pub fn finish_launcher_window(_window: &rune::WindowHandle) {}
 
 pub fn prepare_launcher_window_hide(_window: &rune::WindowHandle) {}
 
+pub fn remember_foreground_window() {}
+
+pub fn restore_foreground_window() {}
+
 pub fn move_launcher_to_current_desktop(window: &rune::WindowHandle) {
     if super::agent_dry_run("move launcher to current desktop", "launcher") {
         return;

@@ -253,6 +253,10 @@ mod fallback {
         None
     }
 
+    pub fn remember_foreground_window() {}
+
+    pub fn restore_foreground_window() {}
+
     pub fn paste_to_window(_hwnd: isize) -> Result<(), String> {
         Err("pasting is not implemented on this platform".to_string())
     }

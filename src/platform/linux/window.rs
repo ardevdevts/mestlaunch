@@ -6,6 +6,8 @@ use x11rb::protocol::xproto::{
     self, AtomEnum, ConnectionExt as _, InputFocus, Window as XWindow,
 };
 
+use super::kwin_fake_input;
+use super::portal_paste;
 use super::x11;
 use super::{agent_dry_run, find_program};
 
@@ -82,32 +84,91 @@ pub fn foreground_app_name() -> Option<String> {
 
 pub fn paste_to_window(hwnd: isize) -> Result<(), String> {
     if agent_dry_run("paste to window", &format!("hwnd={hwnd}")) {
+        eprintln!("mestlauch[paste]: agent dry run, skipping paste");
         return Ok(());
     }
+    let wayland = is_wayland_session();
+    eprintln!(
+        "mestlauch[paste]: start hwnd={hwnd} wayland={wayland} WAYLAND_DISPLAY={:?} XDG_SESSION_TYPE={:?} XDG_CURRENT_DESKTOP={:?}",
+        std::env::var("WAYLAND_DISPLAY").ok(),
+        std::env::var("XDG_SESSION_TYPE").ok(),
+        std::env::var("XDG_CURRENT_DESKTOP").ok(),
+    );
     let mut errors = Vec::new();
-    if hwnd != 0 {
+    if !wayland && hwnd != 0 {
+        eprintln!("mestlauch[paste]: trying X11 XTEST paste");
         match x11_paste(hwnd as XWindow) {
-            Ok(()) => return Ok(()),
-            Err(error) => errors.push(error),
+            Ok(()) => {
+                eprintln!("mestlauch[paste]: X11 paste succeeded");
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("mestlauch[paste]: X11 paste failed: {error}");
+                errors.push(error);
+            }
+        }
+    }
+    if wayland {
+        eprintln!("mestlauch[paste]: trying KWin fake input");
+        match kwin_fake_input::paste_ctrl_v() {
+            Ok(()) => {
+                eprintln!("mestlauch[paste]: KWin fake input succeeded");
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("mestlauch[paste]: KWin fake input failed: {error}");
+                errors.push(format!("KWin fake input failed: {error}"));
+            }
         }
     }
     if let Some(wtype) = find_program("wtype") {
-        let status = std::process::Command::new(wtype)
-            .args(["-M", "ctrl", "-k", "v", "-m", "ctrl"])
-            .status();
-        if matches!(status, Ok(status) if status.success()) {
-            return Ok(());
+        eprintln!("mestlauch[paste]: trying wtype ({})", wtype.display());
+        match run_shortcut_command(
+            &wtype,
+            &["-M", "ctrl", "-k", "v", "-m", "ctrl"],
+            "wtype",
+        ) {
+            Ok(()) => {
+                eprintln!("mestlauch[paste]: wtype succeeded");
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("mestlauch[paste]: wtype failed: {error}");
+                errors.push(error);
+            }
         }
-        errors.push("wtype failed".to_string());
+    } else {
+        eprintln!("mestlauch[paste]: wtype not found");
     }
     if let Some(ydotool) = find_program("ydotool") {
-        let status = std::process::Command::new(ydotool)
-            .args(["key", "29:1", "47:1", "47:0", "29:0"])
-            .status();
-        if matches!(status, Ok(status) if status.success()) {
+        eprintln!("mestlauch[paste]: trying ydotool ({})", ydotool.display());
+        match run_shortcut_command(
+            &ydotool,
+            &["key", "29:1", "47:1", "47:0", "29:0"],
+            "ydotool",
+        ) {
+            Ok(()) => {
+                eprintln!("mestlauch[paste]: ydotool succeeded");
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("mestlauch[paste]: ydotool failed: {error}");
+                errors.push(error);
+            }
+        }
+    } else {
+        eprintln!("mestlauch[paste]: ydotool not found");
+    }
+    eprintln!("mestlauch[paste]: trying RemoteDesktop portal fallback");
+    match portal_paste::paste_ctrl_v() {
+        Ok(()) => {
+            eprintln!("mestlauch[paste]: RemoteDesktop portal succeeded");
             return Ok(());
         }
-        errors.push("ydotool failed".to_string());
+        Err(error) => {
+            eprintln!("mestlauch[paste]: RemoteDesktop portal failed: {error}");
+            errors.push(format!("desktop portal failed: {error}"));
+        }
     }
     if errors.is_empty() {
         Err("automatic paste is not available in this Wayland session; the item is on the clipboard".to_string())
@@ -117,6 +178,40 @@ pub fn paste_to_window(hwnd: isize) -> Result<(), String> {
             errors.join("; ")
         ))
     }
+}
+
+fn is_wayland_session() -> bool {
+    let has_wayland_display = std::env::var_os("WAYLAND_DISPLAY")
+        .map(|value| !value.is_empty())
+        .unwrap_or(false);
+    let session_is_wayland = std::env::var("XDG_SESSION_TYPE")
+        .map(|value| value.eq_ignore_ascii_case("wayland"))
+        .unwrap_or(false);
+    has_wayland_display || session_is_wayland
+}
+
+fn run_shortcut_command(
+    program: &std::path::Path,
+    args: &[&str],
+    label: &str,
+) -> Result<(), String> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|error| format!("{label} failed to start: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let detail = if !stderr.is_empty() {
+        stderr
+    } else if !stdout.is_empty() {
+        stdout
+    } else {
+        format!("exit status {}", output.status)
+    };
+    Err(format!("{label} failed: {detail}"))
 }
 
 fn x11_paste(window: XWindow) -> Result<(), String> {

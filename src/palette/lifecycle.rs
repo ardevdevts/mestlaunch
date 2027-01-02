@@ -157,6 +157,9 @@ impl PaletteView {
         {
             platform::move_launcher_to_current_desktop(window);
         }
+        if !self.visible {
+            platform::remember_foreground_window();
+        }
     }
 
     pub(super) fn show(&mut self, tx: &mut Tx) {
@@ -263,6 +266,9 @@ impl PaletteView {
                 }
                 Effect::PasteIntoPrevious => {
                     let previous = self.previous_foreground;
+                    eprintln!(
+                        "mestlauch[paste]: PasteIntoPrevious requested previous_hwnd={previous:?}"
+                    );
                     self.pending_paste = Some(previous.unwrap_or(0));
                     self.hide(tx);
                     tx.wake_after(Duration::from_millis(80));

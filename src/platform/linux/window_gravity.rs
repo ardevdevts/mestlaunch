@@ -102,8 +102,70 @@ impl WindowPositionReceiver {
     }
 }
 
+#[derive(Clone, Debug)]
+struct KwinWindowRef {
+    internal_id: String,
+    pid: i32,
+    caption: String,
+    resource_class: String,
+    resource_name: String,
+}
+
+struct WindowFocusReceiver {
+    sender: Mutex<mpsc::Sender<KwinWindowRef>>,
+}
+
+#[zbus::interface(name = "org.mestlauch.WindowFocus")]
+impl WindowFocusReceiver {
+    #[zbus(name = "Report")]
+    fn report(
+        &self,
+        internal_id: String,
+        pid: String,
+        caption: String,
+        resource_class: String,
+        resource_name: String,
+    ) {
+        let window = KwinWindowRef {
+            internal_id,
+            pid: pid.parse().unwrap_or(0),
+            caption,
+            resource_class,
+            resource_name,
+        };
+        if let Ok(sender) = self.sender.lock() {
+            let _ = sender.send(window);
+        }
+    }
+}
+
+struct WindowFocusActivationReceiver {
+    sender: Mutex<mpsc::Sender<String>>,
+}
+
+#[zbus::interface(name = "org.mestlauch.WindowFocusActivation")]
+impl WindowFocusActivationReceiver {
+    #[zbus(name = "Report")]
+    fn report(&self, result: String) {
+        if let Ok(sender) = self.sender.lock() {
+            let _ = sender.send(result);
+        }
+    }
+}
+
+static REMEMBERED_KWIN_WINDOW: Mutex<Option<KwinWindowRef>> = Mutex::new(None);
 static KWIN_QUERY_ID: AtomicU64 = AtomicU64::new(0);
 static KWIN_SCRIPT_ID: AtomicU64 = AtomicU64::new(0);
+static KWIN_FOCUS_ID: AtomicU64 = AtomicU64::new(0);
+
+fn is_wayland_session() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY")
+        .map(|value| !value.is_empty())
+        .unwrap_or(false)
+        || std::env::var("XDG_SESSION_TYPE")
+            .map(|value| value.eq_ignore_ascii_case("wayland"))
+            .unwrap_or(false)
+}
 
 fn palette_captions_literal() -> String {
     serde_json::to_string(&["Mestlauch", "Clipboard History"])
@@ -256,6 +318,243 @@ fn query_kwin_window_position(pid: u32) -> Option<(i32, i32)> {
         return None;
     }
     Some((x.round() as i32, y.round() as i32))
+}
+
+/// Remember the active KWin window before the palette takes focus. Wayland clients cannot
+/// discover the previously focused surface, and KWin may leave focus on the desktop after the
+/// palette closes, so the paste worker explicitly reactivates this window first.
+pub fn remember_foreground_window() {
+    if cfg!(test) || crate::runtime::is_agent() || !is_kde_desktop() || !is_wayland_session() {
+        return;
+    }
+    let Some(window) = query_kwin_active_window() else {
+        eprintln!("mestlauch[paste/focus]: could not remember active KWin window");
+        return;
+    };
+    eprintln!(
+        "mestlauch[paste/focus]: remembered KWin window internal_id={:?} pid={} caption={:?} class={:?}",
+        window.internal_id, window.pid, window.caption, window.resource_class
+    );
+    if let Ok(mut slot) = REMEMBERED_KWIN_WINDOW.lock() {
+        *slot = Some(window);
+    }
+}
+
+/// Reactivate the window that was focused before the palette opened, so synthetic paste input
+/// reaches the user's text field instead of the desktop or the closed palette.
+pub fn restore_foreground_window() {
+    if cfg!(test) || crate::runtime::is_agent() || !is_kde_desktop() || !is_wayland_session() {
+        return;
+    }
+    let target = REMEMBERED_KWIN_WINDOW
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take());
+    let Some(target) = target else {
+        eprintln!("mestlauch[paste/focus]: no remembered KWin window to restore");
+        return;
+    };
+    eprintln!(
+        "mestlauch[paste/focus]: restoring KWin window internal_id={:?} pid={} caption={:?}",
+        target.internal_id, target.pid, target.caption
+    );
+    match activate_kwin_window(&target) {
+        Some(true) => eprintln!("mestlauch[paste/focus]: KWin restored previous window"),
+        Some(false) => {
+            eprintln!("mestlauch[paste/focus]: previous KWin window was not found for restoration")
+        }
+        None => eprintln!("mestlauch[paste/focus]: could not run KWin focus restoration script"),
+    }
+}
+
+fn query_kwin_active_window() -> Option<KwinWindowRef> {
+    if !is_kde_desktop() {
+        return None;
+    }
+    let focus_id = KWIN_FOCUS_ID.fetch_add(1, Ordering::Relaxed);
+    let bus_name = format!(
+        "org.mestlauch.WindowFocus.p{}.q{focus_id}",
+        std::process::id()
+    );
+    let (sender, receiver) = mpsc::channel();
+    let connection = zbus::blocking::connection::Builder::session()
+        .ok()?
+        .serve_at(
+            "/Focus",
+            WindowFocusReceiver {
+                sender: Mutex::new(sender),
+            },
+        )
+        .ok()?
+        .name(bus_name.as_str())
+        .ok()?
+        .build()
+        .ok()?;
+    let bus_name_literal = serde_json::to_string(&bus_name).ok()?;
+    let script = format!(
+        r#"(function() {{
+    var w = workspace.activeWindow;
+    if (!w) return;
+    var id = (w.internalId !== undefined && w.internalId !== null) ? String(w.internalId) : "";
+    callDBus({bus_name_literal}, "/Focus", "org.mestlauch.WindowFocus", "Report",
+        id, String(w.pid), String(w.caption || ""),
+        String(w.resourceClass || ""), String(w.resourceName || ""));
+}})();"#
+    );
+    let path = std::env::temp_dir().join(format!(
+        "mestlauch-kwin-focus-{}-{}.js",
+        std::process::id(),
+        focus_id
+    ));
+    std::fs::write(&path, script).ok()?;
+    let plugin_name = format!("mestlauch-focus-{}-{}", std::process::id(), focus_id);
+
+    let result = (|| -> Option<KwinWindowRef> {
+        let reply = connection
+            .call_method(
+                Some("org.kde.KWin"),
+                "/Scripting",
+                Some("org.kde.kwin.Scripting"),
+                "loadScript",
+                &(path.to_string_lossy().as_ref(), plugin_name.as_str()),
+            )
+            .ok()?;
+        let script_id: i32 = reply.body().deserialize().ok()?;
+        let script_path = format!("/Scripting/Script{script_id}");
+        let _ = connection.call_method(
+            Some("org.kde.KWin"),
+            script_path.as_str(),
+            Some("org.kde.kwin.Script"),
+            "run",
+            &(),
+        );
+        receiver.recv_timeout(Duration::from_millis(500)).ok()
+    })();
+
+    let _ = connection.call_method(
+        Some("org.kde.KWin"),
+        "/Scripting",
+        Some("org.kde.kwin.Scripting"),
+        "unloadScript",
+        &(plugin_name.as_str()),
+    );
+    let _ = std::fs::remove_file(&path);
+
+    result
+}
+
+fn activate_kwin_window(target: &KwinWindowRef) -> Option<bool> {
+    if !is_kde_desktop() {
+        return None;
+    }
+    let focus_id = KWIN_FOCUS_ID.fetch_add(1, Ordering::Relaxed);
+    let bus_name = format!(
+        "org.mestlauch.WindowFocusActivation.p{}.q{focus_id}",
+        std::process::id()
+    );
+    let (sender, receiver) = mpsc::channel();
+    let connection = zbus::blocking::connection::Builder::session()
+        .ok()?
+        .serve_at(
+            "/FocusActivation",
+            WindowFocusActivationReceiver {
+                sender: Mutex::new(sender),
+            },
+        )
+        .ok()?
+        .name(bus_name.as_str())
+        .ok()?
+        .build()
+        .ok()?;
+    let bus_name_literal = serde_json::to_string(&bus_name).ok()?;
+    let id_literal = serde_json::to_string(&target.internal_id).ok()?;
+    let caption_literal = serde_json::to_string(&target.caption).ok()?;
+    let class_literal = serde_json::to_string(&target.resource_class).ok()?;
+    let resource_literal = serde_json::to_string(&target.resource_name).ok()?;
+    let target_pid = target.pid;
+    let own_pid = std::process::id();
+    let script = format!(
+        r#"(function() {{
+    var targetId = {id_literal};
+    var targetPid = {target_pid};
+    var targetCaption = {caption_literal};
+    var targetClass = {class_literal};
+    var targetName = {resource_literal};
+    var ownPid = {own_pid};
+    var windows = workspace.stackingOrder;
+    if (!windows && typeof workspace.windowList === "function") windows = workspace.windowList();
+    if (!windows && typeof workspace.clientList === "function") windows = workspace.clientList();
+    windows = windows || [];
+    var exact = null;
+    var fallback = null;
+    for (var i = windows.length - 1; i >= 0; i--) {{
+        var w = windows[i];
+        if (!w || w.pid === ownPid) continue;
+        var id = (w.internalId !== undefined && w.internalId !== null) ? String(w.internalId) : "";
+        if (targetId && id === targetId) {{ exact = w; break; }}
+        if (!fallback && targetPid && w.pid === targetPid
+            && ((targetCaption && (w.caption || "") === targetCaption)
+                || (targetClass && (w.resourceClass || "") === targetClass
+                    && (w.resourceName || "") === targetName))) {{
+            fallback = w;
+        }}
+    }}
+    var chosen = exact || fallback;
+    if (chosen) {{
+        workspace.activeWindow = chosen;
+        callDBus({bus_name_literal}, "/FocusActivation",
+            "org.mestlauch.WindowFocusActivation", "Report", "activated");
+    }} else {{
+        callDBus({bus_name_literal}, "/FocusActivation",
+            "org.mestlauch.WindowFocusActivation", "Report", "not-found");
+    }}
+}})();"#
+    );
+    let path = std::env::temp_dir().join(format!(
+        "mestlauch-kwin-focus-activate-{}-{}.js",
+        std::process::id(),
+        focus_id
+    ));
+    std::fs::write(&path, script).ok()?;
+    let plugin_name = format!(
+        "mestlauch-focus-activate-{}-{}",
+        std::process::id(),
+        focus_id
+    );
+
+    let result = (|| -> Option<bool> {
+        let reply = connection
+            .call_method(
+                Some("org.kde.KWin"),
+                "/Scripting",
+                Some("org.kde.kwin.Scripting"),
+                "loadScript",
+                &(path.to_string_lossy().as_ref(), plugin_name.as_str()),
+            )
+            .ok()?;
+        let script_id: i32 = reply.body().deserialize().ok()?;
+        let script_path = format!("/Scripting/Script{script_id}");
+        let _ = connection.call_method(
+            Some("org.kde.KWin"),
+            script_path.as_str(),
+            Some("org.kde.kwin.Script"),
+            "run",
+            &(),
+        );
+        let reported = receiver.recv_timeout(Duration::from_millis(500)).ok()?;
+        Some(reported == "activated")
+    })();
+
+    let _ = connection.call_method(
+        Some("org.kde.KWin"),
+        "/Scripting",
+        Some("org.kde.kwin.Scripting"),
+        "unloadScript",
+        &(plugin_name.as_str()),
+    );
+    let _ = std::fs::remove_file(&path);
+
+    result
 }
 
 /// Position of the KDE palette window, in KWin's logical global coordinates. Wayland doesn't

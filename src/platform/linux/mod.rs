@@ -6,7 +6,9 @@ mod fs;
 mod http;
 mod icon;
 mod kde;
+mod kwin_fake_input;
 mod locale;
+mod portal_paste;
 pub(crate) mod shell;
 pub(crate) mod uri;
 mod window;
@@ -35,7 +37,7 @@ pub use window::{foreground_app_name, foreground_window, paste_to_window};
 pub use window_gravity::{
     active_window_position, finish_launcher_window, move_launcher_to_current_desktop,
     move_launcher_to_current_desktop_on_ready, prepare_launcher_window,
-    prepare_launcher_window_hide,
+    prepare_launcher_window_hide, remember_foreground_window, restore_foreground_window,
 };
 
 use std::ffi::OsString;

@@ -974,8 +974,25 @@ impl PaletteView {
             }
         }
         if let Some(hwnd) = self.pending_paste.take() {
-            if let Err(error) = crate::platform::paste_to_window(hwnd) {
-                eprintln!("mestlauch: failed to paste: {error}");
+            eprintln!("mestlauch[paste]: queueing paste worker (hwnd={hwnd})");
+            let spawned = std::thread::Builder::new()
+                .name("mestlauch-paste".to_string())
+                .spawn(move || {
+                    let started = Instant::now();
+                    crate::platform::restore_foreground_window();
+                    match crate::platform::paste_to_window(hwnd) {
+                        Ok(()) => eprintln!(
+                            "mestlauch[paste]: worker finished successfully in {}ms",
+                            started.elapsed().as_millis()
+                        ),
+                        Err(error) => eprintln!(
+                            "mestlauch[paste]: worker failed after {}ms: {error}",
+                            started.elapsed().as_millis()
+                        ),
+                    }
+                });
+            if let Err(error) = spawned {
+                eprintln!("mestlauch[paste]: failed to start paste worker: {error}");
             }
             changed = true;
         }

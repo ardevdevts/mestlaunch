@@ -22,7 +22,7 @@ pub use shell::{open_path, open_url, reveal_path, run_system_action};
 pub use window::{
     finish_launcher_window, foreground_app_name, foreground_window,
     move_launcher_to_current_desktop, paste_to_window, prepare_launcher_window,
-    prepare_launcher_window_hide,
+    prepare_launcher_window_hide, remember_foreground_window, restore_foreground_window,
 };
 
 use std::ffi::OsStr;
