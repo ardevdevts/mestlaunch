@@ -400,6 +400,12 @@ pub fn prepare_launcher_window(
         return;
     };
 
+    // On Wayland the native window is destroyed on hide and recreated on each show, so release
+    // any Plasma surface bound to the previous wl_surface before wrapping the new one.
+    KDE_LAUNCHER_SURFACE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+
     // SAFETY: both pointers come from Rune's live Wayland window and display handles, and the
     // backend below only borrows them for the duration of this call.
     let backend = unsafe { Backend::from_foreign_display(display_ptr.cast()) };

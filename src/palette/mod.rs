@@ -1199,12 +1199,15 @@ pub fn open_palette() {
         .on_placement(PaletteView::on_placement)
         .on_close_request(PaletteView::on_close_request)
         .on_window(move |window| {
+            // On Wayland the native window is recreated on every show, so re-read the persisted
+            // position instead of using the position captured when the app first launched.
+            let current_origin = saved_window_origin(&crate::storage::load_settings());
             crate::platform::prepare_launcher_window(
                 window,
                 outer_width,
                 outer_height,
                 expanded_outer_height,
-                saved_origin,
+                current_origin.or(saved_origin),
             );
         });
     let app = match saved_placement {
